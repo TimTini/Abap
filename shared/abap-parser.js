@@ -3472,7 +3472,11 @@
       annotateExtrasWithDecls(obj.extras, resolveContext);
     }
 
-    attachPerformOriginDecls({ allObjects, formsByNameUpper: buildFormsByNameUpper(allObjects), scopeInfoById });
+    attachPerformOriginDecls({
+      allObjects,
+      formsByNameUpper: buildFormsByNameUpper(allObjects),
+      declByScope
+    });
 
     const decls = [];
     for (const scopeMap of declByScope.values()) {
@@ -4401,7 +4405,7 @@
     return `${objectType}|${scopeLabel}|${name}|${file}|${line}`;
   }
 
-  function attachPerformOriginDecls({ allObjects, formsByNameUpper }) {
+  function attachPerformOriginDecls({ allObjects, formsByNameUpper, declByScope }) {
     const formParamSections = new Set(["USING", "CHANGING", "TABLES"]);
 
     const forms = Array.from(formsByNameUpper.values())
@@ -4430,7 +4434,6 @@
     const performCalls = (allObjects || []).filter(
       (obj) => obj && obj.objectType === "PERFORM" && obj.extras && obj.extras.performCall
     );
-
     function getOriginsForFormParamDecl(decl) {
       if (!decl || decl.objectType !== "FORM_PARAM" || !decl.id || !decl.name) {
         return new Map();
@@ -4448,6 +4451,24 @@
       }
       if (valueDecl.objectType === "FORM_PARAM") {
         return new Map(getOriginsForFormParamDecl(valueDecl));
+      }
+      if (valueDecl.objectType === "STRUCT_FIELD"
+        && String(valueDecl.structObjectType || "").toUpperCase() === "FORM_PARAM") {
+        const formParam = {
+          id: valueDecl.structId,
+          objectType: "FORM_PARAM",
+          name: valueDecl.structName
+        };
+        const baseOrigins = getOriginsForFormParamDecl(formParam);
+        const projected = new Map();
+        for (const origin of baseOrigins.values()) {
+          const field = projectPerformOriginField(origin, valueDecl, declByScope);
+          const key = declIdentityKey(field);
+          if (key && !projected.has(key)) {
+            projected.set(key, field);
+          }
+        }
+        return projected;
       }
       const key = declIdentityKey(valueDecl);
       return key ? new Map([[key, valueDecl]]) : new Map();
@@ -4467,12 +4488,16 @@
       return changed;
     }
 
-    const maxIterations = 50;
-    for (let iter = 0; iter < maxIterations; iter += 1) {
-      let changed = false;
+    // Origins only accumulate declarations from the finite source catalog.
+    let changed;
+    do {
+      changed = false;
 
       for (const callObj of performCalls) {
         const call = callObj.extras.performCall;
+        if (String(call.program || "").trim()) {
+          continue;
+        }
         const formNameUpper = String(call.form || "").toUpperCase();
         if (!formNameUpper) {
           continue;
@@ -4518,10 +4543,7 @@
         }
       }
 
-      if (!changed) {
-        break;
-      }
-    }
+    } while (changed);
 
     for (const form of forms) {
       const originByParam = originsByFormIdAndParamUpper.get(form.id);
@@ -4571,6 +4593,26 @@
         }
       }
     }
+  }
+
+  function projectPerformOriginField(baseDecl, valueDecl, declByScope) {
+    if (!baseDecl || !valueDecl) {
+      return null;
+    }
+
+    const localFieldPath = String(valueDecl.fieldPath || "").trim();
+    if (!localFieldPath) {
+      return null;
+    }
+
+    const baseName = String(baseDecl.name || "").trim();
+    const scopeId = Number(baseDecl.scopeId || 0) || 0;
+    const canonical = declByScope && declByScope.get(scopeId)
+      && declByScope.get(scopeId).get(`${baseName}-${localFieldPath}`.toUpperCase());
+    if (canonical && canonical.objectType === "STRUCT_FIELD") {
+      return canonical;
+    }
+    return null;
   }
 
   function extractInlineDeclarations(raw) {
@@ -4954,10 +4996,52 @@
           continue;
         }
         entry.valueRef = ref;
-        entry.valueDecl = resolveDecl(ref, context);
+        entry.valueDecl = resolveDecl(ref, context) || buildPerformFormParamFieldDecl(ref, context);
       }
     }
 
+  }
+
+  function buildPerformFormParamFieldDecl(identifier, context) {
+    const fieldRef = normalizeIdentifierCandidate(identifier);
+    const separator = fieldRef.indexOf("-");
+    if (separator <= 0) {
+      return null;
+    }
+
+    const baseName = fieldRef.slice(0, separator);
+    const fieldPath = fieldRef.slice(separator + 1);
+    if (!baseName || !fieldPath) {
+      return null;
+    }
+
+    const baseDecl = resolveDecl(baseName, context);
+    if (!baseDecl || String(baseDecl.objectType || "").toUpperCase() !== "FORM_PARAM") {
+      return null;
+    }
+
+    return {
+      id: null,
+      objectType: "STRUCT_FIELD",
+      name: `${baseDecl.name}-${fieldPath}`,
+      file: baseDecl.file || "",
+      lineStart: baseDecl.lineStart || null,
+      raw: baseDecl.raw || "",
+      comment: "",
+      scopeId: baseDecl.scopeId || 0,
+      scopeLabel: baseDecl.scopeLabel || "",
+      scopeType: baseDecl.scopeType || "",
+      scopeName: baseDecl.scopeName || "",
+      structId: baseDecl.id || null,
+      structName: baseDecl.name,
+      structObjectType: "FORM_PARAM",
+      structLineStart: baseDecl.lineStart || null,
+      structRaw: baseDecl.raw || "",
+      structComment: baseDecl.comment || "",
+      fieldPath,
+      synthetic: true,
+      sourceUnknown: true
+    };
   }
 
   function annotateSubmitExtras(submit, context) {

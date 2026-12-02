@@ -424,6 +424,67 @@ function testAssignmentExpressionBindsAllDecls() {
   assert.deepStrictEqual((expr.decls || []).map((decl) => decl.name), ["lv_left", "lv_right"]);
 }
 
+function testNestedPerformStructFieldOriginDecls() {
+  const result = parse([
+    "DATA: BEGIN OF gs_first,",
+    "        id TYPE i, \" first id",
+    "      END OF gs_first.",
+    "DATA: BEGIN OF gs_second,",
+    "        id TYPE i, \" second id",
+    "      END OF gs_second.",
+    "FORM leaf USING p_id.",
+    "ENDFORM.",
+    "FORM middle USING p_struct.",
+    "  PERFORM leaf USING p_struct-id.",
+    "ENDFORM.",
+    "FORM external_only USING p_external.",
+    "ENDFORM.",
+    "FORM unknown_middle USING p_unknown.",
+    "  PERFORM leaf USING p_unknown-missing.",
+    "ENDFORM.",
+    "PERFORM middle USING gs_first.",
+    "PERFORM middle USING gs_second.",
+    "PERFORM unknown_middle USING gs_first.",
+    "PERFORM external_only IN PROGRAM zother USING gs_first-id."
+  ].join("\n"));
+  const objects = flattenObjects(result.objects);
+  const forms = findObjects(objects, "FORM");
+  const leaf = forms.find((form) => getValue(form.values, "name") === "leaf");
+  const middle = forms.find((form) => getValue(form.values, "name") === "middle");
+  const externalOnly = forms.find((form) => getValue(form.values, "name") === "external_only");
+  const unknownCall = findObjects(objects, "PERFORM").find(
+    (perform) => getValue(perform.values, "form") === "leaf"
+      && perform.extras.performCall.using[0].value === "p_unknown-missing"
+  );
+  const nestedCall = findObjects(objects, "PERFORM").find(
+    (perform) => getValue(perform.values, "form") === "leaf"
+  );
+
+  assert(leaf && middle && externalOnly && nestedCall && unknownCall, "Expected FORM definitions and nested PERFORM calls.");
+  assert.deepStrictEqual(
+    leaf.extras.form.params[0].originDecls.map((decl) => decl.name),
+    ["gs_first-id", "gs_second-id"]
+  );
+  assert.deepStrictEqual(
+    leaf.extras.form.params[0].originDecls.map((decl) => [decl.lineStart, decl.comment]),
+    [[2, "first id"], [5, "second id"]]
+  );
+  assert.deepStrictEqual(
+    middle.extras.form.params[0].originDecls.map((decl) => decl.name),
+    ["gs_first", "gs_second"]
+  );
+  assert.strictEqual(nestedCall.extras.performCall.using[0].valueDecl.objectType, "STRUCT_FIELD");
+  assert.strictEqual(nestedCall.extras.performCall.using[0].valueDecl.structObjectType, "FORM_PARAM");
+  assert.strictEqual(nestedCall.extras.performCall.using[0].valueDecl.structName, "p_struct");
+  assert.strictEqual(nestedCall.extras.performCall.using[0].valueDecl.fieldPath, "id");
+  assert.deepStrictEqual(
+    nestedCall.extras.performCall.using[0].originDecls.map((decl) => decl.name),
+    ["gs_first-id", "gs_second-id"]
+  );
+  assert.deepStrictEqual(externalOnly.extras.form.params[0].originDecls, []);
+  assert.deepStrictEqual(unknownCall.extras.performCall.using[0].originDecls, []);
+}
+
 function testInlineDataReferenceInAssignment() {
   const code = [
     "CALL METHOD lo->m",
@@ -1669,6 +1730,19 @@ defineFocusedTest(test, "parser statements regression", ["statements"], async (t
 
   await t.test("assignment expression binds all declaration operands", () => {
     testAssignmentExpressionBindsAllDecls();
+  });
+
+  await t.test("nested PERFORM struct fields keep origin declarations", () => {
+    testNestedPerformStructFieldOriginDecls();
+  });
+  await t.test("forwarded origins reach the end of a reverse-ordered recursive call chain", () => {
+    const source = ["DATA: BEGIN OF row, id TYPE i, END OF row."];
+    for (let i = 55; i >= 1; i--) {
+      source.push(`FORM f${i} USING p.`, `PERFORM f${i === 55 ? 1 : i + 1} USING p.`, "ENDFORM.");
+    }
+    source.push("PERFORM f1 USING row-id.");
+    const leaf = parse(source.join("\n")).objects.find(obj => obj.extras?.form?.name === "f55");
+    assert.deepStrictEqual(leaf.extras.form.params[0].originDecls.map(decl => decl.name), ["row-id"]);
   });
 
   await t.test("inline data reference in assignment", () => {

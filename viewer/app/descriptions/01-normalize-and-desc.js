@@ -26,6 +26,7 @@
   const buildDeclTitle = runtime.requireServiceMethod("output", "buildDeclTitle");
   const el = runtime.requireServiceMethod("output", "el");
   const createPerformSourcePicker = runtime.requireServiceMethod("performSources", "createPerformSourcePicker");
+  const projectPerformTraceField = runtime.requireServiceMethod("performSources", "projectPerformTraceField");
   const refreshRightPanelAfterStateChange = runtime.requireServiceMethod("uiNavigation", "refreshRightPanelAfterStateChange");
   const jumpInputToCodeRange = runtime.requireServiceMethod("uiNavigation", "jumpInputToCodeRange");
   const findDeclSegmentIndex = runtime.requireServiceMethod("uiNavigation", "findDeclSegmentIndex");
@@ -158,7 +159,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         return candidate;
       }
     }
-    return list.length ? list[list.length - 1] : null;
+    return null;
   }
 
   function buildDataCatalogTraceModel(decl) {
@@ -185,7 +186,10 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       && typeof bindingContext.byParamUpper.get === "function"
       ? bindingContext.byParamUpper
       : null;
-    const traceDecls = dedupeDataCatalogDecls(byParamUpper ? byParamUpper.get(localParamUpper) : []);
+    const bindings = byParamUpper && byParamUpper.get(localParamUpper) || [];
+    const traceDecls = dedupeDataCatalogDecls(isStructFieldDecl(decl)
+      ? bindings.map((base) => projectPerformTraceField(base, decl))
+      : bindings);
     const rootDecl = selectDataCatalogRootDecl(traceDecls);
     if (!rootDecl) {
       return {
@@ -298,7 +302,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     const objectType = String(decl.objectType || "").trim().toUpperCase();
     const scopeLabel = String(decl.scopeLabel || "").trim();
     const traceText = traceModel.traceText || (getDataCatalogPerformParamUpper(decl) ? "No root binding" : "");
-    const jumpLine = getDataCatalogJumpLine(decl);
+    const jumpLine = getDataCatalogJumpLine(traceModel.editDecl);
     return {
       decl,
       editDecl: traceModel.editDecl,
@@ -311,7 +315,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       techName,
       traceText,
       jumpLine,
-      jumpEndLine: getDataCatalogJumpEndLine(decl, jumpLine),
+      jumpEndLine: getDataCatalogJumpEndLine(traceModel.editDecl, jumpLine),
       descriptionModel,
       searchText: [
         objectType,
@@ -537,7 +541,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         const idWrap = document.createElement("div");
         const idLine = document.createElement("div");
         idLine.textContent = row.techName || "";
-        const title = buildDeclTitle(row.decl);
+        const title = buildDeclTitle(row.editDecl);
         if (title) {
           idLine.title = title;
         }
@@ -545,10 +549,10 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
           idLine.style.cursor = "pointer";
           idLine.addEventListener("click", (ev) => {
             ev.stopPropagation();
-            const segmentIndex = Number.isFinite(Number(row.decl && row.decl.segmentIndex))
-              ? Math.max(0, Math.floor(Number(row.decl.segmentIndex)))
+            const segmentIndex = Number.isFinite(Number(row.editDecl.segmentIndex))
+              ? Math.max(0, Math.floor(Number(row.editDecl.segmentIndex)))
               : (typeof findDeclSegmentIndex === "function"
-                ? findDeclSegmentIndex(row.decl)
+                ? findDeclSegmentIndex(row.editDecl)
                 : null);
             if (typeof jumpInputToCodeRange === "function") {
               jumpInputToCodeRange(
@@ -2178,12 +2182,12 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       map[key] = replacement;
     };
 
-    for (const decl of valueDecls) {
+    for (const [index, decl] of valueDecls.entries()) {
       const replacement = String(getFinalDeclDesc(decl) || getDeclTechName(decl) || "").trim();
       if (!replacement) {
         continue;
       }
-      register(decl.name, replacement);
+      register(value.declRefs?.[index] || decl.name, replacement);
       if (decl === value.decl) {
         register(value.declRef, replacement);
       }

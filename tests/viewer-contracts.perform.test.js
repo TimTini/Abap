@@ -947,6 +947,43 @@ async function assertScopedDescriptionOverridesDoNotBleedAcrossForms() {
   dom.window.close();
 }
 
+async function assertNestedPerformTemplateUsesCanonicalStructField() {
+  const source = [
+    "TYPES: BEGIN OF ty_ctx,",
+    '         city TYPE string, "City comment',
+    "       END OF ty_ctx.",
+    'DATA gs_root TYPE ty_ctx. "Root struct',
+    "PERFORM p USING gs_root.",
+    "FORM p USING p_ctx TYPE ty_ctx.",
+    "  PERFORM q USING p_ctx-city.",
+    "ENDFORM.",
+    "FORM q USING q_field TYPE string.",
+    "  WRITE q_field.",
+    "ENDFORM."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  const { window } = dom;
+  const { els } = window.AbapViewerRuntime;
+
+  els.rightTabTemplateBtn.click();
+  await waitForViewerUi(window);
+
+  const writeTable = els.templatePreviewOutput.querySelector('.template-preview-table[data-object-type="WRITE"]');
+  assert(writeTable, "Expected the leaf WRITE Template table.");
+  const fieldCell = Array.from(writeTable.querySelectorAll("td"))
+    .find((cell) => String(cell.textContent || "").includes("City comment"));
+  assert(fieldCell, "Expected the leaf Template to keep the real struct-field comment.");
+  const tracedDecl = fieldCell.__templateCellMeta?.declCandidates?.find((decl) => decl.name === "gs_root-city");
+  assert(tracedDecl, "Expected the leaf Template to expose the canonical gs_root-city declaration.");
+  assert.strictEqual(tracedDecl.comment, "City comment");
+  assert.strictEqual(tracedDecl.lineStart, 2);
+  assert.notStrictEqual(tracedDecl.synthetic, true, "Expected Template to reuse the real field declaration.");
+
+  const writeBlock = writeTable.closest(".template-block");
+  assert.strictEqual(writeBlock?.dataset.lineStart, "10");
+  dom.window.close();
+}
+
 async function assertDataCatalogSourceSelectorStaysSynchronized() {
   const source = [
     "DATA gv_a TYPE string. \"Root A",
@@ -1441,6 +1478,10 @@ assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("form source trace uses root declarations", async () => {
     await assertFormSourceTraceUsesRootDeclarations();
+  });
+
+  await t.test("nested struct-field Template uses the canonical declaration", async () => {
+    await assertNestedPerformTemplateUsesCanonicalStructField();
   });
 });
 

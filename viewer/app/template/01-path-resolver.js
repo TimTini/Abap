@@ -82,9 +82,9 @@
   const hasValueLevelDescFields = runtime.requireServiceMethod("descriptions", "hasValueLevelDescFields");
   const resolveValueLevelFinalDesc = runtime.requireServiceMethod("descriptions", "resolveValueLevelFinalDesc");
   const createPerformSourceControl = runtime.requireServiceMethod("performSources", "createPerformSourceControl");
+  const projectPerformTraceField = runtime.requireServiceMethod("performSources", "projectPerformTraceField");
   const renderActiveRightPanel = runtime.requireServiceMethod("uiNavigation", "renderActiveRightPanel");
   const jumpInputToCodeRange = runtime.requireServiceMethod("uiNavigation", "jumpInputToCodeRange");
-  const createSyntheticStructFieldDecl = runtime.requireServiceMethod("parserController", "createSyntheticStructFieldDecl");
   const start = runtime.requireServiceMethod("bootstrap", "start");
   const applyTemplateFormEditorPct = runtime.requireServiceMethod("templateFormEditor", "applyTemplateFormEditorPct");
   const loadTemplateFormEditorPct = runtime.requireServiceMethod("templateFormEditor", "loadTemplateFormEditorPct");
@@ -913,81 +913,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     return "";
   }
 
-  function buildPerformSourceTemplateTraceDecl(baseDecl, localDecl, ownerContext) {
-    if (!baseDecl || typeof baseDecl !== "object") {
-      return null;
-    }
-    if (!localDecl || typeof localDecl !== "object" || String(localDecl.objectType || "").toUpperCase() !== "STRUCT_FIELD") {
-      return baseDecl;
-    }
-
-    const localFieldPath = String(localDecl.fieldPath || "").trim();
-    if (!localFieldPath) {
-      return baseDecl;
-    }
-
-    let rootBaseDecl = baseDecl;
-    let rootStructName = String(baseDecl.name || "").trim();
-    let prefixFieldPath = "";
-    if (String(baseDecl.objectType || "").toUpperCase() === "STRUCT_FIELD") {
-      rootStructName = String(baseDecl.structName || rootStructName).trim();
-      prefixFieldPath = String(baseDecl.fieldPath || "").trim();
-      rootBaseDecl = {
-        ...baseDecl,
-        id: baseDecl.structId || baseDecl.id || null,
-        objectType: String(baseDecl.structObjectType || "STRUCT"),
-        name: rootStructName,
-        lineStart: Number(baseDecl.structLineStart || baseDecl.lineStart) || null,
-        raw: String(baseDecl.structRaw || baseDecl.raw || ""),
-        comment: String(baseDecl.structComment || baseDecl.comment || "")
-      };
-    }
-
-    if (!rootStructName || !String(rootBaseDecl.scopeLabel || "").trim()) {
-      return baseDecl;
-    }
-
-    const combinedFieldPath = prefixFieldPath ? (prefixFieldPath + "-" + localFieldPath) : localFieldPath;
-    const candidate = {
-      fullRef: rootStructName + "-" + combinedFieldPath,
-      structName: rootStructName,
-      fieldPath: combinedFieldPath
-    };
-    const traceContext = ownerContext && typeof ownerContext === "object"
-      ? { file: ownerContext.file, lineStart: ownerContext.lineStart }
-      : { file: rootBaseDecl.file, lineStart: rootBaseDecl.lineStart };
-    if (typeof createSyntheticStructFieldDecl === "function") {
-      const syntheticDecl = createSyntheticStructFieldDecl(rootBaseDecl, candidate, traceContext);
-      if (syntheticDecl && typeof syntheticDecl === "object") {
-        return syntheticDecl;
-      }
-    }
-
-    return {
-      id: rootBaseDecl.id || null,
-      objectType: "STRUCT_FIELD",
-      name: candidate.fullRef,
-      file: String(traceContext.file || rootBaseDecl.file || ""),
-      lineStart: Number(traceContext.lineStart || rootBaseDecl.lineStart) || null,
-      raw: String(rootBaseDecl.raw || ""),
-      comment: "",
-      scopeId: Number(rootBaseDecl.scopeId || 0) || 0,
-      scopeLabel: String(rootBaseDecl.scopeLabel || ""),
-      scopeType: String(rootBaseDecl.scopeType || ""),
-      scopeName: String(rootBaseDecl.scopeName || ""),
-      structId: rootBaseDecl.id || null,
-      structName: rootStructName,
-      structObjectType: String(rootBaseDecl.objectType || "STRUCT"),
-      structLineStart: Number(rootBaseDecl.lineStart || 0) || null,
-      structRaw: String(rootBaseDecl.raw || ""),
-      structComment: String(rootBaseDecl.comment || ""),
-      traceFile: String(traceContext.file || ""),
-      traceLineStart: Number(traceContext.lineStart || 0) || null,
-      fieldPath: combinedFieldPath,
-      synthetic: true
-    };
-  }
-
   function resolvePerformSourceTemplateTraceDecls(ownerContext, decl) {
     if (!isPerformSourceTemplateTraceableDecl(decl)) {
       return [];
@@ -1006,7 +931,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
     const localDeclType = String(decl.objectType || "").toUpperCase();
     const remappedTraceDecls = localDeclType === "STRUCT_FIELD"
-      ? traceDecls.map((traceDecl) => buildPerformSourceTemplateTraceDecl(traceDecl, decl, ownerContext)).filter(Boolean)
+      ? traceDecls.map((traceDecl) => projectPerformTraceField(traceDecl, decl, ownerContext)).filter(Boolean)
       : traceDecls;
     const scopedTraceDecls = typeof cloneDeclWithPerformChainOverride === "function"
       ? remappedTraceDecls.map((traceDecl) => cloneDeclWithPerformChainOverride(traceDecl, ownerContext, decl))
@@ -1056,6 +981,13 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return selectPerformSourceTemplateRootDecl(directTraceDecls) || value;
     }
 
+    if (Array.isArray(value?.decls) && value.value !== undefined && !value.declRefs) {
+      const mapped = value.decls.map((decl) =>
+        selectPerformSourceTemplateRootDecl(resolvePerformSourceTemplateTraceDecls(ownerContext, decl)) || decl);
+      if (mapped.some((decl, i) => decl !== value.decls[i])) {
+        value = { ...value, declRefs: value.decls.map((decl) => decl.name), decls: mapped };
+      }
+    }
     if (!isTemplateValueEntryLikeObject(value)) {
       return value;
     }

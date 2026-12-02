@@ -2206,6 +2206,20 @@ defineFocusedTest(test, "viewer inline declaration Template finalDesc contract",
 });
 
 defineFocusedTest(test, "viewer Template Paths finalDesc consistency contract", ["template-decl-paths"], async (t) => {
+  await t.test("assignment keeps both operand descriptions across nested FORM aliases", async () => {
+    const dom = await renderFixture([
+      "DATA: BEGIN OF gs,", 'x TYPE i, "Width', 'y TYPE i, "Height', "END OF gs.",
+      "PERFORM outer USING gs-x gs-y.",
+      "FORM outer USING a b.", "PERFORM leaf USING a b.", "ENDFORM.",
+      "FORM leaf USING q r.", "DATA result TYPE i.", "result = q + r.", "ENDFORM."
+    ].join("\n"));
+    try {
+      const table = dom.window.document.querySelector('table[data-object-type="ASSIGNMENT"]');
+      assert(table.textContent.includes("gs-Width + gs-Height"), table.textContent);
+    } finally {
+      dom.window.close();
+    }
+  });
   assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("Paths values match rendered placeholders for bound decls", async () => {

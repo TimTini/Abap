@@ -213,8 +213,81 @@ assertViewerFixtureDirectoriesStayInSync();
   await t.test("data catalog groups every source declaration", async () => {
     await assertDataCatalogGroupsEverySourceDeclaration();
   });
+  await t.test("a projected FORM field and its forwarded parameter jump to the selected component", async () => {
+    const dom = await renderFixture([
+      "DATA: BEGIN OF alpha,", 'zip TYPE i, "Postal A', "END OF alpha.",
+      "DATA: BEGIN OF beta,", 'zip TYPE i, "Postal B', "END OF beta.",
+      "PERFORM outer USING alpha.", "PERFORM outer USING beta.",
+      "FORM outer USING p.", "PERFORM middle USING p.", "ENDFORM.",
+      "FORM middle USING m.", "PERFORM leaf USING m-zip.", "ENDFORM.",
+      "FORM leaf USING q.", "CLEAR q.", "ENDFORM."
+    ].join("\n"));
+    try {
+      const { window } = dom;
+      const { els } = window.AbapViewerRuntime;
+      els.rightTabDescBtn.click();
+      await waitForViewerUi(window);
+      for (const [index, name, line, comment] of [[0, "alpha", 2, "Postal A"], [1, "beta", 5, "Postal B"]]) {
+        const select = findDataDeclGroup(els, "FORM:OUTER").querySelector(".data-perform-source-select");
+        select.selectedIndex = index;
+        select.dispatchEvent(new window.Event("change", { bubbles: true }));
+        await waitForViewerUi(window);
+        for (const [scope, param] of [["FORM:MIDDLE", "m-zip"], ["FORM:LEAF", "q"]]) {
+          const row = findDataDeclRow(findDataDeclGroup(els, scope), param);
+          assert(row.querySelector('[data-column="trace"]').textContent.endsWith(name + "-zip"));
+          assert(row.querySelector('[data-column="effective-description"]').textContent.includes(comment));
+          assert.strictEqual(row.dataset.lineStart, String(line));
+        }
+      }
+    } finally {
+      dom.window.close();
+    }
+  });
   await t.test("synthetic struct fields keep scope and unknown-source fallback", async () => {
     await assertSyntheticStructFieldScopeAndUnknownFallback();
+  });
+  await t.test("a leaf FORM component extends the substructure path passed by its caller", async () => {
+    const dom = await renderFixture([
+      "TYPES: BEGIN OF ty_inner,", 'zip TYPE i, "Nested postcode', "END OF ty_inner.",
+      "DATA: BEGIN OF addr, inner TYPE ty_inner, END OF addr.",
+      "PERFORM outer USING addr-inner.",
+      "FORM outer USING p TYPE ty_inner.", "PERFORM leaf CHANGING p.", "ENDFORM.",
+      "FORM leaf CHANGING q TYPE ty_inner.", "DATA n TYPE i.", "n = q-zip.", "ENDFORM."
+    ].join("\n"));
+    try {
+      const { els } = dom.window.AbapViewerRuntime;
+      assert(els.templatePreviewOutput.querySelector('table[data-object-type="ASSIGNMENT"]').textContent.includes("Nested postcode"));
+      els.rightTabDescBtn.click();
+      await waitForViewerUi(dom.window);
+      const row = findDataDeclRow(findDataDeclGroup(els, "FORM:LEAF"), "q-zip");
+      assert.strictEqual(row.querySelector('[data-column="trace"]').textContent, "q-zip ← p-zip ← addr-inner-zip");
+      assert.strictEqual(row.dataset.lineStart, "2");
+    } finally {
+      dom.window.close();
+    }
+  });
+  await t.test("forwarding a literal never borrows the other caller's declaration", async () => {
+    const dom = await renderFixture([
+      'DATA: BEGIN OF s, label TYPE string, END OF s.',
+      "PERFORM relay USING s-label.", "PERFORM relay USING 'literal'.",
+      "FORM relay USING p.", "PERFORM leaf USING p.", "ENDFORM.",
+      "FORM leaf USING q.", "CLEAR q.", "ENDFORM."
+    ].join("\n"));
+    try {
+      const { window } = dom;
+      const { els } = window.AbapViewerRuntime;
+      els.rightTabDescBtn.click();
+      await waitForViewerUi(window);
+      const picker = findDataDeclGroup(els, "FORM:RELAY").querySelector(".data-perform-source-select");
+      picker.selectedIndex = 1;
+      picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+      await waitForViewerUi(window);
+      const row = findDataDeclRow(findDataDeclGroup(els, "FORM:LEAF"), "q");
+      assert.strictEqual(row.querySelector('[data-column="trace"]').textContent, "No root binding");
+      assert.strictEqual(row.dataset.lineStart, "7");
+    } finally {
+      dom.window.close();
+    }
   });
 });
 
