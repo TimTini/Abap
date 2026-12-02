@@ -165,19 +165,25 @@
     return output;
   }
 
+  function parseStatementModel(source, list, fileName) {
+    const statements = collectStatements(source.split(/\r?\n/));
+    const knownInternalTables = collectKnownInternalTables(statements, list, fileName);
+    const objects = parseStatements(statements, list, fileName, knownInternalTables);
+    const decls = attachDeclarationRefs({ statements, objects, fileName });
+    return { statements, objects, decls };
+  }
+
   function parseAbapText(content, configs, fileName) {
-    const detailed = parseAbapTextDetailed(content, configs, fileName);
-    return { file: detailed.file, objects: detailed.objects, decls: detailed.decls };
+    const list = Array.isArray(configs) ? configs : registeredConfigs;
+    const file = fileName || "";
+    const { objects, decls } = parseStatementModel(String(content || ""), list, file);
+    return { file, objects, decls };
   }
 
   function parseAbapTextDetailed(content, configs, fileName) {
     const source = String(content || "");
-    const lines = String(content || "").split(/\r?\n/);
-    const statements = collectStatements(lines);
     const list = Array.isArray(configs) ? configs : registeredConfigs;
-    const knownInternalTables = collectKnownInternalTables(statements, list, fileName || "");
-    const objects = parseStatements(statements, list, fileName || "", knownInternalTables);
-    const decls = attachDeclarationRefs({ statements, objects, fileName: fileName || "" });
+    const { statements, objects, decls } = parseStatementModel(source, list, fileName || "");
     const lexed = lexAbapSource(source);
     const tokens = lexed.tokens;
     const spans = splitStatements(tokens, source);

@@ -7,7 +7,18 @@
   const state = runtime.state;
   const els = runtime.els;
   const constants = runtime.constants || {};
-  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, SETTINGS_STORAGE_KEY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, THEME_STORAGE_KEY_V1, LAYOUT_SPLIT_STORAGE_KEY_V1, LAYOUT_SPLIT_DEFAULT, LAYOUT_SPLIT_MIN, LAYOUT_SPLIT_MAX, MOBILE_LAYOUT_QUERY, RENDER_TREE_OPTIONS, DECL_TYPE_OPTIONS, NAME_CODE_OPTIONS, DEFAULT_SETTINGS, TEMPLATE_DEFAULT_CONFIG_V1, SAMPLE_ABAP } = constants;
+  const {
+    DESC_STORAGE_KEY_V2,
+    DESC_STORAGE_KEY_LEGACY_V1,
+    SETTINGS_STORAGE_KEY_V1,
+    TEMPLATE_CONFIG_STORAGE_KEY_V1,
+    THEME_STORAGE_KEY_V1,
+    LAYOUT_SPLIT_STORAGE_KEY_V1,
+    LAYOUT_SPLIT_MIN,
+    LAYOUT_SPLIT_MAX,
+    DECL_TYPE_OPTIONS,
+    NAME_CODE_OPTIONS
+  } = constants;
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const getKeywordEntries = runtime.requireServiceMethod("runtimeState", "getKeywordEntries");
   const getValueEntries = runtime.requireServiceMethod("runtimeState", "getValueEntries");
@@ -6784,145 +6795,32 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return false;
     }
 
-    const normalizeColor = (value) => {
-      const raw = String(value === undefined || value === null ? "" : value).trim();
-      if (!raw) {
-        return "";
-      }
-      if (typeof normalizeTemplateColorValue === "function") {
-        return normalizeTemplateColorValue(raw);
-      }
-      if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw)) {
-        return raw;
-      }
-      const lower = raw.toLowerCase();
-      if (lower === "mau xanh nhat") {
-        return "#dbeef4";
-      }
-      if (lower === "den") {
-        return "#000000";
-      }
-      return raw;
-    };
-
-    const normalizeBorder = (value) => {
-      const raw = String(value === undefined || value === null ? "" : value).trim();
-      if (!raw) {
-        return "";
-      }
-      if (typeof normalizeTemplateBorderValue === "function") {
-        return normalizeTemplateBorderValue(raw);
-      }
-      if (raw.toLowerCase() === "outside line mong") {
-        return "outside-thin";
-      }
-      return raw;
-    };
-
-    const normalizeAlign = (value) => {
-      const raw = String(value === undefined || value === null ? "" : value).trim();
-      if (!raw) {
-        return "";
-      }
-      if (typeof normalizeTemplateAlignValue === "function") {
-        return normalizeTemplateAlignValue(raw);
-      }
-      const lower = raw.toLowerCase();
-      if (lower === "left" || lower === "center" || lower === "right") {
-        return lower;
-      }
-      return "";
-    };
-
-    const normalizeVAlign = (value) => {
-      const raw = String(value === undefined || value === null ? "" : value).trim();
-      if (!raw) {
-        return "";
-      }
-      if (typeof normalizeTemplateVAlignValue === "function") {
-        return normalizeTemplateVAlignValue(raw);
-      }
-      const lower = raw.toLowerCase();
-      if (lower === "top") {
-        return "top";
-      }
-      if (lower === "middle" || lower === "center") {
-        return "middle";
-      }
-      if (lower === "bottom") {
-        return "bottom";
-      }
-      return "";
-    };
-
+    const normalizers = new Map([
+      ["background", normalizeTemplateColorValue],
+      ["font color", normalizeTemplateColorValue],
+      ["border", normalizeTemplateBorderValue],
+      ["align", normalizeTemplateAlignValue],
+      ["valign", normalizeTemplateVAlignValue]
+    ]);
     let changed = false;
     const walk = (node) => {
       if (!node || typeof node !== "object") {
         return;
       }
-      if (Array.isArray(node)) {
-        for (const item of node) {
-          walk(item);
-        }
-        return;
-      }
-
-      for (const key of Object.keys(node)) {
-        const value = node[key];
-        const keyLower = String(key || "").trim().toLowerCase();
-        if (keyLower === "background" || keyLower === "font color") {
-          const normalized = normalizeColor(value);
-          if (normalized !== value) {
-            changed = true;
-          }
-          if (normalized) {
-            node[key] = normalized;
-          } else if (Object.prototype.hasOwnProperty.call(node, key)) {
-            delete node[key];
-            changed = true;
-          }
+      for (const [key, value] of Object.entries(node)) {
+        const normalize = normalizers.get(key.trim().toLowerCase());
+        if (!normalize) {
+          walk(value);
           continue;
         }
-        if (keyLower === "border") {
-          const normalized = normalizeBorder(value);
-          if (normalized !== value) {
-            changed = true;
-          }
-          if (normalized) {
-            node[key] = normalized;
-          } else if (Object.prototype.hasOwnProperty.call(node, key)) {
-            delete node[key];
-            changed = true;
-          }
-          continue;
+        const normalized = normalize(String(value ?? "").trim());
+        if (!normalized) {
+          delete node[key];
+          changed = true;
+        } else if (normalized !== value) {
+          node[key] = normalized;
+          changed = true;
         }
-        if (keyLower === "align") {
-          const normalized = normalizeAlign(value);
-          if (normalized !== value) {
-            changed = true;
-          }
-          if (normalized) {
-            node[key] = normalized;
-          } else if (Object.prototype.hasOwnProperty.call(node, key)) {
-            delete node[key];
-            changed = true;
-          }
-          continue;
-        }
-        if (keyLower === "valign") {
-          const normalized = normalizeVAlign(value);
-          if (normalized !== value) {
-            changed = true;
-          }
-          if (normalized) {
-            node[key] = normalized;
-          } else if (Object.prototype.hasOwnProperty.call(node, key)) {
-            delete node[key];
-            changed = true;
-          }
-          continue;
-        }
-        walk(value);
       }
     };
 
@@ -8788,94 +8686,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       els.templateConfigJson = prevJsonEl || null;
       els.templateConfigError = prevErrEl || null;
     });
-  }
-
-
-
-  function openTemplateCellTextEditModal(options) {
-    const opts = options && typeof options === "object" ? options : {};
-    const templateKey = String(opts.templateKey || "").trim();
-    const rangeKey = String(opts.rangeKey || "").trim();
-    const objectType = String(opts.objectType || "").trim();
-    const currentText = String(opts.currentText === undefined || opts.currentText === null ? "" : opts.currentText);
-    const onSave = typeof opts.onSave === "function" ? opts.onSave : null;
-
-    const modal = openTemplateDynamicModal("Edit Template Cell Text", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
-
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
-    saveBtn.className = "secondary";
-    saveBtn.textContent = "Save";
-    modal.actions.prepend(saveBtn);
-
-    const hint = document.createElement("div");
-    hint.className = "muted";
-    hint.style.marginBottom = "8px";
-    hint.textContent = [
-      objectType ? `Object: ${objectType}` : "",
-      templateKey ? `Template: ${templateKey}` : "",
-      rangeKey ? `Range: ${rangeKey}` : ""
-    ].filter(Boolean).join(" • ");
-    modal.body.appendChild(hint);
-
-    const errorEl = document.createElement("div");
-    errorEl.className = "template-error";
-    errorEl.style.display = "none";
-    modal.body.appendChild(errorEl);
-
-    const textarea = document.createElement("textarea");
-    textarea.className = "template-config-json";
-    textarea.spellcheck = false;
-    textarea.placeholder = "Cell text...";
-    textarea.value = currentText;
-    modal.body.appendChild(textarea);
-
-    const showInlineError = (message) => {
-      const text = String(message || "").trim();
-      if (!text) {
-        errorEl.textContent = "";
-        errorEl.style.display = "none";
-        return;
-      }
-      errorEl.textContent = text;
-      errorEl.style.display = "block";
-    };
-
-    const submit = () => {
-      showInlineError("");
-      if (!onSave) {
-        closeTemplateDynamicModal();
-        return;
-      }
-      let ok = false;
-      try {
-        ok = onSave(String(textarea.value || "")) !== false;
-      } catch (err) {
-        showInlineError(err && err.message ? err.message : String(err));
-        return;
-      }
-      if (!ok) {
-        const fallback = String((els.templateConfigError && els.templateConfigError.textContent) || "").trim();
-        if (fallback) {
-          showInlineError(fallback);
-        }
-        return;
-      }
-      closeTemplateDynamicModal();
-    };
-
-    saveBtn.addEventListener("click", submit);
-    textarea.addEventListener("keydown", (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
-        ev.preventDefault();
-        submit();
-      }
-    });
-
-    setTimeout(() => {
-      textarea.focus();
-      textarea.setSelectionRange(0, textarea.value.length);
-    }, 0);
   }
 
 

@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.09.30-r96">
-  <meta name="abap-viewer-updated-at" content="2026-09-30 14:10:22">
-  <meta name="abap-viewer-updated-note" content="Prioritize declaration paths for bound data operands.">
+  <meta name="abap-viewer-version" content="v2026.12.02-r97">
+  <meta name="abap-viewer-updated-at" content="2026-12-02T12:31:12+07:00">
+  <meta name="abap-viewer-updated-note" content="Render ABAP directly from its statement model.">
   <title>ABAP Parser Viewer</title>
     <style>
 /* inlined from: ./styles/viewer.css */
@@ -2384,19 +2384,25 @@
     return output;
   }
 
+  function parseStatementModel(source, list, fileName) {
+    const statements = collectStatements(source.split(/\r?\n/));
+    const knownInternalTables = collectKnownInternalTables(statements, list, fileName);
+    const objects = parseStatements(statements, list, fileName, knownInternalTables);
+    const decls = attachDeclarationRefs({ statements, objects, fileName });
+    return { statements, objects, decls };
+  }
+
   function parseAbapText(content, configs, fileName) {
-    const detailed = parseAbapTextDetailed(content, configs, fileName);
-    return { file: detailed.file, objects: detailed.objects, decls: detailed.decls };
+    const list = Array.isArray(configs) ? configs : registeredConfigs;
+    const file = fileName || "";
+    const { objects, decls } = parseStatementModel(String(content || ""), list, file);
+    return { file, objects, decls };
   }
 
   function parseAbapTextDetailed(content, configs, fileName) {
     const source = String(content || "");
-    const lines = String(content || "").split(/\r?\n/);
-    const statements = collectStatements(lines);
     const list = Array.isArray(configs) ? configs : registeredConfigs;
-    const knownInternalTables = collectKnownInternalTables(statements, list, fileName || "");
-    const objects = parseStatements(statements, list, fileName || "", knownInternalTables);
-    const decls = attachDeclarationRefs({ statements, objects, fileName: fileName || "" });
+    const { statements, objects, decls } = parseStatementModel(source, list, fileName || "");
     const lexed = lexAbapSource(source);
     const tokens = lexed.tokens;
     const spans = splitStatements(tokens, source);
@@ -13782,7 +13788,7 @@ const els = {
   const state = runtime.state;
   const els = runtime.els;
   const constants = runtime.constants || {};
-  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, SETTINGS_STORAGE_KEY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, THEME_STORAGE_KEY_V1, LAYOUT_SPLIT_STORAGE_KEY_V1, LAYOUT_SPLIT_DEFAULT, LAYOUT_SPLIT_MIN, LAYOUT_SPLIT_MAX, MOBILE_LAYOUT_QUERY, RENDER_TREE_OPTIONS, DECL_TYPE_OPTIONS, NAME_CODE_OPTIONS, DEFAULT_SETTINGS, TEMPLATE_DEFAULT_CONFIG_V1, SAMPLE_ABAP } = constants;
+  const { DEFAULT_SETTINGS } = constants;
   const getFirstValueFromValues = runtime.requireServiceMethod("runtimeState", "getFirstValueFromValues");
   const stripDeclTemplateAffixes = runtime.requireServiceMethod("descriptions", "stripDeclTemplateAffixes");
   const getEffectiveDeclDesc = runtime.requireServiceMethod("descriptions", "getEffectiveDeclDesc");
@@ -15004,7 +15010,7 @@ function isValueLikeEntryObject(value) {
   const state = runtime.state;
   const els = runtime.els;
   const constants = runtime.constants || {};
-  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, SETTINGS_STORAGE_KEY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, THEME_STORAGE_KEY_V1, LAYOUT_SPLIT_STORAGE_KEY_V1, LAYOUT_SPLIT_DEFAULT, LAYOUT_SPLIT_MIN, LAYOUT_SPLIT_MAX, MOBILE_LAYOUT_QUERY, RENDER_TREE_OPTIONS, DECL_TYPE_OPTIONS, NAME_CODE_OPTIONS, DEFAULT_SETTINGS, TEMPLATE_DEFAULT_CONFIG_V1, SAMPLE_ABAP } = constants;
+  const { DECL_TYPE_OPTIONS, DEFAULT_SETTINGS } = constants;
   const normalizeId = runtime.requireServiceMethod("runtimeState", "normalizeId");
   const getValueEntries = runtime.requireServiceMethod("runtimeState", "getValueEntries");
   const saveDescOverrides = runtime.requireServiceMethod("runtimeState", "saveDescOverrides");
@@ -17305,7 +17311,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   const state = runtime.state;
   const els = runtime.els;
   const constants = runtime.constants || {};
-  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, SETTINGS_STORAGE_KEY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, THEME_STORAGE_KEY_V1, LAYOUT_SPLIT_STORAGE_KEY_V1, LAYOUT_SPLIT_DEFAULT, LAYOUT_SPLIT_MIN, LAYOUT_SPLIT_MAX, MOBILE_LAYOUT_QUERY, RENDER_TREE_OPTIONS, DECL_TYPE_OPTIONS, NAME_CODE_OPTIONS, DEFAULT_SETTINGS, TEMPLATE_DEFAULT_CONFIG_V1, SAMPLE_ABAP } = constants;
+  const { RENDER_TREE_OPTIONS } = constants;
   const getFirstValueFromValues = runtime.requireServiceMethod("runtimeState", "getFirstValueFromValues");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
   const refreshInputGutterTargets = runtime.requireServiceMethod("output", "refreshInputGutterTargets");
@@ -19333,7 +19339,18 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   const state = runtime.state;
   const els = runtime.els;
   const constants = runtime.constants || {};
-  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, SETTINGS_STORAGE_KEY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, THEME_STORAGE_KEY_V1, LAYOUT_SPLIT_STORAGE_KEY_V1, LAYOUT_SPLIT_DEFAULT, LAYOUT_SPLIT_MIN, LAYOUT_SPLIT_MAX, MOBILE_LAYOUT_QUERY, RENDER_TREE_OPTIONS, DECL_TYPE_OPTIONS, NAME_CODE_OPTIONS, DEFAULT_SETTINGS, TEMPLATE_DEFAULT_CONFIG_V1, SAMPLE_ABAP } = constants;
+  const {
+    DESC_STORAGE_KEY_V2,
+    DESC_STORAGE_KEY_LEGACY_V1,
+    SETTINGS_STORAGE_KEY_V1,
+    TEMPLATE_CONFIG_STORAGE_KEY_V1,
+    THEME_STORAGE_KEY_V1,
+    LAYOUT_SPLIT_STORAGE_KEY_V1,
+    LAYOUT_SPLIT_MIN,
+    LAYOUT_SPLIT_MAX,
+    DECL_TYPE_OPTIONS,
+    NAME_CODE_OPTIONS
+  } = constants;
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const getKeywordEntries = runtime.requireServiceMethod("runtimeState", "getKeywordEntries");
   const getValueEntries = runtime.requireServiceMethod("runtimeState", "getValueEntries");
@@ -26110,145 +26127,32 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return false;
     }
 
-    const normalizeColor = (value) => {
-      const raw = String(value === undefined || value === null ? "" : value).trim();
-      if (!raw) {
-        return "";
-      }
-      if (typeof normalizeTemplateColorValue === "function") {
-        return normalizeTemplateColorValue(raw);
-      }
-      if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw)) {
-        return raw;
-      }
-      const lower = raw.toLowerCase();
-      if (lower === "mau xanh nhat") {
-        return "#dbeef4";
-      }
-      if (lower === "den") {
-        return "#000000";
-      }
-      return raw;
-    };
-
-    const normalizeBorder = (value) => {
-      const raw = String(value === undefined || value === null ? "" : value).trim();
-      if (!raw) {
-        return "";
-      }
-      if (typeof normalizeTemplateBorderValue === "function") {
-        return normalizeTemplateBorderValue(raw);
-      }
-      if (raw.toLowerCase() === "outside line mong") {
-        return "outside-thin";
-      }
-      return raw;
-    };
-
-    const normalizeAlign = (value) => {
-      const raw = String(value === undefined || value === null ? "" : value).trim();
-      if (!raw) {
-        return "";
-      }
-      if (typeof normalizeTemplateAlignValue === "function") {
-        return normalizeTemplateAlignValue(raw);
-      }
-      const lower = raw.toLowerCase();
-      if (lower === "left" || lower === "center" || lower === "right") {
-        return lower;
-      }
-      return "";
-    };
-
-    const normalizeVAlign = (value) => {
-      const raw = String(value === undefined || value === null ? "" : value).trim();
-      if (!raw) {
-        return "";
-      }
-      if (typeof normalizeTemplateVAlignValue === "function") {
-        return normalizeTemplateVAlignValue(raw);
-      }
-      const lower = raw.toLowerCase();
-      if (lower === "top") {
-        return "top";
-      }
-      if (lower === "middle" || lower === "center") {
-        return "middle";
-      }
-      if (lower === "bottom") {
-        return "bottom";
-      }
-      return "";
-    };
-
+    const normalizers = new Map([
+      ["background", normalizeTemplateColorValue],
+      ["font color", normalizeTemplateColorValue],
+      ["border", normalizeTemplateBorderValue],
+      ["align", normalizeTemplateAlignValue],
+      ["valign", normalizeTemplateVAlignValue]
+    ]);
     let changed = false;
     const walk = (node) => {
       if (!node || typeof node !== "object") {
         return;
       }
-      if (Array.isArray(node)) {
-        for (const item of node) {
-          walk(item);
-        }
-        return;
-      }
-
-      for (const key of Object.keys(node)) {
-        const value = node[key];
-        const keyLower = String(key || "").trim().toLowerCase();
-        if (keyLower === "background" || keyLower === "font color") {
-          const normalized = normalizeColor(value);
-          if (normalized !== value) {
-            changed = true;
-          }
-          if (normalized) {
-            node[key] = normalized;
-          } else if (Object.prototype.hasOwnProperty.call(node, key)) {
-            delete node[key];
-            changed = true;
-          }
+      for (const [key, value] of Object.entries(node)) {
+        const normalize = normalizers.get(key.trim().toLowerCase());
+        if (!normalize) {
+          walk(value);
           continue;
         }
-        if (keyLower === "border") {
-          const normalized = normalizeBorder(value);
-          if (normalized !== value) {
-            changed = true;
-          }
-          if (normalized) {
-            node[key] = normalized;
-          } else if (Object.prototype.hasOwnProperty.call(node, key)) {
-            delete node[key];
-            changed = true;
-          }
-          continue;
+        const normalized = normalize(String(value ?? "").trim());
+        if (!normalized) {
+          delete node[key];
+          changed = true;
+        } else if (normalized !== value) {
+          node[key] = normalized;
+          changed = true;
         }
-        if (keyLower === "align") {
-          const normalized = normalizeAlign(value);
-          if (normalized !== value) {
-            changed = true;
-          }
-          if (normalized) {
-            node[key] = normalized;
-          } else if (Object.prototype.hasOwnProperty.call(node, key)) {
-            delete node[key];
-            changed = true;
-          }
-          continue;
-        }
-        if (keyLower === "valign") {
-          const normalized = normalizeVAlign(value);
-          if (normalized !== value) {
-            changed = true;
-          }
-          if (normalized) {
-            node[key] = normalized;
-          } else if (Object.prototype.hasOwnProperty.call(node, key)) {
-            delete node[key];
-            changed = true;
-          }
-          continue;
-        }
-        walk(value);
       }
     };
 
@@ -28118,94 +28022,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
 
 
-  function openTemplateCellTextEditModal(options) {
-    const opts = options && typeof options === "object" ? options : {};
-    const templateKey = String(opts.templateKey || "").trim();
-    const rangeKey = String(opts.rangeKey || "").trim();
-    const objectType = String(opts.objectType || "").trim();
-    const currentText = String(opts.currentText === undefined || opts.currentText === null ? "" : opts.currentText);
-    const onSave = typeof opts.onSave === "function" ? opts.onSave : null;
-
-    const modal = openTemplateDynamicModal("Edit Template Cell Text", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
-
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
-    saveBtn.className = "secondary";
-    saveBtn.textContent = "Save";
-    modal.actions.prepend(saveBtn);
-
-    const hint = document.createElement("div");
-    hint.className = "muted";
-    hint.style.marginBottom = "8px";
-    hint.textContent = [
-      objectType ? `Object: ${objectType}` : "",
-      templateKey ? `Template: ${templateKey}` : "",
-      rangeKey ? `Range: ${rangeKey}` : ""
-    ].filter(Boolean).join(" • ");
-    modal.body.appendChild(hint);
-
-    const errorEl = document.createElement("div");
-    errorEl.className = "template-error";
-    errorEl.style.display = "none";
-    modal.body.appendChild(errorEl);
-
-    const textarea = document.createElement("textarea");
-    textarea.className = "template-config-json";
-    textarea.spellcheck = false;
-    textarea.placeholder = "Cell text...";
-    textarea.value = currentText;
-    modal.body.appendChild(textarea);
-
-    const showInlineError = (message) => {
-      const text = String(message || "").trim();
-      if (!text) {
-        errorEl.textContent = "";
-        errorEl.style.display = "none";
-        return;
-      }
-      errorEl.textContent = text;
-      errorEl.style.display = "block";
-    };
-
-    const submit = () => {
-      showInlineError("");
-      if (!onSave) {
-        closeTemplateDynamicModal();
-        return;
-      }
-      let ok = false;
-      try {
-        ok = onSave(String(textarea.value || "")) !== false;
-      } catch (err) {
-        showInlineError(err && err.message ? err.message : String(err));
-        return;
-      }
-      if (!ok) {
-        const fallback = String((els.templateConfigError && els.templateConfigError.textContent) || "").trim();
-        if (fallback) {
-          showInlineError(fallback);
-        }
-        return;
-      }
-      closeTemplateDynamicModal();
-    };
-
-    saveBtn.addEventListener("click", submit);
-    textarea.addEventListener("keydown", (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
-        ev.preventDefault();
-        submit();
-      }
-    });
-
-    setTimeout(() => {
-      textarea.focus();
-      textarea.setSelectionRange(0, textarea.value.length);
-    }, 0);
-  }
-
-
-
   function openTemplateCellUnifiedEditModal(options) {
     const opts = options && typeof options === "object" ? options : {};
     const metadata = opts.metadata && typeof opts.metadata === "object" ? opts.metadata : {};
@@ -29248,7 +29064,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const state = runtime.state;
   const els = runtime.els;
   const constants = runtime.constants || {};
-  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, SETTINGS_STORAGE_KEY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, THEME_STORAGE_KEY_V1, LAYOUT_SPLIT_STORAGE_KEY_V1, LAYOUT_SPLIT_DEFAULT, LAYOUT_SPLIT_MIN, LAYOUT_SPLIT_MAX, MOBILE_LAYOUT_QUERY, RENDER_TREE_OPTIONS, DECL_TYPE_OPTIONS, NAME_CODE_OPTIONS, DEFAULT_SETTINGS, TEMPLATE_DEFAULT_CONFIG_V1, SAMPLE_ABAP } = constants;
+  const { DEFAULT_SETTINGS } = constants;
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const normalizeSettings = runtime.requireServiceMethod("runtimeState", "normalizeSettings");
   const saveSettings = runtime.requireServiceMethod("runtimeState", "saveSettings");
@@ -29692,7 +29508,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const state = runtime.state;
   const els = runtime.els;
   const constants = runtime.constants || {};
-  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, SETTINGS_STORAGE_KEY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, THEME_STORAGE_KEY_V1, LAYOUT_SPLIT_STORAGE_KEY_V1, LAYOUT_SPLIT_DEFAULT, LAYOUT_SPLIT_MIN, LAYOUT_SPLIT_MAX, MOBILE_LAYOUT_QUERY, RENDER_TREE_OPTIONS, DECL_TYPE_OPTIONS, NAME_CODE_OPTIONS, DEFAULT_SETTINGS, TEMPLATE_DEFAULT_CONFIG_V1, SAMPLE_ABAP } = constants;
+  const { RENDER_TREE_OPTIONS } = constants;
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const setTemplatePreviewMessage = runtime.requireServiceMethod("runtimeState", "setTemplatePreviewMessage");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
@@ -30362,7 +30178,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     renderActiveRightPanel();
   }
 
-  let virtualGeometryRefreshFrameMain = 0;
   runtime.registerService("parserController", {
     createSyntheticStructFieldDecl,
     parseFromTextarea
@@ -30380,7 +30195,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const state = runtime.state;
   const els = runtime.els;
   const constants = runtime.constants || {};
-  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, SETTINGS_STORAGE_KEY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, THEME_STORAGE_KEY_V1, LAYOUT_SPLIT_STORAGE_KEY_V1, LAYOUT_SPLIT_DEFAULT, LAYOUT_SPLIT_MIN, LAYOUT_SPLIT_MAX, MOBILE_LAYOUT_QUERY, RENDER_TREE_OPTIONS, DECL_TYPE_OPTIONS, NAME_CODE_OPTIONS, DEFAULT_SETTINGS, TEMPLATE_DEFAULT_CONFIG_V1, SAMPLE_ABAP } = constants;
+  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, SAMPLE_ABAP } = constants;
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const renderBuildInfo = runtime.requireServiceMethod("runtimeState", "renderBuildInfo");
   const loadDescOverrides = runtime.requireServiceMethod("runtimeState", "loadDescOverrides");
