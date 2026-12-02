@@ -595,6 +595,23 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     return parts.length ? parts.join(" · ") : "không có đối số";
   }
 
+  function getStatementChainIndex(node) {
+    const index = Number(node && node.extras && node.extras.statementChain
+      && node.extras.statementChain.index);
+    return Number.isInteger(index) && index > 0 ? index : 0;
+  }
+
+  function formatPerformSourceLabel(candidate, includeProcedure = true) {
+    const procedure = includeProcedure
+      ? `${candidate.procedureKind || "FORM"} ${candidate.formName || candidate.formNameUpper} · `
+      : "";
+    const line = candidate.lineStart > 0 ? candidate.lineStart : "?";
+    const chain = candidate.statementChainIndex > 0
+      ? ` · mục ${candidate.statementChainIndex}`
+      : "";
+    return `${procedure}line ${line}${chain} · ${candidate.actualSummary}`;
+  }
+
 
 
   function hashPerformSourceScope(value) {
@@ -795,6 +812,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         procedureKind,
         performId: callNode.id === undefined || callNode.id === null ? "" : String(callNode.id),
         lineStart: Number(callNode.lineStart) || 0,
+        statementChainIndex: getStatementChainIndex(callNode),
         ancestry: ancestry.slice(),
         parentCandidateKey: ancestry.length ? ancestry[ancestry.length - 1] : "",
         actualSummary: procedureKind === "FORM"
@@ -1116,14 +1134,15 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     );
     const getCandidateBreadcrumb = (candidate) => (
       getCandidateChainEntries(candidate)
-        .map((entry) => (
-          `${entry.procedureKind || "FORM"} ${entry.formName || entry.formNameUpper} · line ${entry.lineStart || "?"} · ${entry.actualSummary || "không có đối số"}`
-        ))
+        .map((entry) => formatPerformSourceLabel({ ...entry, actualSummary: entry.actualSummary || "không có đối số" }))
         .join(" › ")
     );
     performSourcePopupSequence += 1;
     const popupId = `perform-source-popup-${performSourcePopupSequence}`;
     const triggerLine = selectedCandidate.lineStart > 0 ? selectedCandidate.lineStart : "?";
+    const triggerChain = selectedCandidate.statementChainIndex > 0
+      ? ` · mục ${selectedCandidate.statementChainIndex}`
+      : "";
     const selectedIndex = Math.max(
       0,
       model.allCandidates.findIndex((candidate) => candidate.key === selectedCandidate.key)
@@ -1140,7 +1159,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     const selectedBreadcrumb = getCandidateBreadcrumb(selectedCandidate);
     const trigger = el("button", {
       className: "perform-source-trigger",
-      text: `Nguồn ${selectedIndex + 1}/${model.allCandidates.length} · line ${triggerLine} · ${triggerSummary}`,
+      text: `Nguồn ${selectedIndex + 1}/${model.allCandidates.length} · line ${triggerLine}${triggerChain} · ${triggerSummary}`,
       attrs: {
         type: "button",
         "aria-haspopup": "dialog",
@@ -1165,9 +1184,8 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       }
     });
     const appendSourceOption = (candidate, index) => {
-      const lineLabel = candidate.lineStart > 0 ? String(candidate.lineStart) : "?";
       const option = el("option", {
-        text: `Nguồn ${index + 1}/${model.candidates.length} · line ${lineLabel} · ${candidate.actualSummary}`,
+        text: `Nguồn ${index + 1}/${model.candidates.length} · ${formatPerformSourceLabel(candidate, false)}`,
         attrs: { value: candidate.key }
       });
       select.appendChild(option);
@@ -1241,7 +1259,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       const chainParts = (Array.isArray(candidate.callChain) ? candidate.callChain : [])
         .map((key) => registry.candidateByKey.get(key))
         .filter(Boolean)
-        .map((entry) => `${entry.formNameUpper} line ${entry.lineStart || "?"} ${entry.actualSummary || ""}`);
+        .map((entry) => `${formatPerformSourceLabel({ ...entry, actualSummary: entry.actualSummary || "" })}`);
       return [
         candidate.formName,
         candidate.formNameUpper,
@@ -1292,7 +1310,6 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     };
 
     const createCandidateButton = (candidate, className, reason) => {
-      const lineLabel = candidate.lineStart > 0 ? String(candidate.lineStart) : "?";
       const isSelected = candidate.key === model.selectedKey;
       const button = el("button", {
         className: [
@@ -1321,7 +1338,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       }));
       button.appendChild(el("span", {
         className: "perform-source-row-label",
-        text: `${candidate.procedureKind || "FORM"} ${candidate.formName || candidate.formNameUpper} · line ${lineLabel} · ${candidate.actualSummary}`
+        text: formatPerformSourceLabel(candidate)
       }));
       button.appendChild(el("span", {
         className: "perform-source-row-chain",
@@ -1414,7 +1431,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
           text: expandedRootKeys.has(rootKey) ? "▼" : "▶"
         }));
         rootToggle.appendChild(el("span", {
-          text: `${rootCandidate.procedureKind || "FORM"} ${rootCandidate.formName || rootCandidate.formNameUpper} · line ${rootCandidate.lineStart || "?"} · ${rootCandidate.actualSummary}`
+          text: formatPerformSourceLabel(rootCandidate)
         }));
         rootToggle.addEventListener("click", () => {
           if (expandedRootKeys.has(rootKey)) {

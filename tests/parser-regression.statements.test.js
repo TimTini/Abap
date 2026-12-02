@@ -238,6 +238,95 @@ function testGenericChainedStatementUsesPerItemComment() {
   assert.strictEqual(objects[1].comment, "Clear second target");
 }
 
+function testGenericChainedCallsKeepInitialPartsAndNestedArguments() {
+  const code = [
+    "CALL METHOD:",
+    "  lo_first->run EXPORTING iv_payload = lo_inner->build( iv_text = 'a,b' ) iv_text = 'first, item', \"first method",
+    "  lo_later->run EXPORTING iv_payload = lo_inner->later( ) iv_text = 'later'. \"last method",
+    "CALL FUNCTION:",
+    "  'Z_FIRST' EXPORTING iv_text = 'first: item',",
+    "  'Z_LATER' EXPORTING iv_text = 'later'.",
+    ""
+  ].join("\n");
+
+  const objects = flattenObjects(parse(code).objects);
+  const methods = findObjects(objects, "CALL_METHOD");
+  const functions = findObjects(objects, "CALL_FUNCTION");
+
+  assert.deepStrictEqual(
+    methods.map((object) => object.raw),
+    [
+      "CALL METHOD lo_first->run EXPORTING iv_payload = lo_inner->build( iv_text = 'a,b' ) iv_text = 'first, item'.",
+      "CALL METHOD lo_later->run EXPORTING iv_payload = lo_inner->later( ) iv_text = 'later'."
+    ]
+  );
+  assert.deepStrictEqual(
+    methods.map((object) => object.extras.callMethod.target),
+    ["lo_first->run", "lo_later->run"]
+  );
+  assert.deepStrictEqual(
+    methods.map((object) => object.extras.callMethod.exporting.map(({ name, value }) => [name, value])),
+    [
+      [
+        ["iv_payload", "lo_inner->build( iv_text = 'a,b' )"],
+        ["iv_text", "'first, item'"]
+      ],
+      [
+        ["iv_payload", "lo_inner->later( )"],
+        ["iv_text", "'later'"]
+      ]
+    ]
+  );
+  assert.deepStrictEqual(methods.map((object) => object.comment), ["first method", "last method"]);
+
+  assert.deepStrictEqual(
+    functions.map((object) => object.raw),
+    [
+      "CALL FUNCTION 'Z_FIRST' EXPORTING iv_text = 'first: item'.",
+      "CALL FUNCTION 'Z_LATER' EXPORTING iv_text = 'later'."
+    ]
+  );
+  assert.deepStrictEqual(functions.map((object) => getValue(object.values, "name")), ["'Z_FIRST'", "'Z_LATER'"]);
+  assert.deepStrictEqual(
+    functions.map((object) => object.extras.callFunction.exporting.map(({ name, value }) => [name, value])),
+    [
+      [["iv_text", "'first: item'"]],
+      [["iv_text", "'later'"]]
+    ]
+  );
+}
+
+function testGenericChainedStatementsKeepNonKeywordInitialParts() {
+  const code = [
+    "ADD 1 TO: lv_first, lv_later.",
+    "lv_total =: 1, 2.",
+    ""
+  ].join("\n");
+
+  const escapedTemplate = String.raw`|A\|,B:C|`;
+  assert.deepStrictEqual(parse(`WRITE: ${escapedTemplate}, : 'D'. CLEAR x.`).objects.map(item => item.raw),
+    [`WRITE ${escapedTemplate}.`, "WRITE 'D'.", "CLEAR x."]);
+
+  const objects = flattenObjects(parse(code).objects);
+  const adds = findObjects(objects, "ADD");
+  const assignments = findObjects(objects, "ASSIGNMENT");
+
+  assert.deepStrictEqual(
+    adds.map((object) => object.raw),
+    ["ADD 1 TO lv_first.", "ADD 1 TO lv_later."]
+  );
+  assert.deepStrictEqual(
+    adds.map((object) => getValue(object.values, "raw")),
+    ["1 TO lv_first", "1 TO lv_later"]
+  );
+  assert.deepStrictEqual(
+    assignments.map((object) => object.raw),
+    ["lv_total = 1.", "lv_total = 2."]
+  );
+  assert.deepStrictEqual(assignments.map((object) => getValue(object.values, "target")), ["lv_total", "lv_total"]);
+  assert.deepStrictEqual(assignments.map((object) => getValue(object.values, "expr")), ["1", "2"]);
+}
+
 function testChainedCommentsRejectBlocksGapsAndUnfinishedItems() {
   const code = [
     "DATA:",
@@ -255,6 +344,9 @@ function testChainedCommentsRejectBlocksGapsAndUnfinishedItems() {
     "    i.",
     ""
   ].join("\n");
+
+  const sameLine = parse("DATA:\n* older note\n\n* first only\n a TYPE i, b TYPE i.");
+  assert.deepStrictEqual(sameLine.objects.map(item => item.comment), ["first only", ""]);
 
   const result = parse(code);
   const objects = findObjects(flattenObjects(result.objects), "DATA");
@@ -1741,6 +1833,14 @@ defineFocusedTest(test, "parser statements regression", ["statements"], async (t
 
   await t.test("generic chained statement uses per item comment", () => {
     testGenericChainedStatementUsesPerItemComment();
+  });
+
+  await t.test("generic chained calls keep initial parts and nested arguments", () => {
+    testGenericChainedCallsKeepInitialPartsAndNestedArguments();
+  });
+
+  await t.test("generic chained statements keep non-keyword initial parts", () => {
+    testGenericChainedStatementsKeepNonKeywordInitialParts();
   });
 
   await t.test("chained comments reject blocks gaps and unfinished items", () => {

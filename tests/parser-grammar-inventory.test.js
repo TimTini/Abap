@@ -79,7 +79,7 @@ defineFocusedTest(test, "ABAP grammar inventory contract", ["grammar-inventory"]
         ).objects));
       }
       const actualKinds = parsedBySource.get(row.source)
-        .filter((object) => object.lineStart === row.line)
+        .filter((object) => object.lineStart === row.line || object.extras?.statementChain?.prefixLine === row.line)
         .map((object) => canonicalKind(object.objectType));
       assert.ok(actualKinds.includes(canonicalKind(row.expectedKind)),
         `${row.source}:${row.line} (${row.rawForm}) expected ${row.expectedKind}, got ${actualKinds.join(", ") || "no parser node"}`);

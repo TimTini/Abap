@@ -144,6 +144,10 @@
       "children": [],
       "comment": "",
       "extras": {
+        "statementChain": {
+          "index": 1,
+          "prefixLine": 6
+        },
         "structDef": {
           "depth": 1,
           "isDecl": true,
@@ -200,6 +204,10 @@
       "children": [],
       "comment": "",
       "extras": {
+        "statementChain": {
+          "index": 2,
+          "prefixLine": 6
+        },
         "structDef": {
           "depth": 1,
           "isDecl": false,
@@ -244,6 +252,10 @@
       "children": [],
       "comment": "",
       "extras": {
+        "statementChain": {
+          "index": 3,
+          "prefixLine": 6
+        },
         "structDef": {
           "depth": 1,
           "isDecl": false,
@@ -288,6 +300,10 @@
       "children": [],
       "comment": "",
       "extras": {
+        "statementChain": {
+          "index": 4,
+          "prefixLine": 6
+        },
         "structDef": {
           "depth": 1,
           "isDecl": false,
@@ -332,6 +348,10 @@
       "children": [],
       "comment": "",
       "extras": {
+        "statementChain": {
+          "index": 5,
+          "prefixLine": 6
+        },
         "structDef": {
           "depth": 1,
           "isDecl": false,
@@ -808,7 +828,12 @@
       "block": null,
       "children": [],
       "comment": "",
-      "extras": null,
+      "extras": {
+        "statementChain": {
+          "index": 1,
+          "prefixLine": 16
+        }
+      },
       "file": "legacy-core.abap",
       "keywords": {
         "stmt": {
@@ -875,7 +900,12 @@
       "block": null,
       "children": [],
       "comment": "",
-      "extras": null,
+      "extras": {
+        "statementChain": {
+          "index": 2,
+          "prefixLine": 16
+        }
+      },
       "file": "legacy-core.abap",
       "keywords": {
         "stmt": {

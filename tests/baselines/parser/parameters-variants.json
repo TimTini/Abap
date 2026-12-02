@@ -267,7 +267,12 @@
       "block": null,
       "children": [],
       "comment": "",
-      "extras": null,
+      "extras": {
+        "statementChain": {
+          "index": 1,
+          "prefixLine": 5
+        }
+      },
       "file": "parameters-variants.abap",
       "keywords": {
         "decimals": {
@@ -345,7 +350,12 @@
       "block": null,
       "children": [],
       "comment": "",
-      "extras": null,
+      "extras": {
+        "statementChain": {
+          "index": 2,
+          "prefixLine": 5
+        }
+      },
       "file": "parameters-variants.abap",
       "keywords": {
         "lower-case": {

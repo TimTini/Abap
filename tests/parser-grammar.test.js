@@ -42,6 +42,20 @@ test("nested block terminators bind to their own opener", () => {
   assert.equal(outer.terminator.offsetStart, source.lastIndexOf("ENDIF."));
 });
 
+test("chained IF items each participate in block diagnostics and AST nesting", () => {
+  const source = "IF: a IS INITIAL, b IS INITIAL.\nENDIF.\nENDIF.";
+  const result = parseAbapTextDetailed(source, configs, "chained-if-blocks.abap");
+  const outer = result.ast.children[0];
+  const inner = outer.children[0];
+  assert.equal(outer.kind, "If");
+  assert.equal(inner.kind, "If");
+  assert.equal(outer.raw, "IF: a IS INITIAL,");
+  assert.equal(inner.raw, "b IS INITIAL.");
+  assert.equal(outer.terminator.offsetStart, source.lastIndexOf("ENDIF."));
+  assert.equal(inner.terminator.offsetStart, source.indexOf("ENDIF."));
+  assert.deepEqual(result.diagnostics, []);
+});
+
 test("nested IF chains keep ELSEIF and ELSE branches in legacy objects and AST", () => {
   const source = [
     "IF outer = abap_true.",

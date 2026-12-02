@@ -38,3 +38,10 @@
 - Test tự động mở lại DOM với storage trước khi bootstrap, hoặc import JSON vào DOM mới, rồi đổi qua lại giữa một lời gọi từ METHOD và một CALL FUNCTION trực tiếp cùng truyền mail-zip. Data và Template hiển thị đúng hai mô tả. Kiểm import khóa cũ, export lại và xử lý xung đột. Mô hình hữu hạn 16 tổ hợp khóa cũ/mới xác nhận chuyển đổi lặp lại không đổi kết quả.
 - Chromium mở HTML offline, sửa hai nguồn cùng trỏ alpha-zip dòng 2. Reload ngay trong tab, export qua nút, import file trong browser context sạch, reload sau import và đổi nguồn thêm 8 lượt (seed 107). Tất cả đúng field và mô tả; không có lỗi JavaScript hay request HTTP(S). Kiểm lại PERFORM, clipboard Excel và giao diện 390/1440 px.
 - Release r107: npm run test:fast 292/292, npm test 302/302, exit 0. Inline/config/sample freshness, syntax và diff check đạt.
+
+## Chained statements — r108
+- Mốc 90676ef. Mở rộng phần chung trước dấu hai chấm, giữ thứ tự, vị trí, comment và từng nguồn trace. Kiểm parser/AST, Template Excel, chọn nguồn cùng dòng và lưu mô tả qua reload/export/import.
+- Parser tách chuỗi trước khi phân loại lệnh. Mỗi mục có câu logic, vị trí nguồn và thứ tự riêng. Chuỗi khai báo struct dùng chung stack BEGIN/END OF. Tham số có dấu bằng trong lời gọi lồng nhau giữ nguyên biểu thức.
+- Kiểm 102 cách ghép phần chung so với viết lệnh rời, cả trên một dòng và xuống dòng. Test bổ sung kiểm comment, literal, AST, chẩn đoán và block lồng nhau. Đây là tập ca hữu hạn.
+- Chromium mở trực tiếp index.inline.html r108. Data và Template chọn đúng field qua METHOD → FUNCTION, phân biệt hai CALL FUNCTION cùng dòng cùng field sau sửa, reload và import vào phiên mới. Đã kiểm thêm 8 lượt đổi nguồn với seed 107, PERFORM/FORM, clipboard Excel và khung 390/1440 px.
+- Release r108: parser 151/151, fast 299/299, full 309/309, exit 0. Syntax, diff và freshness của config, sample và inline đều đạt.

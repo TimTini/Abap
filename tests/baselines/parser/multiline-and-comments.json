@@ -66,7 +66,12 @@
       "block": null,
       "children": [],
       "comment": "",
-      "extras": null,
+      "extras": {
+        "statementChain": {
+          "index": 1,
+          "prefixLine": 6
+        }
+      },
       "file": "multiline-and-comments.abap",
       "keywords": {
         "stmt": {
@@ -133,7 +138,12 @@
       "block": null,
       "children": [],
       "comment": "",
-      "extras": null,
+      "extras": {
+        "statementChain": {
+          "index": 2,
+          "prefixLine": 6
+        }
+      },
       "file": "multiline-and-comments.abap",
       "keywords": {
         "stmt": {

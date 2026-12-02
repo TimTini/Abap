@@ -1129,6 +1129,41 @@ async function assertPerformSourcePickerRegistryTreeAndSuggestions() {
   dom.window.close();
 }
 
+async function assertPerformSourcePickerLabelsChainedStatements() {
+  const source = [
+    "DATA gv_a TYPE string.",
+    "DATA gv_b TYPE string.",
+    "PERFORM: frm_pick USING gv_a, frm_pick USING gv_b.",
+    "FORM frm_pick USING iv_value TYPE string.",
+    "  CLEAR iv_value.",
+    "ENDFORM."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  const { window } = dom;
+  const runtime = window.AbapViewerRuntime;
+  const candidates = runtime.state.performSourceRegistry.candidatesByFormUpper.get("FRM_PICK") || [];
+
+  assert.deepStrictEqual(
+    Array.from(candidates, (candidate) => candidate.statementChainIndex),
+    [1, 2],
+    "Expected chained source candidates to retain one-based statement-chain indexes."
+  );
+
+  runtime.els.rightTabTemplateBtn.click();
+  await settleViewerUi(window, 4);
+  const picker = runtime.els.templatePreviewOutput.querySelector('.perform-source-picker[data-perform-form="FRM_PICK"]');
+  assert(picker, "Expected the chained FORM to expose its source picker.");
+  picker.querySelector(".perform-source-trigger").click();
+  await settleViewerUi(window, 2);
+
+  const rows = Array.from(picker.querySelectorAll(".perform-source-candidate-row"));
+  assert.strictEqual(rows.length, 2);
+  assert(rows[0].textContent.toLowerCase().includes("mục 1"));
+  assert(rows[1].textContent.toLowerCase().includes("mục 2"));
+  assert(!rows[0].textContent.toLowerCase().includes("mục 0"));
+  dom.window.close();
+}
+
 async function assertPerformSourcePickerKeepsOrFallsBackToActiveSelection() {
   const source = [
     "DATA gv_a TYPE string.",
@@ -1546,6 +1581,10 @@ defineFocusedTest(test, "viewer perform source picker contracts", ["perform-sour
 
   await t.test("registry records stable source trees and ranks suggestions", async () => {
     await assertPerformSourcePickerRegistryTreeAndSuggestions();
+  });
+
+  await t.test("chained same-line sources show one-based item labels", async () => {
+    await assertPerformSourcePickerLabelsChainedStatements();
   });
 
   await t.test("parent changes preserve active children or select the best fallback", async () => {

@@ -49,3 +49,36 @@ test("AST nodes use distinct source spans for chained and same-line statements",
   assert.ok(ast.children[0].offsetStart < ast.children[1].offsetStart);
   assert.ok(ast.children[1].offsetStart < ast.children[2].offsetStart);
 });
+
+test("chained AST nodes retain physical source slices while legacy objects keep logical raws", () => {
+  const source = "WRITE: 'A,B',\n  'C:D'.";
+  const result = parseAbapTextDetailed(source, configs, "physical-chain.abap");
+  assert.deepEqual(result.objects.map((object) => object.raw), ["WRITE 'A,B'.", "WRITE 'C:D'."]);
+  assert.deepEqual(result.ast.children.map((node) => node.raw), ["WRITE: 'A,B',", "'C:D'."]);
+  assert.deepEqual(result.ast.children.map((node) => [node.lineStart, node.offsetStart, node.offsetEnd]), [
+    [1, 0, source.indexOf("\n")],
+    [2, source.indexOf("'C:D'"), source.length]
+  ]);
+  assert.deepEqual(result.diagnostics, []);
+});
+
+test("unsupported chained items receive separate physical diagnostics", () => {
+  const source = "UNSUPPORTED: first, second.";
+  const result = parseAbapTextDetailed(source, configs, "unsupported-chain.abap");
+  assert.deepEqual(result.ast.children.map((node) => node.raw), ["UNSUPPORTED: first,", "second."]);
+  assert.deepEqual(result.diagnostics.filter((entry) => entry.code === "UNSUPPORTED_SYNTAX").map((entry) => [
+    entry.offsetStart, entry.offsetEnd, entry.lineStart, entry.columnStart
+  ]), [
+    [0, source.indexOf(",") + 1, 1, 1],
+    [source.indexOf("second."), source.length, 1, source.indexOf("second.") + 1]
+  ]);
+});
+
+test("a continued statement and two chains on one line use their own source spans", () => {
+  const source = "WRITE\n a. CALL: METHOD lcl=>one, FUNCTION 'Z_TWO'. CLEAR: x, y.";
+  const result = parseAbapTextDetailed(source, configs);
+  assert.deepEqual(result.ast.children.map(node => [node.kind, node.raw]), [
+    ["Write", "WRITE\n a."], ["CallMethod", "CALL: METHOD lcl=>one,"], ["CallFunction", "FUNCTION 'Z_TWO'."],
+    ["Clear", "CLEAR: x,"], ["Clear", "y."]
+  ]);
+});
