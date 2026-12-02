@@ -38,6 +38,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       }
       addDecl(clause.leftOperandDecl);
       addDecl(clause.rightOperandDecl);
+      addDecl(clause.lowerOperandDecl);
+      addDecl(clause.upperOperandDecl);
     }
   }
 
@@ -2027,6 +2029,43 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         next.rightOperandDecl = rightDecl;
         if (!String(next.rightOperandRef || "").trim()) {
           next.rightOperandRef = rightFieldId;
+        }
+      }
+    }
+
+    for (const operandKey of ["lowerOperand", "upperOperand"]) {
+      const declKey = `${operandKey}Decl`;
+      if (isDeclLikeObject(next[declKey]) || !String(next[operandKey] || "").trim()) {
+        continue;
+      }
+      const refKey = `${operandKey}Ref`;
+      const fieldId = resolveFallbackFieldId({
+        declRef: next[refKey],
+        value: next[operandKey],
+        name: operandKey
+      });
+      const decl = buildSyntheticDeclForPath({
+        pathKey: buildPathKeyFromParts([basePath, declKey]),
+        fieldId,
+        file,
+        lineStart,
+        raw,
+        role: operandKey,
+        canonicalPathKey: canonicalBasePath
+          ? buildPathKeyFromParts([canonicalBasePath, declKey])
+          : "",
+        legacyPathKey: legacyBasePath
+          ? buildPathKeyFromParts([legacyBasePath, declKey])
+          : "",
+        pathAliases: buildOperandPathAliases(declKey)
+      });
+      if (decl) {
+        if (next === clause) {
+          next = { ...clause };
+        }
+        next[declKey] = decl;
+        if (!String(next[refKey] || "").trim()) {
+          next[refKey] = fieldId;
         }
       }
     }

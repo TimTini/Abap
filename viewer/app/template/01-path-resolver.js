@@ -266,14 +266,18 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
 
     const normalizedDeclKey = String(declKey || "").trim().toLowerCase();
-    const isLeft = normalizedDeclKey === "leftoperanddecl";
-    const isRight = normalizedDeclKey === "rightoperanddecl";
-    if (!isLeft && !isRight) {
+    const operandByDeclKey = {
+      leftoperanddecl: ["leftOperand", "leftOperandRef"],
+      rightoperanddecl: ["rightOperand", "rightOperandRef"],
+      loweroperanddecl: ["lowerOperand", "lowerOperandRef"],
+      upperoperanddecl: ["upperOperand", "upperOperandRef"]
+    };
+    const operandKeys = operandByDeclKey[normalizedDeclKey];
+    if (!operandKeys) {
       return undefined;
     }
 
-    const operandKey = isLeft ? "leftOperand" : "rightOperand";
-    const operandRefKey = isLeft ? "leftOperandRef" : "rightOperandRef";
+    const [operandKey, operandRefKey] = operandKeys;
     const operandText = String(clause[operandKey] || "");
     if (!operandText.trim()) {
       return undefined;
@@ -284,13 +288,21 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return String(getFinalDeclDesc(decl) || operandText).trim() || undefined;
     }
 
-    const resolved = resolveTemplateValueFinalDesc({
-      value: operandText,
+    const resolveOperand = (value, refKey, valueDecl) => resolveTemplateValueFinalDesc({
+      value,
       userDesc: "",
       codeDesc: "",
-      declRef: operandRef,
-      decl
+      declRef: String(clause[refKey] || "").trim(),
+      decl: valueDecl
     });
+    if (normalizedDeclKey === "rightoperanddecl"
+      && String(clause.lowerOperand || "").trim()
+      && String(clause.upperOperand || "").trim()) {
+      const lower = resolveOperand(clause.lowerOperand, "lowerOperandRef", clause.lowerOperandDecl);
+      const upper = resolveOperand(clause.upperOperand, "upperOperandRef", clause.upperOperandDecl);
+      return [lower, upper].map((value) => String(value || "").trim()).filter(Boolean).join(" AND ") || undefined;
+    }
+    const resolved = resolveOperand(operandText, operandRefKey, decl);
     return String(resolved || "").trim() || undefined;
   }
 
@@ -1209,8 +1221,27 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
   }
 
-  function sortKeywordEntriesByRawPosition(keywords, raw) {
+  function sortKeywordEntriesByRawPosition(keywords, raw, objectType) {
     const list = Array.isArray(keywords) ? keywords : [];
+    // LOOP can bind a row and a group with the same keyword. Match successive
+    // whole tokens so the second INTO stays after GROUP BY and TO differs from INTO.
+    if (objectType === "LOOP_AT_ITAB") {
+      const tokens = window.AbapParser.lexAbapSource(raw).tokens;
+      const nextIndex = new Map();
+      const position = (entry) => {
+        const phrase = String(entry.text || "").trim().toUpperCase();
+        const words = phrase.split(/\s+/);
+        for (let i = nextIndex.get(phrase) || 0; i < tokens.length; i++) {
+          if (words.every((word, j) => tokens[i + j]?.upper === word)) {
+            nextIndex.set(phrase, i + words.length);
+            return i;
+          }
+        }
+        return Number.MAX_SAFE_INTEGER;
+      };
+      return list.map(keyword => ({ keyword, index: position(keyword) }))
+        .sort((a, b) => a.index - b.index).map(entry => entry.keyword);
+    }
     return list
       .map((keyword, index) => ({
         keyword,
@@ -1611,10 +1642,23 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
     }
 
-    if (String(sourceObj && sourceObj.objectType || "").trim().toUpperCase() === "LOOP_AT_ITAB"
-      && keywordLabel === "group-by" && extras.loopAtItab) {
-      const groupByRaw = String(extras.loopAtItab.groupByRaw || "").trim();
-      return groupByRaw ? [createTemplateExpandedRow(groupByRaw, [])] : null;
+    if (keywordLabel === "group-by" && extras.select?.groupByRaw) {
+      return [createTemplateExpandedRow(extras.select.groupByRaw, [])];
+    }
+
+    if (extras.loopAtItab) {
+      const loop = extras.loopAtItab;
+      if (keywordLabel === "group-by" && loop.groupByRaw) {
+        return [createTemplateExpandedRow(loop.groupByRaw, [])];
+      }
+      if (keywordLabel === "loop-at" && loop.meshPath) {
+        return [createTemplateExpandedRow(loop.meshPath, [])];
+      }
+      if (keywordLabel === "where" && loop.dynamicWhere) {
+        const row = buildTemplateSemanticValueRow(sourceObj.values?.where, ownerContext);
+        const text = row.text || loop.dynamicWhere;
+        return [createTemplateExpandedRow(text.startsWith("(") ? text : `(${text})`, row.declCandidates, row.provenance)];
+      }
     }
 
     if (extras.message && keywordLabel === "with") {
@@ -1926,8 +1970,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     return null;
   }
 
-  function shouldSkipConditionKeywordInTemplateRows(objectType, keywordLabel) {
-    const type = String(objectType || "").trim().toUpperCase();
+  function shouldSkipConditionKeywordInTemplateRows(sourceObj, keywordLabel) {
+    const type = String(sourceObj.objectType || "").trim().toUpperCase();
     const label = normalizeTemplatePairToken(keywordLabel);
     if (type === "CONCATENATE" && label === "lines-of") {
       return true;
@@ -1938,7 +1982,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (type === "READ_TABLE" && (label === "with-key" || label === "with-table-key" || label === "where")) {
       return true;
     }
-    if ((type === "LOOP_AT_ITAB" || type === "MODIFY_ITAB" || type === "DELETE_ITAB") && label === "where") {
+    if (type === "LOOP_AT_ITAB" && label === "where") {
+      return Boolean(sourceObj.extras?.loopAtItab?.conditions?.length);
+    }
+    // The GROUP BY row already contains the full key, ordering and member options.
+    if (type === "LOOP_AT_ITAB" && sourceObj.extras?.loopAtItab?.groupByRaw
+      && ["group", "ascending", "descending", "as", "text", "as-text", "without", "members", "without-members"].includes(label)) {
+      return true;
+    }
+    if ((type === "MODIFY_ITAB" || type === "DELETE_ITAB") && label === "where") {
       return true;
     }
     return false;
@@ -1946,10 +1998,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function getTemplateExpandedKeywordRows(sourceObj, keyword, valueEntry, ownerContext, objectIndexOneBased) {
     const keywordLabel = normalizeTemplatePairToken(keyword && keyword.label);
-    const objectType = String(sourceObj && sourceObj.objectType || "").trim().toUpperCase();
-    if (shouldSkipConditionKeywordInTemplateRows(objectType, keywordLabel)) {
-      return [];
-    }
     const semanticRows = getTemplateSemanticSectionRows(sourceObj, keywordLabel, ownerContext, objectIndexOneBased);
     if (Array.isArray(semanticRows) && semanticRows.length) {
       return semanticRows;
@@ -1972,12 +2020,21 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return [];
     }
 
+    const eml = sourceObj.extras?.readEntity || sourceObj.extras?.modifyEntity;
+    if (eml?.clauses?.length) {
+      return eml.clauses.map(clause => createTemplateKeywordRow(clause.keyword, clause.value, [], {
+        status: "not_applicable",
+        reasonCode: "NON_DECL_SCHEMA_VALUE"
+      }));
+    }
+
     const valueEntries = flattenTemplateValueEntries(sourceObj);
     const objectType = String(sourceObj.objectType || "").trim().toUpperCase();
     const raw = String(sourceObj.raw || "");
     const keywords = sortKeywordEntriesByRawPosition(
       flattenTemplateKeywordEntries(sourceObj),
-      raw
+      raw,
+      objectType
     );
     const rows = [];
 
@@ -1986,7 +2043,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       if (!keywordText) {
         continue;
       }
-      if (shouldSkipConditionKeywordInTemplateRows(objectType, keyword && keyword.label)) {
+      if (shouldSkipConditionKeywordInTemplateRows(sourceObj, keyword && keyword.label)) {
         continue;
       }
       const valueEntry = findValueEntryForKeyword(keyword, valueEntries, objectType);
@@ -2174,6 +2231,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         Object.prototype.hasOwnProperty.call(candidate, "value")
         || Object.prototype.hasOwnProperty.call(candidate, "leftOperand")
         || Object.prototype.hasOwnProperty.call(candidate, "rightOperand")
+        || Object.prototype.hasOwnProperty.call(candidate, "lowerOperand")
+        || Object.prototype.hasOwnProperty.call(candidate, "upperOperand")
         || Object.prototype.hasOwnProperty.call(candidate, "decl")
         || Object.prototype.hasOwnProperty.call(candidate, "valueDecl")
       ) {
@@ -2192,6 +2251,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (source && /rightOperand/i.test(token) && Object.prototype.hasOwnProperty.call(source, "rightOperand")) {
       return String(source.rightOperand || "");
     }
+    if (source && /lowerOperand/i.test(token) && Object.prototype.hasOwnProperty.call(source, "lowerOperand")) {
+      return String(source.lowerOperand || "");
+    }
+    if (source && /upperOperand/i.test(token) && Object.prototype.hasOwnProperty.call(source, "upperOperand")) {
+      return String(source.upperOperand || "");
+    }
     if (source && Object.prototype.hasOwnProperty.call(source, "value")) {
       return String(source.value === undefined || source.value === null ? "" : source.value);
     }
@@ -2201,7 +2266,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   function isTemplateRecordDataOperand(contextObj, tokenExpression, record) {
     const token = String(tokenExpression || "").trim();
     const source = findTemplateRecordSourceObject(record);
-    if (/\.[A-Za-z]*conditions(?:\[\d+\])?\./i.test(token) && /(?:left|right)Operand/i.test(token)) {
+    if (/\.[A-Za-z]*conditions(?:\[\d+\])?\./i.test(token) && /(?:left|right|lower|upper)Operand/i.test(token)) {
       return true;
     }
     if (/^values\./i.test(token) && source) {
@@ -2232,6 +2297,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       add(source.leftOperandDecl);
     } else if (source && /rightOperand/i.test(token)) {
       add(source.rightOperandDecl);
+      add(source.lowerOperandDecl);
+      add(source.upperOperandDecl);
+    } else if (source && /lowerOperand/i.test(token)) {
+      add(source.lowerOperandDecl);
+    } else if (source && /upperOperand/i.test(token)) {
+      add(source.upperOperandDecl);
     } else if (source) {
       add(source.valueDecl);
       add(source.decl);
@@ -2243,7 +2314,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const dataOperand = isTemplateRecordDataOperand(contextObj, token, record);
     const operandText = getTemplateRecordOperandText(record, token);
     const allowConditionSynthetic = /\.[A-Za-z]*conditions(?:\[\d+\])?\./i.test(token)
-      && /(?:left|right)Operand/i.test(token);
+      && /(?:left|right|lower|upper)Operand/i.test(token);
     return orderTemplateDeclCandidates(candidates.filter((decl) => (
       !isTemplatePathDecl(decl)
       || allowConditionSynthetic
@@ -2887,6 +2958,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       add("values.condition.leftOperand.decl");
       add("values.condition.rightOperand");
       add("values.condition.rightOperand.decl");
+      add("values.condition.lowerOperand");
+      add("values.condition.lowerOperand.decl");
+      add("values.condition.upperOperand");
+      add("values.condition.upperOperand.decl");
     }
 
     if (lowered.includes(".conditions")) {
@@ -2896,6 +2971,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       add(withoutFinal + ".leftOperand.decl");
       add(withoutFinal + ".rightOperand");
       add(withoutFinal + ".rightOperand.decl");
+      add(withoutFinal + ".lowerOperand");
+      add(withoutFinal + ".lowerOperand.decl");
+      add(withoutFinal + ".upperOperand");
+      add(withoutFinal + ".upperOperand.decl");
     }
 
     return Array.from(out);

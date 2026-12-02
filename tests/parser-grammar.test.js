@@ -379,6 +379,120 @@ test("SAP latest grouped LOOP and member LOOP retain clauses and nesting", () =>
   assert.equal(result.objects.at(-1).raw, "WRITE `after-group`.");
 });
 
+test("LOOP variants retain step, dynamic WHERE, mesh, screen, transport and group result metadata", () => {
+  const source = [
+    "DATA itab TYPE STANDARD TABLE OF i WITH EMPTY KEY.",
+    "DATA wa TYPE i.",
+    "LOOP AT itab INTO wa FROM 1 TO 5 STEP -1 WHERE (cond).",
+    "ENDLOOP.",
+    "LOOP AT itab INTO wa WHERE ( table_line > 0 ).",
+    "ENDLOOP.",
+    "LOOP AT itab TRANSPORTING NO FIELDS WHERE table_line > 0.",
+    "ENDLOOP.",
+    "LOOP AT itab INTO wa GROUP BY ( key1 = wa group_index = GROUP INDEX group_size = GROUP SIZE ) DESCENDING AS TEXT WITHOUT MEMBERS INTO DATA(group_key).",
+    "ENDLOOP.",
+    "LOOP AT itab INTO wa GROUP BY ( key = 'ASCENDING' text = 'AS TEXT' members = 'WITHOUT MEMBERS' index = 'GROUP INDEX' ) INTO DATA(literal_group).",
+    "ENDLOOP.",
+    "LOOP AT ls_mesh-head\\_item[ ls_head WHERE status = 'O' ] ASSIGNING <fs>.",
+    "ENDLOOP.",
+    "LOOP AT ls_mesh-head\\_item[ ls_head WHERE status = 'O' ]\\_tail[ ls_tail USING KEY sec ] ASSIGNING <fs>.",
+    "ENDLOOP.",
+    "LOOP AT SCREEN INTO DATA(screen_wa).",
+    "ENDLOOP.",
+    "LOOP AT itab[ 1 ] INTO wa.",
+    "ENDLOOP.",
+    "LOOP AT itab INTO wa WHERE value = '\\path[1]'.",
+    "ENDLOOP.",
+    "LOOP AT ls_mesh-head\\_item[ ls_head ]\\_tail[ ls_tail ][ 1 ] INTO wa.",
+    "ENDLOOP."
+  ].join("\n");
+  const result = parseAbapTextDetailed(source, configs, "loop-variants.abap");
+  const loops = flatten(result.objects).filter((object) => object.objectType === "LOOP_AT_ITAB");
+  const stepped = loops.find((object) => /STEP -1/i.test(object.raw));
+  const staticWhere = loops.find((object) => /WHERE \( table_line/i.test(object.raw));
+  const transported = loops.find((object) => /TRANSPORTING NO FIELDS/i.test(object.raw));
+  const grouped = loops.find((object) => /GROUP BY/i.test(object.raw));
+  const quotedGrouped = loops.find((object) => /literal_group/i.test(object.raw));
+  const mesh = loops.find((object) => /head\\?_item\[/i.test(object.raw));
+  const meshChain = loops.find((object) => /_tail\[/i.test(object.raw));
+  const screen = loops.find((object) => /LOOP AT SCREEN/i.test(object.raw));
+  const tableExpression = loops.find((object) => /itab\[ 1 \]/i.test(object.raw));
+  const quotedPath = loops.find((object) => /value = '\\path\[1\]'/i.test(object.raw));
+  const meshWithOuterExpression = loops.find((object) => /_tail\[ ls_tail \]\[ 1 \]/i.test(object.raw));
+
+  assert.deepEqual(result.diagnostics, []);
+  assert.equal(stepped.values.step.value, "-1");
+  assert.equal(stepped.extras.loopAtItab.step, "-1");
+  assert.equal(stepped.extras.loopAtItab.dynamicWhere, "(cond)");
+  assert.equal(staticWhere.extras.loopAtItab.dynamicWhere, "");
+  assert.equal(transported.extras.loopAtItab.transportingNoFields, true);
+  assert.equal(grouped.extras.loopAtItab.groupResult, "DATA(group_key)");
+  assert.equal(grouped.extras.loopAtItab.groupResultType, "into");
+  assert.equal(grouped.values.groupResult.value, "DATA(group_key)");
+  assert.deepEqual(grouped.keywords.groupResult, { text: "INTO", label: "group-result" });
+  assert.equal(grouped.extras.loopAtItab.groupOrder, "DESCENDING");
+  assert.equal(grouped.extras.loopAtItab.asText, true);
+  assert.equal(grouped.extras.loopAtItab.withoutMembers, true);
+  assert.equal(grouped.extras.loopAtItab.groupIndex, "GROUP INDEX");
+  assert.equal(grouped.extras.loopAtItab.groupSize, "GROUP SIZE");
+  assert.equal(grouped.values.groupIndex, undefined);
+  assert.equal(grouped.values.groupSize, undefined);
+  assert.equal(quotedGrouped.extras.loopAtItab.groupOrder, "");
+  assert.equal(quotedGrouped.extras.loopAtItab.asText, false);
+  assert.equal(quotedGrouped.extras.loopAtItab.withoutMembers, false);
+  assert.equal(quotedGrouped.extras.loopAtItab.groupIndex, "");
+  assert.equal(quotedGrouped.extras.loopAtItab.groupSize, "");
+  assert.equal(mesh.extras.loopAtItab.meshPath, "ls_mesh-head\\_item[ ls_head WHERE status = 'O' ]");
+  assert.equal(mesh.values.itab.value, mesh.extras.loopAtItab.meshPath);
+  assert.equal(mesh.values.where, undefined);
+  assert.equal(mesh.values.meshPath.value, mesh.extras.loopAtItab.meshPath);
+  assert.equal(mesh.keywords.where, undefined);
+  assert.equal(mesh.keywords["using-key"], undefined);
+  assert.equal(meshChain.values.itab.value, "ls_mesh-head\\_item[ ls_head WHERE status = 'O' ]\\_tail[ ls_tail USING KEY sec ]");
+  assert.equal(meshChain.extras.loopAtItab.meshPath, meshChain.values.itab.value);
+  assert.equal(meshChain.values.where, undefined);
+  assert.equal(meshChain.values.usingKey, undefined);
+  assert.equal(meshChain.keywords.where, undefined);
+  assert.equal(meshChain.keywords["using-key"], undefined);
+  assert.equal(screen.extras.loopAtItab.screenLoop, true);
+  assert.equal(screen.values.into.value, "DATA(screen_wa)");
+  assert.equal(tableExpression.extras.loopAtItab.meshPath, "");
+  assert.equal(quotedPath.extras.loopAtItab.meshPath, "");
+  assert.equal(meshWithOuterExpression.values.itab.value, "ls_mesh-head\\_item[ ls_head ]\\_tail[ ls_tail ][ 1 ]");
+  assert.equal(meshWithOuterExpression.extras.loopAtItab.meshPath, meshWithOuterExpression.values.itab.value);
+});
+
+test("bare classic extract LOOP is a distinct block and LOOP AT variants stay separate", () => {
+  const source = [
+    "LOOP.",
+    "  WRITE `extract`.",
+    "ENDLOOP.",
+    "LOOP AT itab.",
+    "ENDLOOP.",
+    "LOOP AT SCREEN.",
+    "ENDLOOP.",
+    "LOOP AT itab TRANSPORTING NO FIELDS.",
+    "ENDLOOP.",
+    "LOOP WITH CONTROL ctrl.",
+    "ENDLOOP."
+  ].join("\n");
+  const result = parseAbapTextDetailed(source, configs, "loop-extract.abap");
+  const extract = result.objects.find((object) => object.objectType === "LOOP");
+  const loops = result.objects.filter((object) => object.objectType === "LOOP_AT_ITAB");
+  assert(extract, "Expected bare LOOP to use the distinct classic extract object type.");
+  assert.deepEqual(extract.children.map((child) => child.objectType), ["WRITE"]);
+  assert.equal(extract.block.endRaw, "ENDLOOP.");
+  assert.equal(result.ast.children.find((node) => node.kind === "Loop").terminator.kind, "ENDLOOP");
+  assert.equal(loops.length, 3);
+  assert.equal(loops[0].extras.loopAtItab.implicitResult, true);
+  assert.equal(loops[0].extras.loopAtItab.obsoleteShortForm, true);
+  assert.equal(loops[1].extras.loopAtItab.screenLoop, true);
+  assert.equal(loops[1].extras.loopAtItab.implicitResult, false);
+  assert.equal(loops[2].extras.loopAtItab.transportingNoFields, true);
+  assert.equal(loops[2].extras.loopAtItab.implicitResult, false);
+  assert.equal(result.objects.some((object) => object.raw === "LOOP WITH CONTROL ctrl."), false);
+});
+
 test("repository ABAP examples retain READ TABLE and SELECT result additions", () => {
   const source = fs.readFileSync(path.resolve(__dirname, "../examples/deep_form_demo.abap"), "utf8");
   const result = parseAbapTextDetailed(source, configs, "examples/deep_form_demo.abap");
@@ -565,4 +679,57 @@ test("AST construction does not change declaration, condition, or PERFORM Viewer
   assert.ok(flatten(detailed.ast.children).some((node) => node.kind === "Perform"));
   assert.doesNotThrow(() => JSON.stringify(detailed));
   assert.deepEqual(Object.keys(legacy).sort(), ["decls", "file", "objects"]);
+});
+
+test("SELECT GROUP BY and APPEND SORTED BY retain their operands", () => {
+  const result = parseAbapTextDetailed([
+    "SELECT FROM scarr FIELDS carrid, connid GROUP BY carrid, connid HAVING carrid <> 'X' INTO TABLE @lt_out.",
+    "APPEND ls_row TO lt_rows SORTED BY ( score )."
+  ].join("\n"), configs, "group-and-sorted.abap");
+  assert.deepEqual(result.objects.map((object) => object.objectType), ["SELECT", "APPEND"]);
+  assert.equal(result.objects[0].values.groupBy.value, "carrid, connid");
+  assert.equal(result.objects[0].extras.select.havingRaw, "carrid <> 'X'");
+  assert.equal(result.objects[1].values.sortedBy.value, "( score )");
+  assert.equal(result.objects[1].extras.append.sortedBy, "( score )");
+  assert.deepEqual(result.diagnostics, []);
+});
+
+test("EML READ and MODIFY ENTITY variants dispatch before ambiguous SQL grammar", () => {
+  const result = parseAbapTextDetailed([
+    "READ ENTITY IN LOCAL MODE ZI_TRAVEL FIELDS ( AgencyID ) WITH CORRESPONDING #( keys ) RESULT DATA(result) FAILED DATA(failed) REPORTED DATA(reported).",
+    "READ ENTITIES OF ZI_TRAVEL IN LOCAL MODE ENTITY Travel ALL FIELDS WITH CORRESPONDING #( keys ) RESULT DATA(results) FAILED DATA(faileds) REPORTED DATA(reporteds).",
+    "MODIFY ENTITY IN LOCAL MODE ZI_TRAVEL CREATE FIELDS ( AgencyID ) WITH VALUE #( ( %cid = '1' AgencyID = 'A' ) ) UPDATE FIELDS ( AgencyID ) WITH VALUE #( ( %key = '1' AgencyID = 'B' ) ) DELETE FROM VALUE #( ( %key = '1' ) ) MAPPED DATA(mapped) FAILED DATA(failed) REPORTED DATA(reported).",
+    "MODIFY ENTITIES OF ZI_TRAVEL IN LOCAL MODE ENTITY Travel CREATE FIELDS ( AgencyID ) WITH VALUE #( ( %cid = '2' AgencyID = 'C' ) ) UPDATE FIELDS ( AgencyID ) WITH VALUE #( ( %key = '2' AgencyID = 'D' ) ) DELETE FROM VALUE #( ( %key = '2' ) ) MAPPED DATA(mappeds) FAILED DATA(faileds) REPORTED DATA(reporteds)."
+  ].join("\n"), configs, "eml.abap");
+  assert.deepEqual(result.objects.map((object) => object.objectType), [
+    "READ_ENTITY", "READ_ENTITIES", "MODIFY_ENTITY", "MODIFY_ENTITIES"
+  ]);
+  const readAll = result.objects[1].extras.readEntity;
+  assert.deepEqual(readAll.clauses.slice(0, 4).map((clause) => [clause.keyword, clause.value]), [
+    ["READ ENTITIES OF", "ZI_TRAVEL"],
+    ["IN LOCAL MODE", ""],
+    ["ENTITY", "Travel"],
+    ["ALL FIELDS", ""]
+  ]);
+  const modifyLocal = result.objects[2].extras.modifyEntity;
+  assert.deepEqual(modifyLocal.clauses.slice(0, 2).map((clause) => [clause.keyword, clause.value]), [
+    ["MODIFY ENTITY", ""],
+    ["IN LOCAL MODE", "ZI_TRAVEL"]
+  ]);
+  const scalarNoMode = parseAbapText("MODIFY ENTITY zroot DELETE FROM VALUE #( ( id = 1 ) ).", configs, "eml-scalar-no-mode.abap").objects[0];
+  const scalarLocal = parseAbapText("MODIFY ENTITY IN LOCAL MODE zroot DELETE FROM VALUE #( ( id = 1 ) ).", configs, "eml-scalar-local.abap").objects[0];
+  assert.equal(scalarNoMode.extras.modifyEntity.entity, "zroot");
+  assert.equal(scalarLocal.extras.modifyEntity.entity, "zroot");
+  assert.deepEqual(result.objects.map((object) => object.extras && object.extras.readEntity
+    ? object.extras.readEntity.entity
+    : object.extras.modifyEntity.entity), ["ZI_TRAVEL", "Travel", "ZI_TRAVEL", "Travel"]);
+  const modify = result.objects[3].extras.modifyEntity;
+  assert.match(modify.create, /%cid = '2'/);
+  assert.match(modify.update, /%key = '2'/);
+  assert.match(modify.delete, /%key = '2'/);
+  assert.equal(modify.mapped, "DATA(mappeds)");
+  assert.equal(modify.failed, "DATA(faileds)");
+  assert.equal(modify.reported, "DATA(reporteds)");
+  assert.equal(modify.clauses.find((clause) => clause.keyword === "CREATE").value.includes("%cid = '2'"), true);
+  assert.deepEqual(result.diagnostics, []);
 });

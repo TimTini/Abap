@@ -145,9 +145,9 @@ function testDeclarationCommentsDoNotReplaceTypeOperands() {
 
 function testChainedConstantsKeepItemCommentsWithoutHeaderLeak() {
   const code = [
-    "* Hằng số dùng chung",
-    "CONSTANTS: gc_true TYPE abap_bool VALUE abap_true,  \"Giá trị boolean đúng",
-    "  gc_status_empty TYPE string VALUE 'EMPTY'.    \"Trạng thái chưa có khách",
+    "* Háº±ng sá»‘ dÃ¹ng chung",
+    "CONSTANTS: gc_true TYPE abap_bool VALUE abap_true,  \"GiÃ¡ trá»‹ boolean Ä‘Ãºng",
+    "  gc_status_empty TYPE string VALUE 'EMPTY'.    \"Tráº¡ng thÃ¡i chÆ°a cÃ³ khÃ¡ch",
     ""
   ].join("\n");
 
@@ -155,10 +155,10 @@ function testChainedConstantsKeepItemCommentsWithoutHeaderLeak() {
   const objects = findObjects(flattenObjects(result.objects), "CONSTANTS");
 
   assert.strictEqual(objects.length, 2, "Expected two chained CONSTANTS objects.");
-  assert.strictEqual(objects[0].comment, "Giá trị boolean đúng");
-  assert.strictEqual(objects[1].comment, "Trạng thái chưa có khách");
-  assert.strictEqual(getValueEntry(objects[0].values, "name").codeDesc, "Giá trị boolean đúng");
-  assert.strictEqual(getValueEntry(objects[1].values, "name").codeDesc, "Trạng thái chưa có khách");
+  assert.strictEqual(objects[0].comment, "GiÃ¡ trá»‹ boolean Ä‘Ãºng");
+  assert.strictEqual(objects[1].comment, "Tráº¡ng thÃ¡i chÆ°a cÃ³ khÃ¡ch");
+  assert.strictEqual(getValueEntry(objects[0].values, "name").codeDesc, "GiÃ¡ trá»‹ boolean Ä‘Ãºng");
+  assert.strictEqual(getValueEntry(objects[1].values, "name").codeDesc, "Tráº¡ng thÃ¡i chÆ°a cÃ³ khÃ¡ch");
 }
 
 function testChainedTablesCommentsDescribeEachWorkArea() {
@@ -181,11 +181,11 @@ function testChainedTablesCommentsDescribeEachWorkArea() {
 
 function testChainedConstantsUseSingleInternalCommentForNextItem() {
   const code = [
-    "* Hằng số dùng chung",
+    "* Háº±ng sá»‘ dÃ¹ng chung",
     "CONSTANTS:",
-    "* Giá trị boolean đúng",
+    "* GiÃ¡ trá»‹ boolean Ä‘Ãºng",
     "  gc_true TYPE abap_bool VALUE abap_true,",
-    "  gc_status_empty TYPE string VALUE 'EMPTY'.    \"Trạng thái chưa có khách",
+    "  gc_status_empty TYPE string VALUE 'EMPTY'.    \"Tráº¡ng thÃ¡i chÆ°a cÃ³ khÃ¡ch",
     ""
   ].join("\n");
 
@@ -193,10 +193,10 @@ function testChainedConstantsUseSingleInternalCommentForNextItem() {
   const objects = findObjects(flattenObjects(result.objects), "CONSTANTS");
 
   assert.strictEqual(objects.length, 2, "Expected two chained CONSTANTS objects.");
-  assert.strictEqual(objects[0].comment, "Giá trị boolean đúng");
-  assert.strictEqual(objects[1].comment, "Trạng thái chưa có khách");
-  assert.strictEqual(getValueEntry(objects[0].values, "name").codeDesc, "Giá trị boolean đúng");
-  assert.strictEqual(getValueEntry(objects[1].values, "name").codeDesc, "Trạng thái chưa có khách");
+  assert.strictEqual(objects[0].comment, "GiÃ¡ trá»‹ boolean Ä‘Ãºng");
+  assert.strictEqual(objects[1].comment, "Tráº¡ng thÃ¡i chÆ°a cÃ³ khÃ¡ch");
+  assert.strictEqual(getValueEntry(objects[0].values, "name").codeDesc, "GiÃ¡ trá»‹ boolean Ä‘Ãºng");
+  assert.strictEqual(getValueEntry(objects[1].values, "name").codeDesc, "Tráº¡ng thÃ¡i chÆ°a cÃ³ khÃ¡ch");
 }
 
 function testConstantsCaptureCompleteInitializer() {
@@ -961,6 +961,18 @@ function testSupportedStatementSmokeMatrix() {
       code: "MESSAGE 'Saved' TYPE 'S'.\n"
     },
     {
+      name: "modify-entity",
+      covers: ["modify-entity.json"],
+      expectedTypes: ["MODIFY_ENTITY"],
+      code: "MODIFY ENTITY IN LOCAL MODE zroot DELETE FROM VALUE #( ( %key = '1' ) ).\n"
+    },
+    {
+      name: "modify-entities",
+      covers: ["modify-entities.json"],
+      expectedTypes: ["MODIFY_ENTITIES"],
+      code: "MODIFY ENTITIES OF ZI_TRAVEL IN LOCAL MODE ENTITY Travel CREATE FIELDS ( AgencyID ) WITH VALUE #( ( %cid = '1' AgencyID = 'A' ) ).\n"
+    },
+    {
       name: "modify-itab",
       covers: ["modify-itab.json"],
       expectedTypes: ["MODIFY_ITAB"],
@@ -1001,6 +1013,18 @@ function testSupportedStatementSmokeMatrix() {
       covers: ["ranges.json"],
       expectedTypes: ["RANGES"],
       code: "RANGES lr_user FOR sy-uname.\n"
+    },
+    {
+      name: "read-entity",
+      covers: ["read-entity.json"],
+      expectedTypes: ["READ_ENTITY"],
+      code: "READ ENTITY IN LOCAL MODE ZI_TRAVEL FIELDS ( AgencyID ) WITH CORRESPONDING #( keys ) RESULT DATA(result).\n"
+    },
+    {
+      name: "read-entities",
+      covers: ["read-entities.json"],
+      expectedTypes: ["READ_ENTITIES"],
+      code: "READ ENTITIES OF ZI_TRAVEL IN LOCAL MODE ENTITY Travel ALL FIELDS WITH CORRESPONDING #( keys ) RESULT DATA(result).\n"
     },
     {
       name: "read-table",

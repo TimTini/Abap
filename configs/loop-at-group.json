@@ -10,6 +10,8 @@
     "INTO": "into",
     "ASSIGNING": "assigning",
     "REFERENCE": "reference",
+    "USING": "using",
+    "KEY": "key",
     "WHERE": "where",
     "GROUP BY": "group-by"
   },
@@ -23,7 +25,7 @@
     { "after": "INTO", "name": "into", "label": "into" },
     { "after": "ASSIGNING", "name": "assigning", "label": "assigning" },
     { "after": "REFERENCE INTO", "name": "refInto", "label": "reference-into" },
-    { "after": "WHERE", "name": "where", "label": "where", "capture": "rest", "stopTokens": ["GROUP"] },
+    { "after": "WHERE", "name": "where", "label": "where", "capture": "rest", "stopTokens": ["GROUP", "]"] },
     { "after": "GROUP BY", "name": "groupBy", "label": "group-by", "capture": "rest", "stopTokens": ["INTO", "ASSIGNING", "REFERENCE"] }
   ]
 }

@@ -122,3 +122,40 @@ defineFocusedTest(test, "Viewer renders SAP READ TABLE, grouped LOOP and SELECT 
   const clearedReadTable = els.templatePreviewOutput.querySelector('.template-preview-table[data-object-type="READ_TABLE"]');
   assert(findTemplateCellByText(clearedReadTable, "Skip marker"), "Expected clearing the override to restore the source description.");
 });
+
+defineFocusedTest(test, "Excel rows preserve LOOP bindings, dynamic filters and table additions", ["sap-viewer-coverage"], async () => {
+  const dom = await renderFixture([
+    "LOOP AT itab INTO wa FROM 1 TO 5 STEP 2 WHERE (cond).",
+    "ENDLOOP.",
+    "LOOP AT itab INTO wa GROUP BY wa-key DESCENDING WITHOUT MEMBERS INTO DATA(grp).",
+    "ENDLOOP.",
+    "APPEND ls_row TO lt_rows SORTED BY carrid.",
+    "SELECT carrid, connid, COUNT( * ) AS total FROM sflight GROUP BY carrid, connid HAVING COUNT( * ) > 1 INTO TABLE @lt_rows."
+  ].join("\n"));
+  try {
+    const tables = dom.window.document.querySelectorAll(".template-preview-table");
+    const [range, group, append, select] = Array.from(tables, getTemplateTableRows);
+    assert.deepEqual(range, [["LOOP AT", "itab"], ["INTO", "wa"], ["FROM", "1"], ["TO", "5"], ["STEP", "2"], ["WHERE", "(cond)"]]);
+    assert.deepEqual(group, [["LOOP AT", "itab"], ["INTO", "wa"], ["GROUP BY", "wa-key DESCENDING WITHOUT MEMBERS"], ["INTO", "grp"]]);
+    assert.deepEqual(append.find(row => row[0] === "SORTED BY"), ["SORTED BY", "carrid"]);
+    assert.deepEqual(select.find(row => row[0] === "GROUP BY"), ["GROUP BY", "carrid, connid"]);
+  } finally {
+    dom.window.close();
+  }
+});
+
+defineFocusedTest(test, "Excel rows preserve EML headers, modes and complete operands", ["sap-viewer-coverage"], async () => {
+  const dom = await renderFixture([
+    "READ ENTITIES OF zroot IN LOCAL MODE ENTITY calc ALL FIELDS WITH CORRESPONDING #( keys ) RESULT DATA(rows).",
+    "MODIFY ENTITY IN LOCAL MODE zroot DELETE FROM CORRESPONDING #( rows )."
+  ].join("\n"));
+  try {
+    const tables = dom.window.document.querySelectorAll(".template-preview-table");
+    assert.deepEqual(Array.from(tables, t => t.dataset.objectType), ["READ_ENTITIES", "MODIFY_ENTITY"]);
+    const [read, modify] = Array.from(tables, getTemplateTableRows);
+    assert.equal(read.flat().join(" "), "READ ENTITIES OF zroot IN LOCAL MODE ENTITY calc ALL FIELDS WITH CORRESPONDING #( keys ) RESULT DATA(rows)");
+    assert.equal(modify.flat().join(" "), "MODIFY ENTITY IN LOCAL MODE zroot DELETE FROM CORRESPONDING #( rows )");
+  } finally {
+    dom.window.close();
+  }
+});

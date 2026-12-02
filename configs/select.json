@@ -47,6 +47,7 @@
     { "after": "INTO", "name": "into", "label": "into" },
     { "after": "FOR ALL ENTRIES IN", "name": "forAllEntries", "label": "for-all-entries", "descKey": "forAllEntries" },
     { "after": "WHERE", "name": "where", "label": "where", "capture": "rest", "stopTokens": ["ORDER", "GROUP", "HAVING", "UP", "INTO", "APPENDING", "UNION"] },
+    { "after": "GROUP BY", "name": "groupBy", "label": "group-by", "capture": "rest", "stopTokens": ["HAVING", "ORDER", "UP", "INTO", "APPENDING", "UNION", "FOR", "OFFSET", "PACKAGE"] },
     { "after": "HAVING", "name": "having", "label": "having", "capture": "rest", "stopTokens": ["ORDER", "UP", "INTO", "APPENDING"] },
     { "after": "UP TO", "name": "upTo", "label": "up-to", "capture": "rest", "stopTokens": ["ROWS"] },
     { "after": "OFFSET", "name": "offset", "label": "offset", "capture": "rest" },

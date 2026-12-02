@@ -189,6 +189,8 @@
         }
         addScope(clause.leftOperandDecl);
         addScope(clause.rightOperandDecl);
+        addScope(clause.lowerOperandDecl);
+        addScope(clause.upperOperandDecl);
       }
     }
 
@@ -520,6 +522,13 @@
           sourceKeys: ["rightOperandRef", "rightOperand"],
           context
         }, index, createdDecls);
+        for (const operandKey of ["lowerOperand", "upperOperand"]) {
+          ensureSyntheticStructFieldDeclForEntry(clause, {
+            targetProp: `${operandKey}Decl`,
+            sourceKeys: [`${operandKey}Ref`, operandKey],
+            context
+          }, index, createdDecls);
+        }
       }
     };
 

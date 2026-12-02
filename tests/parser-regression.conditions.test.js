@@ -396,6 +396,117 @@ function testConditionOperatorMatrix() {
   assert.strictEqual(readObj.extras.readTable.conditions[3].rightOperandDecl.name, "lt_allowed");
 }
 
+function testBetweenConditionBoundsAndConnectors() {
+  const code = [
+    "DATA lv_value TYPE i.",
+    "DATA lv_low TYPE i.",
+    "DATA lv_high TYPE i.",
+    "DATA lv_other TYPE i.",
+    "DATA lv_expected TYPE i.",
+    "IF lv_value BETWEEN lv_low AND lv_high AND lv_other = lv_expected OR lv_value NOT BETWEEN lv_low AND lv_high.",
+    "ENDIF.",
+    "READ TABLE lt_data WITH KEY col_value NOT BETWEEN lv_low AND lv_high col_other = lv_expected INTO ls_data.",
+    ""
+  ].join("\n");
+
+  const result = parse(code);
+  const objects = flattenObjects(result.objects);
+  const ifObj = findObject(objects, "IF");
+  assert(ifObj && ifObj.extras && ifObj.extras.ifCondition, "Expected IF condition extras for BETWEEN.");
+  assert.deepStrictEqual(
+    ifObj.extras.ifCondition.conditions.map((condition) => ({
+      leftOperand: condition.leftOperand,
+      rightOperand: condition.rightOperand,
+      comparisonOperator: condition.comparisonOperator,
+      logicalConnector: condition.logicalConnector,
+      lowerOperand: condition.lowerOperand,
+      upperOperand: condition.upperOperand,
+      lowerOperandRef: condition.lowerOperandRef,
+      upperOperandRef: condition.upperOperandRef
+    })),
+    [
+      {
+        leftOperand: "lv_value",
+        rightOperand: "lv_low AND lv_high",
+        comparisonOperator: "BETWEEN",
+        logicalConnector: "AND",
+        lowerOperand: "lv_low",
+        upperOperand: "lv_high",
+        lowerOperandRef: "lv_low",
+        upperOperandRef: "lv_high"
+      },
+      {
+        leftOperand: "lv_other",
+        rightOperand: "lv_expected",
+        comparisonOperator: "=",
+        logicalConnector: "OR",
+        lowerOperand: undefined,
+        upperOperand: undefined,
+        lowerOperandRef: undefined,
+        upperOperandRef: undefined
+      },
+      {
+        leftOperand: "lv_value",
+        rightOperand: "lv_low AND lv_high",
+        comparisonOperator: "NOT BETWEEN",
+        logicalConnector: "",
+        lowerOperand: "lv_low",
+        upperOperand: "lv_high",
+        lowerOperandRef: "lv_low",
+        upperOperandRef: "lv_high"
+      }
+    ]
+  );
+  const first = ifObj.extras.ifCondition.conditions[0];
+  assert.strictEqual(first.rightOperandRef, "lv_low");
+  assert.strictEqual(first.rightOperandDecl.name, "lv_low");
+  assert.strictEqual(first.lowerOperandDecl.name, "lv_low");
+  assert.strictEqual(first.upperOperandDecl.name, "lv_high");
+
+  const readObj = findObject(objects, "READ_TABLE");
+  assert(readObj && readObj.extras && readObj.extras.readTable, "Expected READ_TABLE condition extras for NOT BETWEEN.");
+  const readConditions = readObj.extras.readTable.conditions;
+  assert.strictEqual(readConditions.length, 2);
+  assert.strictEqual(readConditions[0].comparisonOperator, "NOT BETWEEN");
+  assert.strictEqual(readConditions[0].lowerOperand, "lv_low");
+  assert.strictEqual(readConditions[0].upperOperand, "lv_high");
+  assert.strictEqual(readConditions[0].lowerOperandDecl.name, "lv_low");
+  assert.strictEqual(readConditions[0].upperOperandDecl.name, "lv_high");
+  assert.strictEqual(readConditions[0].logicalConnector, "AND");
+  assert.strictEqual(readConditions[1].leftOperand, "col_other");
+  assert.strictEqual(readConditions[1].logicalConnector, "");
+}
+
+function testMultilineBetweenAndNonRangeConditionMix() {
+  const code = [
+    "DATA lv_value TYPE i.",
+    "DATA lv_low TYPE i.",
+    "DATA lv_high TYPE i.",
+    "DATA lv_other TYPE i.",
+    "DATA lv_expected TYPE i.",
+    "IF lv_value BETWEEN lv_low",
+    "   AND lv_high",
+    "   AND lv_other = lv_expected",
+    "   OR lv_value NOT BETWEEN lv_low",
+    "   AND lv_high.",
+    "ENDIF.",
+    ""
+  ].join("\n");
+  const ifObj = findObject(flattenObjects(parse(code).objects), "IF");
+  const conditions = ifObj && ifObj.extras && ifObj.extras.ifCondition && ifObj.extras.ifCondition.conditions;
+  assert(Array.isArray(conditions), "Expected multiline IF conditions.");
+  assert.strictEqual(conditions.length, 3);
+  assert.strictEqual(conditions[0].comparisonOperator, "BETWEEN");
+  assert.strictEqual(conditions[0].lowerOperand, "lv_low");
+  assert.strictEqual(conditions[0].upperOperand, "lv_high");
+  assert.strictEqual(conditions[0].logicalConnector, "AND");
+  assert.strictEqual(conditions[1].comparisonOperator, "=");
+  assert.strictEqual(conditions[1].logicalConnector, "OR");
+  assert.strictEqual(conditions[2].comparisonOperator, "NOT BETWEEN");
+  assert.strictEqual(conditions[2].lowerOperandDecl.name, "lv_low");
+  assert.strictEqual(conditions[2].upperOperandDecl.name, "lv_high");
+}
+
 function testIsInitialAndIsNotInitialConditions() {
   const code = [
     "DATA lv_a TYPE string.",
@@ -568,6 +679,14 @@ defineFocusedTest(test, "parser condition regression", ["conditions"], async (t)
 
   await t.test("condition operator matrix", () => {
     testConditionOperatorMatrix();
+  });
+
+  await t.test("between condition bounds and connectors", () => {
+    testBetweenConditionBoundsAndConnectors();
+  });
+
+  await t.test("multiline between and non-range condition mix", () => {
+    testMultilineBetweenAndNonRangeConditionMix();
   });
 
   await t.test("is initial and is not initial conditions", () => {

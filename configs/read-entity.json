@@ -1,0 +1,29 @@
+{
+  "object": "READ_ENTITY",
+  "match": {
+    "startPhrase": "READ ENTITY"
+  },
+  "extras": {
+    "type": "emlRead"
+  },
+  "keywordLabels": {
+    "READ": "stmt",
+    "ENTITY": "entity-keyword",
+    "OF": "of",
+    "IN": "in",
+    "LOCAL": "local",
+    "MODE": "mode",
+    "ALL": "all",
+    "FIELDS": "fields",
+    "WITH": "with",
+    "FROM": "from",
+    "RESULT": "result",
+    "FAILED": "failed",
+    "REPORTED": "reported"
+  },
+  "keywordPhrases": {
+    "READ ENTITY": "read-entity",
+    "ALL FIELDS": "all-fields",
+    "IN LOCAL MODE": "in-local-mode"
+  }
+}

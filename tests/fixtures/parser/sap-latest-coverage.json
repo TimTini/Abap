@@ -32,6 +32,64 @@
       "status": "baseline-smoke"
     },
     {
+      "id": "read-entity",
+      "configFiles": ["read-entity.json"],
+      "expectedType": "READ_ENTITY",
+      "source": "READ ENTITY IN LOCAL MODE ZI_TRAVEL FIELDS ( AgencyID ) WITH CORRESPONDING #( keys ) RESULT DATA(result).",
+      "assertions": {
+        "values.businessObject.value": "ZI_TRAVEL",
+        "values.entity.value": "ZI_TRAVEL",
+        "extras.readEntity.businessObject": "ZI_TRAVEL",
+        "extras.readEntity.entity": "ZI_TRAVEL"
+      },
+      "sapUrl": "https://help.sap.com/docs/abap-cloud/abap-keyword/read-entities",
+      "dialect": "ABAP Cloud latest",
+      "status": "documented-form"
+    },
+    {
+      "id": "read-entities",
+      "configFiles": ["read-entities.json"],
+      "expectedType": "READ_ENTITIES",
+      "source": "READ ENTITIES OF ZI_TRAVEL IN LOCAL MODE ENTITY Travel ALL FIELDS WITH CORRESPONDING #( keys ) RESULT DATA(result).",
+      "assertions": {
+        "values.businessObject.value": "ZI_TRAVEL",
+        "extras.readEntity.fields": "ALL FIELDS",
+        "extras.readEntity.clauses.3.keyword": "ALL FIELDS"
+      },
+      "sapUrl": "https://help.sap.com/docs/abap-cloud/abap-keyword/read-entities",
+      "dialect": "ABAP Cloud latest",
+      "status": "documented-form"
+    },
+    {
+      "id": "modify-entity",
+      "configFiles": ["modify-entity.json"],
+      "expectedType": "MODIFY_ENTITY",
+      "source": "MODIFY ENTITY IN LOCAL MODE ZROOT DELETE FROM VALUE #( ( %key = '1' ) ) FAILED DATA(failed) REPORTED DATA(reported).",
+      "assertions": {
+        "values.localBusinessObject.value": "ZROOT",
+        "extras.modifyEntity.businessObject": "ZROOT",
+        "extras.modifyEntity.entity": "ZROOT",
+        "extras.modifyEntity.clauses.2.keyword": "DELETE"
+      },
+      "sapUrl": "https://help.sap.com/docs/abap-cloud/abap-keyword/modify-entities",
+      "dialect": "ABAP Cloud latest",
+      "status": "documented-form"
+    },
+    {
+      "id": "modify-entities",
+      "configFiles": ["modify-entities.json"],
+      "expectedType": "MODIFY_ENTITIES",
+      "source": "MODIFY ENTITIES OF ZI_TRAVEL IN LOCAL MODE ENTITY Travel CREATE FIELDS ( AgencyID ) WITH VALUE #( ( %cid = '1' AgencyID = 'A' ) ) FAILED DATA(failed) REPORTED DATA(reported).",
+      "assertions": {
+        "values.businessObject.value": "ZI_TRAVEL",
+        "extras.modifyEntity.entity": "Travel",
+        "extras.modifyEntity.clauses.3.keyword": "CREATE"
+      },
+      "sapUrl": "https://help.sap.com/docs/abap-cloud/abap-keyword/modify-entities",
+      "dialect": "ABAP Cloud latest",
+      "status": "documented-form"
+    },
+    {
       "id": "assignment-concatenation",
       "configFiles": ["assignment.json"],
       "expectedType": "ASSIGNMENT",

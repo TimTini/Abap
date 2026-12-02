@@ -14,13 +14,15 @@
     "KEY": "key",
     "ASSIGNING": "assigning",
     "REFERENCE": "reference",
-    "INTO": "into"
+    "INTO": "into",
+    "SORTED": "sorted"
   },
   "keywordPhrases": {
     "LINES OF": "lines-of",
     "INITIAL LINE": "initial-line",
     "USING KEY": "using-key",
-    "REFERENCE INTO": "reference-into"
+    "REFERENCE INTO": "reference-into",
+    "SORTED BY": "sorted-by"
   },
   "captureRules": [
     { "after": "APPEND", "name": "what", "label": "what" },
@@ -30,7 +32,8 @@
     { "after": "STEP", "name": "step", "label": "step" },
     { "after": "USING KEY", "name": "usingKey", "label": "using-key" },
     { "after": "ASSIGNING", "name": "assigning", "label": "assigning" },
-    { "after": "REFERENCE INTO", "name": "refInto", "label": "reference-into" }
+    { "after": "REFERENCE INTO", "name": "refInto", "label": "reference-into" },
+    { "after": "SORTED BY", "name": "sortedBy", "label": "sorted-by", "capture": "rest", "stopTokens": ["ASSIGNING", "REFERENCE", "INTO"] }
   ],
   "extras": { "type": "append" }
 }

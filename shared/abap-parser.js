@@ -1138,12 +1138,18 @@
   function parseProjectGrammarStatement(tokens, statement, configs, fileName, parentId, nextId, knownInternalTables) {
     const first = tokens[0] ? tokens[0].upper : "";
     const second = tokens[1] ? tokens[1].upper : "";
-    let descriptor = null;
+    let descriptor = first === "LOOP" && tokens.length === 1
+      ? { phrase: "LOOP", object: "LOOP", endKeyword: "ENDLOOP" }
+      : null;
     const hasHostEscape = tokens.some((token) => String(token.raw || "").startsWith("@"));
     const tableAt = knownInternalTables.has(String(tokens[2] && tokens[2].raw || "").toUpperCase());
-    if (first === "MODIFY" && second === "SCREEN") {
+    if (!descriptor && first === "MODIFY" && second === "SCREEN") {
       descriptor = { phrase: "MODIFY SCREEN", object: "MODIFY_SCREEN" };
-    } else if (first === "DELETE") {
+    } else if (!descriptor && first === "READ" && (second === "ENTITY" || second === "ENTITIES")) {
+      descriptor = { phrase: `READ ${second}`, object: second === "ENTITY" ? "READ_ENTITY" : "READ_ENTITIES" };
+    } else if (!descriptor && first === "MODIFY" && (second === "ENTITY" || second === "ENTITIES")) {
+      descriptor = { phrase: `MODIFY ${second}`, object: second === "ENTITY" ? "MODIFY_ENTITY" : "MODIFY_ENTITIES" };
+    } else if (!descriptor && first === "DELETE") {
       if (second === "FROM") {
         descriptor = tableAt ? { phrase: "DELETE", object: "DELETE_ITAB" }
           : hasHostEscape ? { phrase: "DELETE", object: "DELETE_SQL" }
@@ -1153,14 +1159,14 @@
       } else if (second === "ADJACENT" || second === "TABLE" || second === "INDEX" || second === "WHERE" || knownInternalTables.has(String(tokens[1] && tokens[1].raw || "").toUpperCase())) {
         descriptor = { phrase: "DELETE", object: "DELETE_ITAB" };
       }
-    } else if (first === "INSERT") {
+    } else if (!descriptor && first === "INSERT") {
       const raw = String(statement.raw || "");
       if (/\bINTO\s+TABLE\b/i.test(raw) || /^INSERT\s+(?:LINES\s+OF|INITIAL\s+LINE|VALUE\b)/i.test(raw)) {
         descriptor = { phrase: "INSERT", object: "INSERT_ITAB" };
       } else if (/\bFROM\b/i.test(raw) || /^INSERT\s+INTO\b/i.test(raw)) {
         descriptor = { phrase: "INSERT", object: "INSERT_SQL" };
       }
-    } else if (first === "MODIFY") {
+    } else if (!descriptor && first === "MODIFY") {
       if (second === "TABLE" || knownInternalTables.has(String(tokens[1] && tokens[1].raw || "").toUpperCase())
         || tokens.some((token) => ["INDEX", "TRANSPORTING", "USING", "WHERE"].includes(token.upper))) {
         descriptor = { phrase: "MODIFY", object: "MODIFY_ITAB" };
@@ -1169,7 +1175,7 @@
       } else if (tokens.some((token) => token.upper === "FROM")) {
         descriptor = { phrase: "MODIFY", object: "MODIFY_AMBIGUOUS" };
       }
-    } else if (first === "UPDATE") {
+    } else if (!descriptor && first === "UPDATE") {
       descriptor = { phrase: "UPDATE", object: "UPDATE_SQL" };
     }
 
@@ -1546,7 +1552,7 @@
       values,
       commentLines
     });
-    augmentCustomStatementKeywords(keywords, config.object, extras);
+    augmentCustomStatementKeywords(keywords, config.object, extras, tokens);
     const block = config.block && config.block.endKeyword
       ? {
           endKeyword: config.block.endKeyword,
@@ -1654,6 +1660,10 @@
 
     if (extrasConfig.type === "append") {
       return buildAppendExtras(context);
+    }
+
+    if (extrasConfig.type === "emlRead" || extrasConfig.type === "emlModify") {
+      return buildEmlExtras(context, extrasConfig.type === "emlRead");
     }
 
     if (extrasConfig.type === "concatenate") {
@@ -1828,12 +1838,97 @@
           step: getFirstValueEntry(values, "step"),
           usingKey: getFirstValueEntry(values, "usingKey")
         },
+        sortedBy: valuesToFirstValueMap(values).sortedBy || "",
         result: {
           assigning: getFirstValueEntry(values, "assigning"),
           refInto: getFirstValueEntry(values, "refInto")
         }
       }
     };
+  }
+
+  function buildEmlExtras({ raw, values }, isRead) {
+    const options = isRead ? ["FIELDS", "WITH", "FROM", "RESULT"] : ["CREATE", "UPDATE", "DELETE", "MAPPED"];
+    const clauses = extractEmlClauses(raw, [...options, "FAILED", "REPORTED"]);
+    const header = clauses[0];
+    if (!header) return {};
+    const mode = clauses.find(clause => clause.keyword === "IN LOCAL MODE");
+    const businessObject = header.value || mode?.value || "";
+    const entities = clauses.filter(clause => clause.keyword === "ENTITY").map(clause => clause.value);
+    const entity = entities[0] || businessObject;
+    const detail = { businessObject, entity, entities, mode: mode ? "LOCAL" : "", clauses };
+    const entries = [];
+    function addValue(name, value, label) {
+      const entry = makeCustomValueEntry(name, value, label);
+      if (entry) entries.push(entry);
+    }
+    addValue("businessObject", businessObject, "business-object");
+    if (!header.value && mode?.value) addValue("localBusinessObject", mode.value, "business-object");
+    for (const name of entities.length ? entities : [entity]) addValue("entity", name, "entity");
+    for (const keyword of [...options, "FAILED", "REPORTED"]) {
+      const name = keyword.toLowerCase();
+      const matches = clauses.filter(clause => clause.keyword === keyword || (keyword === "FIELDS" && clause.keyword === "ALL FIELDS"));
+      detail[name] = (name === "fields" ? matches[0]?.raw : matches[0]?.value) || "";
+      for (const clause of matches) addValue(name + "Raw", clause.value, name);
+    }
+    replaceCustomCapturedValues(values, entries);
+    return isRead ? { readEntity: detail } : { modifyEntity: detail };
+  }
+
+  function extractEmlClauses(raw, keywords) {
+    const source = String(raw || "");
+    const tokens = lexAbapSource(source).tokens.filter((token) => token.kind !== "comment");
+    if (tokens.length < 2) return [];
+
+    const first = tokens[0].upper;
+    const second = tokens[1].upper;
+    if (!((first === "READ" || first === "MODIFY") && (second === "ENTITY" || second === "ENTITIES"))) {
+      return [];
+    }
+
+    const depthByIndex = [];
+    let depth = 0;
+    for (let index = 0; index < tokens.length; index += 1) {
+      depthByIndex[index] = depth;
+      if (tokens[index].raw === "(" || tokens[index].raw === "{" || tokens[index].raw === "[") depth += 1;
+      if (tokens[index].raw === ")" || tokens[index].raw === "}" || tokens[index].raw === "]") depth = Math.max(0, depth - 1);
+    }
+
+    const headerLength = tokens[2] && tokens[2].upper === "OF" ? 3 : 2;
+    const markers = [{ keyword: tokens.slice(0, headerLength).map((token) => token.upper).join(" "), index: 0, length: headerLength }];
+    const candidates = ["IN LOCAL MODE", "ENTITY", "ALL FIELDS", ...(keywords || [])]
+      .map((keyword) => String(keyword).trim().toUpperCase())
+      .filter(Boolean)
+      .sort((left, right) => right.split(/\s+/).length - left.split(/\s+/).length);
+    for (let index = headerLength; index < tokens.length; index += 1) {
+      if (depthByIndex[index] !== 0) continue;
+      const keyword = candidates.find((candidate) => {
+        const words = candidate.split(/\s+/);
+        return words.every((word, offset) => {
+          const token = tokens[index + offset];
+          return token && depthByIndex[index + offset] === 0 && token.upper === word;
+        });
+      });
+      if (!keyword) continue;
+      const length = keyword.split(/\s+/).length;
+      markers.push({ keyword, index, length });
+      index += length - 1;
+    }
+
+    const period = tokens.find((token, index) => index > 0 && token.kind === "period" && depthByIndex[index] === 0);
+    const sourceEnd = period ? period.offsetStart : source.length;
+    return markers.map((marker, markerIndex) => {
+      const next = markers[markerIndex + 1];
+      const start = tokens[marker.index].offsetStart;
+      const markerEnd = tokens[marker.index + marker.length - 1].offsetEnd;
+      const end = next ? Math.min(tokens[next.index].offsetStart, sourceEnd) : sourceEnd;
+      const clauseRaw = source.slice(start, end).trim();
+      return {
+        keyword: marker.keyword,
+        value: source.slice(markerEnd, end).trim(),
+        raw: clauseRaw
+      };
+    });
   }
 
   function buildConcatenateExtras({ raw, values }) {
@@ -1894,10 +1989,15 @@
     };
   }
 
-  function buildSelectExtras({ values }) {
+  function buildSelectExtras({ raw, values }) {
     const map = valuesToFirstValueMap(values);
     const whereRaw = map.where || "";
     const havingRaw = map.having || "";
+    const groupByRaw = extractTopLevelClauseRaw(raw, ["GROUP", "BY"], ["HAVING", "ORDER", "UP", "INTO", "APPENDING", "UNION", "FOR", "OFFSET", "PACKAGE"]);
+    if (groupByRaw) {
+      const groupByEntry = getFirstValueEntry(values, "groupBy");
+      if (groupByEntry) groupByEntry.value = groupByRaw;
+    }
 
     return {
       select: {
@@ -1905,11 +2005,38 @@
         whereConditions: parseConditionClauses(whereRaw, { allowImplicitAnd: false }),
         havingRaw,
         havingConditions: parseConditionClauses(havingRaw, { allowImplicitAnd: false }),
+        groupByRaw,
         upTo: map.upTo || "",
         offset: map.offset || "",
         packageSize: map.packageSize || ""
       }
     };
+  }
+
+  function extractTopLevelClauseRaw(raw, phraseWords, stopWords) {
+    const source = String(raw || "");
+    const tokens = lexAbapSource(source).tokens.filter((token) => token.kind !== "comment");
+    const phrase = (phraseWords || []).map((word) => String(word).toUpperCase());
+    const stops = new Set((stopWords || []).map((word) => String(word).toUpperCase()));
+    let depth = 0;
+    let startIndex = -1;
+    let endIndex = tokens.length;
+    for (let index = 0; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (depth === 0 && startIndex < 0 && phrase.every((word, offset) => tokens[index + offset] && tokens[index + offset].upper === word)) {
+        startIndex = index + phrase.length;
+        index += phrase.length - 1;
+        continue;
+      }
+      if (depth === 0 && startIndex >= 0 && (token.kind === "period" || stops.has(token.upper))) {
+        endIndex = index;
+        break;
+      }
+      if (token.raw === "(" || token.raw === "{" || token.raw === "[") depth += 1;
+      if (token.raw === ")" || token.raw === "}" || token.raw === "]") depth = Math.max(0, depth - 1);
+    }
+    if (startIndex < 0 || !tokens[startIndex] || endIndex <= startIndex) return "";
+    return source.slice(tokens[startIndex].offsetStart, tokens[endIndex - 1].offsetEnd).trim();
   }
 
   function buildReadTableExtras({ values }) {
@@ -1937,25 +2064,200 @@
     };
   }
 
-  function buildLoopAtItabExtras({ values }) {
+  function buildLoopAtItabExtras({ raw, values }) {
+    const meshPath = parseLoopMeshPath(raw);
+    normalizeLoopMeshCaptures(raw, meshPath, values);
     const map = valuesToFirstValueMap(values);
     const whereRaw = map.where || "";
+    const groupByRaw = map.groupBy || "";
+    const groupResult = parseLoopGroupResult(raw, values);
+    const groupTokens = tokenize(groupByRaw).filter((token) => !isQuotedLoopToken(token.raw));
+    const groupOrderToken = groupTokens.find((token) => ["ASCENDING", "DESCENDING"].includes(token.upper));
+    const groupIndex = hasLoopTokenSequence(groupTokens, ["GROUP", "INDEX"]) ? "GROUP INDEX" : "";
+    const groupSize = hasLoopTokenSequence(groupTokens, ["GROUP", "SIZE"]) ? "GROUP SIZE" : "";
+    const dynamicWhere = isDynamicLoopWhere(whereRaw) ? String(whereRaw).trim() : "";
+    const transportingNoFields = hasLoopTokenSequence(tokenize(raw), ["TRANSPORTING", "NO", "FIELDS"]);
+    const screenLoop = String(map.itab || "").toUpperCase() === "SCREEN";
+    const implicitResult = Boolean(
+      /^\s*LOOP\s+AT\b/i.test(raw)
+      && !screenLoop
+      && !transportingNoFields
+      && !map.into
+      && !map.assigning
+      && !map.refInto
+      && !groupByRaw
+    );
+    appendLoopValue(values, "meshPath", meshPath, "mesh-path");
+    appendLoopValue(values, "dynamicWhere", dynamicWhere, "dynamic-where");
 
     return {
       loopAtItab: {
         itab: map.itab || "",
-        into: map.into || "",
-        assigning: map.assigning || "",
-        refInto: map.refInto || "",
+        into: getLoopLineResultValue(raw, groupByRaw, "into", map.into),
+        assigning: getLoopLineResultValue(raw, groupByRaw, "assigning", map.assigning),
+        refInto: getLoopLineResultValue(raw, groupByRaw, "refInto", map.refInto),
         from: map.from || "",
         to: map.to || "",
+        step: map.step || "",
+        cursor: map.cursor || "",
+        controlName: map.controlName || "",
         usingKey: map.usingKey || "",
         group: map.group || "",
         isGroupLoop: Boolean(map.group),
-        groupByRaw: map.groupBy || "",
+        groupByRaw,
+        groupResult: groupResult.value,
+        groupResultType: groupResult.type,
+        groupOrder: groupOrderToken ? groupOrderToken.upper : "",
+        asText: hasLoopTokenSequence(groupTokens, ["AS", "TEXT"]),
+        withoutMembers: hasLoopTokenSequence(groupTokens, ["WITHOUT", "MEMBERS"]),
+        groupIndex,
+        groupSize,
+        meshPath,
+        screenLoop,
+        implicitResult,
+        obsoleteShortForm: implicitResult,
+        transportingNoFields,
         whereRaw,
+        dynamicWhere,
         conditions: parseConditionClauses(whereRaw, { allowImplicitAnd: false })
       }
+    };
+  }
+
+  function parseLoopGroupResult(raw, values) {
+    const result = findLoopGroupResultParts(tokenize(String(raw || "")));
+    if (!result) {
+      return { type: "", value: "" };
+    }
+    const entry = getLastLoopValue(values && values[result.sourceName]);
+    appendLoopValue(values, "groupResult", result.value, "group-result", entry);
+    return { type: result.type, value: result.value };
+  }
+
+  function normalizeLoopMeshCaptures(raw, meshPath, values) {
+    if (!meshPath || !values || !values.itab) {
+      return;
+    }
+    const itab = getLastLoopValue(values.itab);
+    if (itab && typeof itab === "object") {
+      itab.value = meshPath;
+    }
+    const closeIndex = meshPath.lastIndexOf("]");
+    const suffix = closeIndex >= 0 ? String(raw || "").slice(String(raw || "").indexOf(meshPath) + meshPath.length) : "";
+    const outerWhere = suffix.match(/\bWHERE\s+(.+?)(?=\s+(?:GROUP\s+BY|INTO|ASSIGNING|REFERENCE\s+INTO|USING\s+KEY|FROM|TO|STEP)\b|\s*\.?$)/i);
+    if (outerWhere) {
+      values.where = { name: "where", value: outerWhere[1].trim(), label: "where", userDesc: "", codeDesc: "" };
+    } else {
+      delete values.where;
+    }
+    const outerUsingKey = suffix.match(/\bUSING\s+KEY\s+([^\s.]+)/i);
+    if (outerUsingKey) {
+      values.usingKey = { name: "usingKey", value: outerUsingKey[1], label: "using-key", userDesc: "", codeDesc: "" };
+    } else {
+      delete values.usingKey;
+    }
+  }
+
+  function getLoopLineResultValue(raw, groupByRaw, name, value) {
+    if (!groupByRaw) {
+      return value || "";
+    }
+    const groupByIndex = String(raw || "").search(/\bGROUP\s+BY\b/i);
+    const linePrefix = groupByIndex >= 0 ? String(raw || "").slice(0, groupByIndex) : String(raw || "");
+    const marker = name === "refInto" ? "REFERENCE\\s+INTO" : name.toUpperCase();
+    if (!new RegExp(`\\b${marker}\\b`, "i").test(linePrefix)) {
+      return "";
+    }
+    return value || "";
+  }
+
+  function hasLoopTokenSequence(tokens, expected) {
+    for (let index = 0; index <= tokens.length - expected.length; index += 1) {
+      if (expected.every((token, offset) => tokens[index + offset].upper === token)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isQuotedLoopToken(raw) {
+    return /^[\'`|]/.test(String(raw || ""));
+  }
+
+  function isDynamicLoopWhere(whereRaw) {
+    const text = String(whereRaw || "").trim();
+    if (!/^\([^()]+\)$/.test(text)) {
+      return false;
+    }
+    return /^[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z_][A-Za-z0-9_]*)?$|^<[^>]+>$/.test(text.slice(1, -1).trim());
+  }
+
+  function parseLoopMeshPath(raw) {
+    const text = String(raw || "");
+    const startMatch = text.match(/^\s*LOOP\s+AT\s+/i);
+    if (!startMatch) {
+      return "";
+    }
+    const start = startMatch[0].length;
+    let bracketDepth = 0;
+    let quote = "";
+    for (let index = start; index < text.length; index += 1) {
+      const char = text[index];
+      const next = text[index + 1] || "";
+      if (quote) {
+        if (char === quote && next === quote) {
+          index += 1;
+        } else if (char === quote) {
+          quote = "";
+        }
+        continue;
+      }
+      if (["'", "`", "|"].includes(char)) {
+        quote = char;
+        continue;
+      }
+      if (char === "[") {
+        bracketDepth += 1;
+        continue;
+      }
+      if (char === "]") {
+        bracketDepth = Math.max(0, bracketDepth - 1);
+        continue;
+      }
+      if (bracketDepth === 0 && /\s/.test(char)) {
+        const addition = text.slice(index).match(/^\s+(?:INTO|ASSIGNING|REFERENCE\s+INTO|TRANSPORTING|WHERE|FROM|TO|USING\s+KEY|GROUP\s+BY|CURSOR|WITH\s+CONTROL)\b/i);
+        if (addition) {
+          const candidate = text.slice(start, index).trim();
+          return /\\/.test(candidate) && candidate.includes("[") ? candidate : "";
+        }
+      }
+      if (bracketDepth === 0 && char === ".") {
+        const candidate = text.slice(start, index).trim();
+        return /\\/.test(candidate) && candidate.includes("[") ? candidate : "";
+      }
+    }
+    const candidate = text.slice(start).replace(/\.\s*$/, "").trim();
+    return /\\/.test(candidate) && candidate.includes("[") ? candidate : "";
+  }
+
+  function getLastLoopValue(value) {
+    if (Array.isArray(value)) {
+      return value.length ? value[value.length - 1] : null;
+    }
+    return value && typeof value === "object" ? value : null;
+  }
+
+  function appendLoopValue(values, name, value, label, sourceEntry) {
+    if (!values || !name || !value || values[name]) {
+      return;
+    }
+    values[name] = {
+      ...(sourceEntry && typeof sourceEntry === "object" ? sourceEntry : {}),
+      name,
+      value,
+      label,
+      userDesc: sourceEntry && sourceEntry.userDesc || "",
+      codeDesc: sourceEntry && sourceEntry.codeDesc || ""
     };
   }
 
@@ -2296,7 +2598,22 @@
     return { write: model };
   }
 
-  function augmentCustomStatementKeywords(keywords, objectType, extras) {
+  function augmentCustomStatementKeywords(keywords, objectType, extras, tokens) {
+    if (String(objectType || "").toUpperCase() === "LOOP_AT_ITAB" && extras && extras.loopAtItab) {
+      const groupResultKeyword = findLoopGroupResultKeyword(tokens);
+      if (groupResultKeyword) {
+        relabelLoopGroupResultKeyword(keywords, groupResultKeyword.sourceLabel, groupResultKeyword.text);
+      }
+      const loop = extras.loopAtItab;
+      if (loop.meshPath) {
+        if (!loop.whereRaw) delete keywords.where;
+        else if (Array.isArray(keywords.where)) keywords.where = keywords.where[keywords.where.length - 1];
+        if (!loop.usingKey) delete keywords["using-key"];
+        else if (Array.isArray(keywords["using-key"])) {
+          keywords["using-key"] = keywords["using-key"][keywords["using-key"].length - 1];
+        }
+      }
+    }
     if (String(objectType || "").toUpperCase() !== "WRITE" || !extras || !extras.write) {
       return;
     }
@@ -2312,6 +2629,76 @@
       return;
     }
     keywords.at = { text: extras.write.newLine ? "/" : "AT", label: "at" };
+  }
+
+  function findLoopGroupResultKeyword(tokens) {
+    const result = findLoopGroupResultParts(tokens);
+    return result
+      ? { sourceLabel: result.sourceLabel, text: result.keywordText }
+      : null;
+  }
+
+  function findLoopGroupResultParts(tokens) {
+    if (!Array.isArray(tokens)) {
+      return null;
+    }
+    let groupByIndex = -1;
+    for (let index = 0; index < tokens.length - 1; index += 1) {
+      if (tokens[index].upper === "GROUP" && tokens[index + 1].upper === "BY") {
+        groupByIndex = index;
+        break;
+      }
+    }
+    if (groupByIndex < 0) {
+      return null;
+    }
+
+    let depth = 0;
+    for (let index = groupByIndex + 2; index < tokens.length; index += 1) {
+      const upper = tokens[index].upper;
+      if (tokens[index].raw === "(") {
+        depth += 1;
+        continue;
+      }
+      if (tokens[index].raw === ")") {
+        depth = Math.max(0, depth - 1);
+        continue;
+      }
+      if (depth !== 0) {
+        continue;
+      }
+      if (upper === "ASSIGNING") {
+        const operand = tokens[index + 1];
+        if (!operand) return null;
+        return { type: "assigning", sourceName: "assigning", sourceLabel: "assigning", keywordText: tokens[index].raw, value: operand.raw };
+      }
+      if (upper === "REFERENCE" && tokens[index + 1] && tokens[index + 1].upper === "INTO") {
+        const operand = tokens[index + 2];
+        if (!operand) return null;
+        return { type: "reference", sourceName: "refInto", sourceLabel: "reference-into", keywordText: `${tokens[index].raw} ${tokens[index + 1].raw}`, value: operand.raw };
+      }
+      if (upper === "INTO") {
+        const operand = tokens[index + 1];
+        if (!operand) return null;
+        return { type: "into", sourceName: "into", sourceLabel: "into", keywordText: tokens[index].raw, value: operand.raw };
+      }
+    }
+    return null;
+  }
+
+  function relabelLoopGroupResultKeyword(keywords, sourceLabel, text) {
+    const entries = keywords && keywords[sourceLabel];
+    if (!entries) {
+      return;
+    }
+    const list = Array.isArray(entries) ? entries.slice() : [entries];
+    const index = list.map((entry) => String(entry && entry.text || "").toUpperCase()).lastIndexOf(String(text || "").toUpperCase());
+    const selectedIndex = index >= 0 ? index : list.length - 1;
+    const selected = { ...(list[selectedIndex] || {}), text, label: "group-result" };
+    list.splice(selectedIndex, 1);
+    if (list.length === 0) delete keywords[sourceLabel];
+    else keywords[sourceLabel] = list.length === 1 ? list[0] : list;
+    keywords.groupResult = selected;
   }
 
   function attachDeclarationRefs({ statements, objects, fileName }) {
@@ -3761,6 +4148,32 @@
       } else {
         clause.rightOperandDecl = buildSyntheticConditionOperandDeclInfo(clause.rightOperand, "");
       }
+
+      const hasRangeBounds = String(clause.comparisonOperator || "").toUpperCase() === "BETWEEN"
+        || String(clause.comparisonOperator || "").toUpperCase() === "NOT BETWEEN"
+        || String(clause.comparisonOperator || "").toUpperCase() === "BT"
+        || String(clause.comparisonOperator || "").toUpperCase() === "NB";
+      if (hasRangeBounds && String(clause.lowerOperand || "").trim() && String(clause.upperOperand || "").trim()) {
+        annotateConditionOperandDecl(clause, "lowerOperand", context);
+        annotateConditionOperandDecl(clause, "upperOperand", context);
+      }
+    }
+  }
+
+  function annotateConditionOperandDecl(clause, operandKey, context) {
+    const operand = String(clause && clause[operandKey] || "").trim();
+    if (!operand) {
+      return;
+    }
+    const refKey = `${operandKey}Ref`;
+    const declKey = `${operandKey}Decl`;
+    const ref = extractFirstIdentifierFromExpression(operand);
+    if (ref) {
+      clause[refKey] = ref;
+      clause[declKey] = resolveDecl(ref, context)
+        || buildSyntheticConditionOperandDeclInfo(operand, ref);
+    } else {
+      clause[declKey] = buildSyntheticConditionOperandDeclInfo(operand, "");
     }
   }
 
@@ -4018,6 +4431,8 @@
     "CP",
     "NP",
     "IN",
+    "NOT",
+    "BETWEEN",
     "IS",
     "BT",
     "NB"
@@ -4074,7 +4489,10 @@
         if (isConditionConnector(tokens[i].upper)) {
           break;
         }
-        if (isConditionOperator(tokens[i].upper)) {
+        const candidateUpper = String(tokens[i].upper || "").toUpperCase();
+        const isNotBetweenStart = candidateUpper === "NOT"
+          && String(tokens[i + 1] && tokens[i + 1].upper || "").toUpperCase() === "BETWEEN";
+        if (isConditionOperator(candidateUpper) && (candidateUpper !== "NOT" || isNotBetweenStart)) {
           opIndex = i;
           break;
         }
@@ -4089,9 +4507,12 @@
         continue;
       }
 
-      const isNotOperator = String(tokens[opIndex].upper || "").toUpperCase() === "IS"
+      const operatorToken = String(tokens[opIndex].upper || "").toUpperCase();
+      const isIsNotOperator = operatorToken === "IS"
         && String(tokens[opIndex + 1] && tokens[opIndex + 1].upper || "").toUpperCase() === "NOT";
-      const operatorEnd = isNotOperator ? opIndex + 1 : opIndex;
+      const isNotBetweenOperator = operatorToken === "NOT"
+        && String(tokens[opIndex + 1] && tokens[opIndex + 1].upper || "").toUpperCase() === "BETWEEN";
+      const operatorEnd = isIsNotOperator || isNotBetweenOperator ? opIndex + 1 : opIndex;
       const rightStart = operatorEnd + 1;
       if (rightStart >= tokens.length) {
         break;
@@ -4100,8 +4521,12 @@
       let rightEnd = tokens.length - 1;
       let explicitConnectorIndex = -1;
       let implicitNextClauseIndex = -1;
-      const operatorUpper = String(tokens[opIndex].upper || "").toUpperCase();
-      const expectsRangeBounds = operatorUpper === "BT" || operatorUpper === "NB";
+      const operatorUpper = isIsNotOperator
+        ? "IS NOT"
+        : isNotBetweenOperator
+          ? "NOT BETWEEN"
+          : operatorToken;
+      const expectsRangeBounds = ["BT", "NB", "BETWEEN", "NOT BETWEEN"].includes(operatorUpper);
       let rangeConnectorConsumed = false;
 
       for (let i = rightStart; i < tokens.length; i += 1) {
@@ -4150,12 +4575,20 @@
         logicalConnector = "AND";
       }
 
-      clauses.push({
+      const clause = {
         leftOperand,
         rightOperand,
         comparisonOperator,
         logicalConnector
-      });
+      };
+      if (expectsRangeBounds) {
+        const rangeAndIndex = rightTokens.findIndex((token) => String(token.upper || "").toUpperCase() === "AND");
+        if (rangeAndIndex > 0 && rangeAndIndex < rightTokens.length - 1) {
+          clause.lowerOperand = rightTokens.slice(0, rangeAndIndex).map((token) => token.raw).join(" ").trim();
+          clause.upperOperand = rightTokens.slice(rangeAndIndex + 1).map((token) => token.raw).join(" ").trim();
+        }
+      }
+      clauses.push(clause);
 
       if (explicitConnectorIndex >= 0) {
         index = explicitConnectorIndex + 1;

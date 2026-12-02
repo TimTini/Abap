@@ -37,13 +37,15 @@
         "KEY": "key",
         "ASSIGNING": "assigning",
         "REFERENCE": "reference",
-        "INTO": "into"
+        "INTO": "into",
+        "SORTED": "sorted"
       },
       "keywordPhrases": {
         "LINES OF": "lines-of",
         "INITIAL LINE": "initial-line",
         "USING KEY": "using-key",
-        "REFERENCE INTO": "reference-into"
+        "REFERENCE INTO": "reference-into",
+        "SORTED BY": "sorted-by"
       },
       "captureRules": [
         {
@@ -85,6 +87,17 @@
           "after": "REFERENCE INTO",
           "name": "refInto",
           "label": "reference-into"
+        },
+        {
+          "after": "SORTED BY",
+          "name": "sortedBy",
+          "label": "sorted-by",
+          "capture": "rest",
+          "stopTokens": [
+            "ASSIGNING",
+            "REFERENCE",
+            "INTO"
+          ]
         }
       ],
       "extras": {
@@ -1535,6 +1548,8 @@
         "INTO": "into",
         "ASSIGNING": "assigning",
         "REFERENCE": "reference",
+        "USING": "using",
+        "KEY": "key",
         "WHERE": "where",
         "GROUP BY": "group-by"
       },
@@ -1570,7 +1585,8 @@
           "label": "where",
           "capture": "rest",
           "stopTokens": [
-            "GROUP"
+            "GROUP",
+            "]"
           ]
         },
         {
@@ -1604,6 +1620,9 @@
         "INTO": "into",
         "ASSIGNING": "assigning",
         "REFERENCE": "reference",
+        "TRANSPORTING": "transporting",
+        "NO": "no",
+        "FIELDS": "fields",
         "USING": "using",
         "KEY": "key",
         "WHERE": "where",
@@ -1613,14 +1632,22 @@
         "BY": "by",
         "ASCENDING": "ascending",
         "DESCENDING": "descending",
+        "AS": "as",
+        "TEXT": "text",
         "WITHOUT": "without",
-        "MEMBERS": "members"
+        "MEMBERS": "members",
+        "STEP": "step",
+        "CURSOR": "cursor",
+        "WITH": "with",
+        "CONTROL": "control"
       },
       "keywordPhrases": {
         "LOOP AT": "loop-at",
         "REFERENCE INTO": "reference-into",
         "USING KEY": "using-key",
-        "GROUP BY": "group-by"
+        "GROUP BY": "group-by",
+        "TRANSPORTING NO FIELDS": "transporting-no-fields",
+        "WITH CONTROL": "with-control"
       },
       "captureRules": [
         {
@@ -1660,12 +1687,28 @@
           "label": "to"
         },
         {
+          "after": "STEP",
+          "name": "step",
+          "label": "step"
+        },
+        {
+          "after": "CURSOR",
+          "name": "cursor",
+          "label": "cursor"
+        },
+        {
+          "after": "WITH CONTROL",
+          "name": "controlName",
+          "label": "control"
+        },
+        {
           "after": "WHERE",
           "name": "where",
           "label": "where",
           "capture": "rest",
           "stopTokens": [
-            "GROUP"
+            "GROUP",
+            "]"
           ]
         },
         {
@@ -1855,6 +1898,63 @@
           "capture": "rest"
         }
       ]
+    },
+    {
+      "_sourceFile": "modify-entities.json",
+      "object": "MODIFY_ENTITIES",
+      "match": {
+        "startPhrase": "MODIFY ENTITIES"
+      },
+      "extras": {
+        "type": "emlModify"
+      },
+      "keywordLabels": {
+        "MODIFY": "stmt",
+        "ENTITIES": "entities-keyword",
+        "ENTITY": "entity-keyword",
+        "OF": "of",
+        "IN": "in",
+        "LOCAL": "local",
+        "MODE": "mode",
+        "CREATE": "create",
+        "UPDATE": "update",
+        "DELETE": "delete",
+        "MAPPED": "mapped",
+        "FAILED": "failed",
+        "REPORTED": "reported"
+      },
+      "keywordPhrases": {
+        "MODIFY ENTITIES": "modify-entities",
+        "IN LOCAL MODE": "in-local-mode"
+      }
+    },
+    {
+      "_sourceFile": "modify-entity.json",
+      "object": "MODIFY_ENTITY",
+      "match": {
+        "startPhrase": "MODIFY ENTITY"
+      },
+      "extras": {
+        "type": "emlModify"
+      },
+      "keywordLabels": {
+        "MODIFY": "stmt",
+        "ENTITY": "entity-keyword",
+        "OF": "of",
+        "IN": "in",
+        "LOCAL": "local",
+        "MODE": "mode",
+        "CREATE": "create",
+        "UPDATE": "update",
+        "DELETE": "delete",
+        "MAPPED": "mapped",
+        "FAILED": "failed",
+        "REPORTED": "reported"
+      },
+      "keywordPhrases": {
+        "MODIFY ENTITY": "modify-entity",
+        "IN LOCAL MODE": "in-local-mode"
+      }
     },
     {
       "_sourceFile": "modify-itab.json",
@@ -2304,6 +2404,67 @@
       ]
     },
     {
+      "_sourceFile": "read-entities.json",
+      "object": "READ_ENTITIES",
+      "match": {
+        "startPhrase": "READ ENTITIES"
+      },
+      "extras": {
+        "type": "emlRead"
+      },
+      "keywordLabels": {
+        "READ": "stmt",
+        "ENTITIES": "entities-keyword",
+        "ENTITY": "entity-keyword",
+        "OF": "of",
+        "IN": "in",
+        "LOCAL": "local",
+        "MODE": "mode",
+        "ALL": "all",
+        "FIELDS": "fields",
+        "WITH": "with",
+        "FROM": "from",
+        "RESULT": "result",
+        "FAILED": "failed",
+        "REPORTED": "reported"
+      },
+      "keywordPhrases": {
+        "READ ENTITIES": "read-entities",
+        "ALL FIELDS": "all-fields",
+        "IN LOCAL MODE": "in-local-mode"
+      }
+    },
+    {
+      "_sourceFile": "read-entity.json",
+      "object": "READ_ENTITY",
+      "match": {
+        "startPhrase": "READ ENTITY"
+      },
+      "extras": {
+        "type": "emlRead"
+      },
+      "keywordLabels": {
+        "READ": "stmt",
+        "ENTITY": "entity-keyword",
+        "OF": "of",
+        "IN": "in",
+        "LOCAL": "local",
+        "MODE": "mode",
+        "ALL": "all",
+        "FIELDS": "fields",
+        "WITH": "with",
+        "FROM": "from",
+        "RESULT": "result",
+        "FAILED": "failed",
+        "REPORTED": "reported"
+      },
+      "keywordPhrases": {
+        "READ ENTITY": "read-entity",
+        "ALL FIELDS": "all-fields",
+        "IN LOCAL MODE": "in-local-mode"
+      }
+    },
+    {
       "_sourceFile": "read-table.json",
       "object": "READ_TABLE",
       "match": {
@@ -2640,6 +2801,23 @@
             "INTO",
             "APPENDING",
             "UNION"
+          ]
+        },
+        {
+          "after": "GROUP BY",
+          "name": "groupBy",
+          "label": "group-by",
+          "capture": "rest",
+          "stopTokens": [
+            "HAVING",
+            "ORDER",
+            "UP",
+            "INTO",
+            "APPENDING",
+            "UNION",
+            "FOR",
+            "OFFSET",
+            "PACKAGE"
           ]
         },
         {

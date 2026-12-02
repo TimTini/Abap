@@ -1146,6 +1146,41 @@ async function assertTemplateRowDescriptionTargetsExactConditionDecls() {
   dom.window.close();
 }
 
+async function assertBetweenConditionTemplateBindsBothBounds() {
+  const source = [
+    "DATA lv_value TYPE i.",
+    "DATA lv_low TYPE i.",
+    "DATA lv_high TYPE i.",
+    "DATA lv_other TYPE i.",
+    "DATA lv_expected TYPE i.",
+    "IF lv_value BETWEEN lv_low AND lv_high AND lv_other = lv_expected.",
+    "ENDIF."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  const { window } = dom;
+  const runtime = window.AbapViewerRuntime;
+  const { els, state } = runtime;
+  const ifObject = (Array.isArray(state.renderObjects) ? state.renderObjects : [])
+    .find((object) => object && object.objectType === "IF");
+  const range = ifObject && ifObject.extras && ifObject.extras.ifCondition
+    && ifObject.extras.ifCondition.conditions && ifObject.extras.ifCondition.conditions[0];
+  assert(range && range.lowerOperandDecl && range.upperOperandDecl, "Expected both BETWEEN bound declarations.");
+  state.descOverrides[getDeclOverrideStorageKeyFromRuntime(window, range.lowerOperandDecl)] = "Lower bound";
+  state.descOverrides[getDeclOverrideStorageKeyFromRuntime(window, range.upperOperandDecl)] = "Upper bound";
+
+  els.rightTabTemplateBtn.click();
+  await waitForViewerUi(window);
+  const ifTable = els.templatePreviewOutput.querySelector('.template-preview-table[data-object-type="IF"]');
+  assert(ifTable, "Expected the IF range template preview table.");
+  const rightCell = findTemplateCellByText(ifTable, "Lower bound AND Upper bound");
+  assert(rightCell, "Expected the default right-operand row to render both BETWEEN bounds.");
+  const candidates = rightCell.__templateCellMeta && rightCell.__templateCellMeta.declCandidates;
+  assert(Array.isArray(candidates), "Expected condition row declaration candidates.");
+  assert(candidates.some((decl) => decl && decl.name === "lv_low"), "Expected lower bound to be editable from the condition row.");
+  assert(candidates.some((decl) => decl && decl.name === "lv_high"), "Expected upper bound to be editable from the condition row.");
+  dom.window.close();
+}
+
 async function assertTemplateAppendDeclaredOperandsPreferRealDeclarations() {
   const source = [
     "DATA a TYPE i. \"Real A",
@@ -2231,6 +2266,14 @@ assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("template row description targets exact condition decls", async () => {
     await assertTemplateRowDescriptionTargetsExactConditionDecls();
+  });
+});
+
+defineFocusedTest(test, "viewer BETWEEN condition contract", ["template-between-condition"], async (t) => {
+assertViewerFixtureDirectoriesStayInSync();
+
+  await t.test("condition row renders and exposes both range bounds", async () => {
+    await assertBetweenConditionTemplateBindsBothBounds();
   });
 });
 

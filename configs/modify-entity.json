@@ -1,0 +1,27 @@
+{
+  "object": "MODIFY_ENTITY",
+  "match": {
+    "startPhrase": "MODIFY ENTITY"
+  },
+  "extras": {
+    "type": "emlModify"
+  },
+  "keywordLabels": {
+    "MODIFY": "stmt",
+    "ENTITY": "entity-keyword",
+    "OF": "of",
+    "IN": "in",
+    "LOCAL": "local",
+    "MODE": "mode",
+    "CREATE": "create",
+    "UPDATE": "update",
+    "DELETE": "delete",
+    "MAPPED": "mapped",
+    "FAILED": "failed",
+    "REPORTED": "reported"
+  },
+  "keywordPhrases": {
+    "MODIFY ENTITY": "modify-entity",
+    "IN LOCAL MODE": "in-local-mode"
+  }
+}
