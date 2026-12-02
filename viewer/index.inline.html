@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.02-r106">
-  <meta name="abap-viewer-updated-at" content="2026-12-02T22:18:48+07:00">
-  <meta name="abap-viewer-updated-note" content="Keep description edits and clears scoped to the selected method or function call in Data and Template.">
+  <meta name="abap-viewer-version" content="v2026.12.02-r107">
+  <meta name="abap-viewer-updated-at" content="2026-12-02T23:19:23+07:00">
+  <meta name="abap-viewer-updated-note" content="Restore rendered input on tab reload and preserve call-site descriptions across configuration transfers.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -19057,6 +19057,24 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return currentChanged || legacyChanged;
   }
 
+  function migrateSampleCallOverrides(overrides, registry) {
+    const scopes = registry?.legacySampleScopes;
+    if (!scopes?.size) return false;
+    let changed = false;
+    for (const oldKey of Object.keys(overrides)) {
+      if (!oldKey.startsWith("PERFORM_CHAIN:")) continue;
+      const separator = oldKey.lastIndexOf(":");
+      const scope = scopes.get(oldKey.slice("PERFORM_CHAIN:".length, separator));
+      if (!scope) continue;
+      const key = `PERFORM_CHAIN:${scope}${oldKey.slice(separator)}`;
+      if (oldKey === key) continue;
+      if (!Object.prototype.hasOwnProperty.call(overrides, key)) overrides[key] = overrides[oldKey];
+      delete overrides[oldKey];
+      changed = true;
+    }
+    return changed;
+  }
+
   function getDeclOverrideLookupKeys(decl) {
     const keys = [];
     const pushKey = (value) => {
@@ -20548,6 +20566,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     getDeclOverrideStorageKey,
     normalizeDescOverrideEntry,
     getDeclOverrideEntry,
+    migrateSampleCallOverrides,
     normalizeDeclDescText,
     stripDeclTemplateAffixes,
     getEffectiveDeclAtomicDescNormalized,
@@ -21188,14 +21207,14 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
 
 
-  function buildPerformSourceScope(performNode, formNameUpper, pathToken, ancestry) {
+  function buildPerformSourceScope(performNode, formNameUpper, pathToken, ancestry, file = performNode.file) {
     const normalizedRaw = String(performNode && performNode.raw || "")
       .replace(/\s+/g, " ")
       .trim()
       .toUpperCase();
     const fingerprint = [
       String(formNameUpper || "").trim().toUpperCase(),
-      String(performNode && performNode.file || "").trim().toUpperCase(),
+      String(file || "").trim().toUpperCase(),
       Number(performNode && performNode.lineStart) || 0,
       normalizedRaw,
       String(pathToken || ""),
@@ -21206,7 +21225,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
 
 
-  function buildPerformCallPathRegistry(rawRoots) {
+  function buildPerformCallPathRegistry(rawRoots, isDefaultSample = false) {
     const roots = Array.isArray(rawRoots) ? rawRoots : [];
     const formsByNameUpper = buildFormsByNameUpperFromRoots(roots);
     const procedureIndex = buildProcedureDefinitionsByKey(roots);
@@ -21223,6 +21242,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     const reachedProcedureKeys = new Set();
 
     const registry = {
+      legacySampleScopes: new Map(),
       rawRoots: roots,
       formsByNameUpper,
       procedureDefinitionsByKey,
@@ -21353,7 +21373,12 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     const registerCandidate = (callNode, resolvedProcedure, procedureName, procedureKey, procedureKind, pathToken, ancestry, bindingContext) => {
       sourceOrder += 1;
       const key = `PERFORM_SOURCE:${procedureKey}:${pathToken}`;
-      const sourceScope = buildPerformSourceScope(callNode, procedureKey, pathToken, ancestry);
+      const sourceScope = buildPerformSourceScope(callNode, procedureKey, pathToken, ancestry,
+        isDefaultSample ? "input.abap" : callNode.file);
+      if (isDefaultSample) {
+        const oldScope = buildPerformSourceScope(callNode, procedureKey, pathToken, ancestry, "sample.abap");
+        registry.legacySampleScopes.set(oldScope, sourceScope);
+      }
       if (bindingContext && typeof bindingContext === "object") {
         bindingContext.sourceScope = sourceScope;
       }
@@ -29360,6 +29385,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           prepared.descriptionSettings = prepareViewerConfigDescriptionSettings(raw);
         } else if (section.key === "descriptionOverrides") {
           prepared.descriptionOverrides = canonicalizeDescriptionOverridesForViewerConfig(raw, { strict: true });
+          runtime.services.descriptions.migrateSampleCallOverrides(prepared.descriptionOverrides, state.performSourceRegistry);
         } else if (section.key === "appearance") {
           prepared.appearance = prepareViewerConfigAppearance(raw);
         } else if (section.key === "templateUi") {
@@ -34156,7 +34182,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
 
     resetTemplateSelectionStateMain();
-    state.performSourceRegistry = buildPerformCallPathRegistry(state.data && state.data.objects);
+    state.performSourceRegistry = buildPerformCallPathRegistry(state.data && state.data.objects,
+      content === constants.SAMPLE_ABAP && fileName === "sample.abap");
+    if (runtime.services.descriptions.migrateSampleCallOverrides(state.descOverrides, state.performSourceRegistry)) {
+      saveDescOverrides();
+    }
     state.renderObjects = buildRenderableObjects(state.data && state.data.objects, {
       ...RENDER_TREE_OPTIONS,
       performSourceRegistry: state.performSourceRegistry
@@ -34184,6 +34214,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const els = runtime.els;
   const constants = runtime.constants || {};
   const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, SAMPLE_ABAP } = constants;
+  const renderedInputKey = "abap-viewer.renderedInput";
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const renderBuildInfo = runtime.requireServiceMethod("runtimeState", "renderBuildInfo");
   const loadDescOverrides = runtime.requireServiceMethod("runtimeState", "loadDescOverrides");
@@ -34367,6 +34398,11 @@ function start() {
 
     if (els.inputText && !els.inputText.value.trim()) {
       els.inputText.value = SAMPLE_ABAP;
+      try {
+        els.inputText.value = sessionStorage.getItem(renderedInputKey) || SAMPLE_ABAP;
+      } catch {
+        // Local file viewers can run with browser storage disabled.
+      }
     }
 
     rebuildInputGutter();
@@ -34412,7 +34448,19 @@ function start() {
       }, { passive: false });
     }
 
-    els.parseBtn.addEventListener("click", () => parseFromTextarea("input.abap"));
+    // The same text must use the same document name on startup and on Render.
+    const renderInput = () => parseFromTextarea(els.inputText.value === SAMPLE_ABAP ? "sample.abap" : "input.abap");
+    els.parseBtn.addEventListener("click", () => {
+      renderInput();
+      try {
+        sessionStorage.removeItem(renderedInputKey);
+        if (state.data && els.inputText.value !== SAMPLE_ABAP) {
+          sessionStorage.setItem(renderedInputKey, els.inputText.value);
+        }
+      } catch {
+        // Rendering still works when the input exceeds the tab's storage quota.
+      }
+    });
 
     els.descBtn.addEventListener("click", () => {
       setRightTab("descriptions");
@@ -34590,7 +34638,7 @@ function start() {
     });
 
     setRightTab(state.rightTab);
-    parseFromTextarea("sample.abap");
+    renderInput();
   }
   const output = runtime.getService("output");
   const descriptions = runtime.getService("descriptions");

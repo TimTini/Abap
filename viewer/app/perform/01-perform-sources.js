@@ -609,14 +609,14 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
 
 
-  function buildPerformSourceScope(performNode, formNameUpper, pathToken, ancestry) {
+  function buildPerformSourceScope(performNode, formNameUpper, pathToken, ancestry, file = performNode.file) {
     const normalizedRaw = String(performNode && performNode.raw || "")
       .replace(/\s+/g, " ")
       .trim()
       .toUpperCase();
     const fingerprint = [
       String(formNameUpper || "").trim().toUpperCase(),
-      String(performNode && performNode.file || "").trim().toUpperCase(),
+      String(file || "").trim().toUpperCase(),
       Number(performNode && performNode.lineStart) || 0,
       normalizedRaw,
       String(pathToken || ""),
@@ -627,7 +627,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
 
 
-  function buildPerformCallPathRegistry(rawRoots) {
+  function buildPerformCallPathRegistry(rawRoots, isDefaultSample = false) {
     const roots = Array.isArray(rawRoots) ? rawRoots : [];
     const formsByNameUpper = buildFormsByNameUpperFromRoots(roots);
     const procedureIndex = buildProcedureDefinitionsByKey(roots);
@@ -644,6 +644,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     const reachedProcedureKeys = new Set();
 
     const registry = {
+      legacySampleScopes: new Map(),
       rawRoots: roots,
       formsByNameUpper,
       procedureDefinitionsByKey,
@@ -774,7 +775,12 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     const registerCandidate = (callNode, resolvedProcedure, procedureName, procedureKey, procedureKind, pathToken, ancestry, bindingContext) => {
       sourceOrder += 1;
       const key = `PERFORM_SOURCE:${procedureKey}:${pathToken}`;
-      const sourceScope = buildPerformSourceScope(callNode, procedureKey, pathToken, ancestry);
+      const sourceScope = buildPerformSourceScope(callNode, procedureKey, pathToken, ancestry,
+        isDefaultSample ? "input.abap" : callNode.file);
+      if (isDefaultSample) {
+        const oldScope = buildPerformSourceScope(callNode, procedureKey, pathToken, ancestry, "sample.abap");
+        registry.legacySampleScopes.set(oldScope, sourceScope);
+      }
       if (bindingContext && typeof bindingContext === "object") {
         bindingContext.sourceScope = sourceScope;
       }

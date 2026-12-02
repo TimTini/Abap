@@ -3,6 +3,7 @@
 const fs = require("fs");
 const { test } = require("node:test");
 const { defineFocusedTest } = require("./helpers/test-focus");
+const { loadViewerDom } = require("./helpers/viewer-harness");
 const {
   assert,
   assertViewerFixtureDirectoriesStayInSync,
@@ -13,7 +14,8 @@ const {
   path,
   renderFixture,
   saveTemplateCellDescription,
-  waitForViewerUi
+  waitForViewerUi,
+  VIEWER_CONFIG_STORAGE_KEYS
 } = require("./helpers/viewer-contract-test-helpers");
 
 async function assertDataCatalogGroupsEverySourceDeclaration() {
@@ -262,6 +264,71 @@ assertViewerFixtureDirectoriesStayInSync();
     } finally {
       dom.window.close();
     }
+  });
+  await t.test("reload and config import keep separate descriptions for two calls passing the same field", async () => {
+    const source = [
+      "DATA: BEGIN OF mail,", 'zip TYPE i, "Postal code', "END OF mail.",
+      "CLASS lcl DEFINITION.", "PUBLIC SECTION.", "CLASS-METHODS relay IMPORTING code TYPE i.", "ENDCLASS.",
+      "CLASS lcl IMPLEMENTATION.", "METHOD relay.", "CALL FUNCTION 'Z_HUB' EXPORTING id = code.", "ENDMETHOD.", "ENDCLASS.",
+      "lcl=>relay( mail-zip ).", "CALL FUNCTION 'Z_HUB' EXPORTING id = mail-zip.",
+      "FUNCTION z_hub.", '*"*"Local Interface:', '*" IMPORTING', '*" VALUE(ID) TYPE I', '*"------',
+      "CALL FUNCTION 'Z_END' EXPORTING item = id.", "ENDFUNCTION."
+    ].join("\n");
+    const labels = ["Via relay", "Direct call"];
+    const select = async (window, index) => {
+      const { state, els, api } = window.AbapViewerRuntime;
+      els.rightTabDescBtn.click();
+      const key = "FUNCTION:Z_HUB";
+      const site = state.performSourceRegistry.getActiveCandidates(key).find(c => c.lineStart === [10, 14][index]);
+      assert(site);
+      api.selectPerformSourceCandidate(key, site.key);
+      await waitForViewerUi(window);
+      return findDataDeclRow(findDataDeclGroup(els, "FUNCTION:Z_HUB"), "id");
+    };
+    const check = async window => {
+      const { els } = window.AbapViewerRuntime;
+      assert.strictEqual(els.inputText.value, source);
+      Object.defineProperty(els.templatePreviewOutput, "clientHeight", { configurable: true, value: 12000 });
+      for (const i of [1, 0, 1]) {
+        const row = await select(window, i);
+        assert.strictEqual(row.dataset.lineStart, "2");
+        assert.match(row.querySelector('[data-column="trace"]').textContent, /mail-zip/i);
+        assert(row.querySelector('[data-column="effective-description"]').textContent.includes(labels[i]));
+        els.rightTabTemplateBtn.click();
+        await waitForViewerUi(window);
+        const call = Array.from(els.templatePreviewOutput.querySelectorAll('table[data-object-type="CALL_FUNCTION"]'))
+          .find(table => table.textContent.includes("Z_END"));
+        assert(call.textContent.includes(labels[i]));
+        assert(!call.textContent.includes(labels[1 - i]));
+      }
+    };
+    const original = await renderFixture(source);
+    let bundle, stored, tabInput;
+    try {
+      const { window } = original;
+      const { els, api } = window.AbapViewerRuntime;
+      for (const [i, label] of labels.entries()) {
+        const row = await select(window, i);
+        row.querySelector('[data-action="edit-description"]').click();
+        els.editDesc.value = label;
+        els.editSaveBtn.click();
+      }
+      bundle = JSON.parse(JSON.stringify(api.buildViewerConfigBundle(["descriptionOverrides"])));
+      stored = window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.descriptionOverrides);
+      tabInput = window.sessionStorage.getItem("abap-viewer.renderedInput");
+    } finally { original.window.close(); }
+
+    const reload = await loadViewerDom(window => {
+      window.localStorage.setItem(VIEWER_CONFIG_STORAGE_KEYS.descriptionOverrides, stored);
+      window.sessionStorage.setItem("abap-viewer.renderedInput", tabInput);
+    });
+    try { await check(reload.window); } finally { reload.window.close(); }
+
+    const fresh = await renderFixture(source);
+    try {
+      assert(fresh.window.AbapViewerRuntime.api.importViewerConfigObject(bundle));
+      await check(fresh.window);
+    } finally { fresh.window.close(); }
   });
   await t.test("data catalog groups every source declaration", async () => {
     await assertDataCatalogGroupsEverySourceDeclaration();

@@ -8,6 +8,7 @@
   const els = runtime.els;
   const constants = runtime.constants || {};
   const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, SAMPLE_ABAP } = constants;
+  const renderedInputKey = "abap-viewer.renderedInput";
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const renderBuildInfo = runtime.requireServiceMethod("runtimeState", "renderBuildInfo");
   const loadDescOverrides = runtime.requireServiceMethod("runtimeState", "loadDescOverrides");
@@ -191,6 +192,11 @@ function start() {
 
     if (els.inputText && !els.inputText.value.trim()) {
       els.inputText.value = SAMPLE_ABAP;
+      try {
+        els.inputText.value = sessionStorage.getItem(renderedInputKey) || SAMPLE_ABAP;
+      } catch {
+        // Local file viewers can run with browser storage disabled.
+      }
     }
 
     rebuildInputGutter();
@@ -236,7 +242,19 @@ function start() {
       }, { passive: false });
     }
 
-    els.parseBtn.addEventListener("click", () => parseFromTextarea("input.abap"));
+    // The same text must use the same document name on startup and on Render.
+    const renderInput = () => parseFromTextarea(els.inputText.value === SAMPLE_ABAP ? "sample.abap" : "input.abap");
+    els.parseBtn.addEventListener("click", () => {
+      renderInput();
+      try {
+        sessionStorage.removeItem(renderedInputKey);
+        if (state.data && els.inputText.value !== SAMPLE_ABAP) {
+          sessionStorage.setItem(renderedInputKey, els.inputText.value);
+        }
+      } catch {
+        // Rendering still works when the input exceeds the tab's storage quota.
+      }
+    });
 
     els.descBtn.addEventListener("click", () => {
       setRightTab("descriptions");
@@ -414,7 +432,7 @@ function start() {
     });
 
     setRightTab(state.rightTab);
-    parseFromTextarea("sample.abap");
+    renderInput();
   }
   const output = runtime.getService("output");
   const descriptions = runtime.getService("descriptions");

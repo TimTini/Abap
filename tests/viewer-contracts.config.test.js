@@ -1003,6 +1003,39 @@ assertViewerFixtureDirectoriesStayInSync();
     await assertGroupedConfigExportIsDeterministic();
   });
 
+  await t.test("default sample call overrides from older configs survive Render and re-export", async () => {
+    const { loadViewerDom } = require("./helpers/viewer-harness");
+    const dom = await loadViewerDom();
+    try {
+      const { state, els, api, services } = dom.window.AbapViewerRuntime;
+      const procedure = "METHOD:LCL_FLIGHT_PROCESSOR=>PROCESS";
+      const selected = state.performSourceRegistry.getSelectedCandidate(procedure);
+      const formal = state.data.decls.find(decl => decl.objectType === "METHOD_PARAM"
+        && decl.scopeLabel === "METHODSIG:LCL_FLIGHT_PROCESSOR=>PROCESS"
+        && selected.bindingContext.byParamUpper.has(decl.name.toUpperCase()));
+      assert(formal);
+      const target = () => services.descriptions.getNamedCallTrace(formal).editDecl;
+      const key = getDeclOverrideStorageKeyFromRuntime(dom.window, target());
+      const legacyScope = api.buildPerformCallPathRegistry(state.data.objects).getSelectedCandidate(procedure).sourceScope;
+      const legacyKey = key.replace(selected.sourceScope, legacyScope);
+      assert.notStrictEqual(key, legacyKey);
+      const bundle = api.buildViewerConfigBundle(["descriptionOverrides"]);
+      const override = { text: "Saved sample call", noNormalize: true };
+      bundle.sections.descriptionOverrides = { [legacyKey]: override };
+      assert(api.importViewerConfigObject(bundle));
+      els.parseBtn.click();
+      assert.strictEqual(getDeclOverrideStorageKeyFromRuntime(dom.window, target()), key);
+      assert.strictEqual(services.descriptions.getDeclOverrideEntry(target()).text, override.text);
+      assert.deepStrictEqual(cloneTestJson(api.buildViewerConfigBundle(["descriptionOverrides"]).sections.descriptionOverrides),
+        { [key]: override });
+      bundle.sections.descriptionOverrides[key] = "Already saved under the current key";
+      assert(api.importViewerConfigObject(bundle));
+      assert.deepStrictEqual(cloneTestJson(state.descOverrides), { [key]: bundle.sections.descriptionOverrides[key] });
+    } finally {
+      dom.window.close();
+    }
+  });
+
   await t.test("grouped config round trips state storage and dom", async () => {
     await assertGroupedConfigRoundTripsStateStorageAndDom();
   });

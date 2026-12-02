@@ -867,7 +867,11 @@
     }
 
     resetTemplateSelectionStateMain();
-    state.performSourceRegistry = buildPerformCallPathRegistry(state.data && state.data.objects);
+    state.performSourceRegistry = buildPerformCallPathRegistry(state.data && state.data.objects,
+      content === constants.SAMPLE_ABAP && fileName === "sample.abap");
+    if (runtime.services.descriptions.migrateSampleCallOverrides(state.descOverrides, state.performSourceRegistry)) {
+      saveDescOverrides();
+    }
     state.renderObjects = buildRenderableObjects(state.data && state.data.objects, {
       ...RENDER_TREE_OPTIONS,
       performSourceRegistry: state.performSourceRegistry

@@ -893,6 +893,24 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return currentChanged || legacyChanged;
   }
 
+  function migrateSampleCallOverrides(overrides, registry) {
+    const scopes = registry?.legacySampleScopes;
+    if (!scopes?.size) return false;
+    let changed = false;
+    for (const oldKey of Object.keys(overrides)) {
+      if (!oldKey.startsWith("PERFORM_CHAIN:")) continue;
+      const separator = oldKey.lastIndexOf(":");
+      const scope = scopes.get(oldKey.slice("PERFORM_CHAIN:".length, separator));
+      if (!scope) continue;
+      const key = `PERFORM_CHAIN:${scope}${oldKey.slice(separator)}`;
+      if (oldKey === key) continue;
+      if (!Object.prototype.hasOwnProperty.call(overrides, key)) overrides[key] = overrides[oldKey];
+      delete overrides[oldKey];
+      changed = true;
+    }
+    return changed;
+  }
+
   function getDeclOverrideLookupKeys(decl) {
     const keys = [];
     const pushKey = (value) => {
@@ -2384,6 +2402,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     getDeclOverrideStorageKey,
     normalizeDescOverrideEntry,
     getDeclOverrideEntry,
+    migrateSampleCallOverrides,
     normalizeDeclDescText,
     stripDeclTemplateAffixes,
     getEffectiveDeclAtomicDescNormalized,

@@ -189,7 +189,7 @@ async function waitForDomLoad(dom) {
   });
 }
 
-async function loadViewerDom() {
+async function loadViewerDom(restoreStorage) {
   const dom = await JSDOM.fromFile(viewerIndexPath, {
     resources: new LocalOnlyResourceLoader(),
     runScripts: "dangerously",
@@ -205,6 +205,7 @@ async function loadViewerDom() {
       window.URL.createObjectURL = () => "blob:local";
       window.URL.revokeObjectURL = () => {};
       installStorageStubs(window);
+      if (restoreStorage) restoreStorage(window);
       window.__clipboardWrites = [];
       window.navigator.clipboard = {
         writeText: async (text) => {

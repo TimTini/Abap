@@ -6466,6 +6466,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           prepared.descriptionSettings = prepareViewerConfigDescriptionSettings(raw);
         } else if (section.key === "descriptionOverrides") {
           prepared.descriptionOverrides = canonicalizeDescriptionOverridesForViewerConfig(raw, { strict: true });
+          runtime.services.descriptions.migrateSampleCallOverrides(prepared.descriptionOverrides, state.performSourceRegistry);
         } else if (section.key === "appearance") {
           prepared.appearance = prepareViewerConfigAppearance(raw);
         } else if (section.key === "templateUi") {
