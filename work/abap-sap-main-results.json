@@ -1,0 +1,1792 @@
+{
+  "revision": "5e3abfa2cbe586bdadcabc42d36d2fb7bc8cc50f",
+  "files": [
+    {
+      "file": "src/zbp_demo_abap_rap_draft_m.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zbp_demo_abap_rap_draft_m.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 4,
+        "METHOD": 6,
+        "LOOP_AT_ITAB": 3,
+        "ASSIGNMENT": 6,
+        "METHODS": 6,
+        "PROTECTED_SECTION": 1,
+        "MODIFY_ITAB": 1,
+        "TRY": 1,
+        "CATCH": 2,
+        "IF": 4,
+        "REPLACE": 1,
+        "MODIFY_AMBIGUOUS": 2,
+        "ELSEIF": 2,
+        "APPEND": 9,
+        "CHECK": 1,
+        "ELSE": 1,
+        "SELECT": 1,
+        "DATA": 1,
+        "PRIVATE_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 3,
+          "firstLine": 72,
+          "firstMessage": "Statement is not supported by this parser: READ."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 2,
+          "firstLine": 79,
+          "firstMessage": "MODIFY_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zbp_demo_abap_rap_ro_m.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zbp_demo_abap_rap_ro_m.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 4,
+        "LOOP_AT_ITAB": 1,
+        "IF": 1,
+        "APPEND": 2,
+        "CHECK": 3,
+        "MODIFY_ITAB": 2,
+        "METHODS": 4,
+        "PRIVATE_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 3,
+          "firstLine": 61,
+          "firstMessage": "Statement is not supported by this parser: READ."
+        }
+      }
+    },
+    {
+      "file": "src/zbp_demo_abap_rap_ro_m_as.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "CLASS-DATA": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zbp_demo_abap_rap_ro_m_as.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 4,
+        "METHOD": 5,
+        "IF": 4,
+        "ASSIGNMENT": 9,
+        "DATA": 1,
+        "METHODS": 5,
+        "PROTECTED_SECTION": 1,
+        "MODIFY_AMBIGUOUS": 1,
+        "MODIFY_ITAB": 1,
+        "LOOP_AT_ITAB": 1,
+        "TRY": 1,
+        "CATCH": 2,
+        "PRIVATE_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 4,
+          "firstLine": 21,
+          "firstMessage": "Statement is not supported by this parser: READ."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 1,
+          "firstLine": 55,
+          "firstMessage": "MODIFY_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zbp_demo_abap_rap_ro_u.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zbp_demo_abap_rap_ro_u.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 8,
+        "METHOD": 23,
+        "DELETE_ITAB": 7,
+        "SORT_ITAB": 4,
+        "LOOP_AT_ITAB": 24,
+        "ELSE": 11,
+        "APPEND": 36,
+        "IF": 29,
+        "READ_TABLE": 5,
+        "INSERT_ITAB": 4,
+        "CALL_METHOD": 13,
+        "METHODS": 21,
+        "PRIVATE_SECTION": 2,
+        "CLEAR": 2,
+        "MODIFY_SQL": 2,
+        "DATA": 6,
+        "DELETE_SQL": 2,
+        "SELECT": 7,
+        "PROTECTED_SECTION": 1,
+        "MODIFY_ITAB": 3,
+        "ASSIGNMENT": 17,
+        "CHECK": 3,
+        "TRY": 2,
+        "CATCH": 3,
+        "CLASS-METHODS": 2,
+        "CLASS-DATA": 2,
+        "TYPES": 25,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 5,
+          "firstLine": 660,
+          "firstMessage": "Statement is not supported by this parser: READ."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_amdp.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 12,
+        "ASSIGNMENT": 11,
+        "RETURN": 1,
+        "CALL_METHOD": 15,
+        "SELECT": 1,
+        "TRY": 3,
+        "CATCH": 3,
+        "DATA": 1,
+        "LOOP_AT_ITAB": 1,
+        "IF": 1,
+        "SORT_ITAB": 1,
+        "CONSTANTS": 1,
+        "METHODS": 7,
+        "CLASS-METHODS": 4,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "TYPES": 17,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 39,
+          "firstLine": 24,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "UNTERMINATED_BLOCK": {
+          "count": 7,
+          "firstLine": 132,
+          "firstMessage": "Block starting here is missing ENDCLASS."
+        },
+        "UNMATCHED_BLOCK_END": {
+          "count": 1,
+          "firstLine": 381,
+          "firstMessage": "Unexpected ENDCLASS without matching ENDMETHOD."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_aux.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 4,
+        "CALL_METHOD": 6,
+        "ASSIGNMENT": 1,
+        "MODIFY_SQL": 3,
+        "DELETE_AMBIGUOUS": 3,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CONSTANTS": 1,
+        "CLASS-METHODS": 4,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 3,
+          "firstLine": 66,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        },
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 75,
+          "firstMessage": "Statement is not supported by this parser: CLEAR_DBTABS."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_builtin_func.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 39,
+        "CALL_METHOD": 428,
+        "SELECT": 5,
+        "MODIFY_SQL": 2,
+        "DELETE_AMBIGUOUS": 2,
+        "DATA": 11,
+        "ASSIGNMENT": 227,
+        "TYPES": 9,
+        "CLEAR": 1,
+        "DELETE_ITAB": 1,
+        "DO": 2,
+        "TRY": 3,
+        "EXIT": 1,
+        "CATCH": 3,
+        "INSERT_ITAB": 1,
+        "ELSE": 3,
+        "IF": 4,
+        "LOOP_AT_ITAB": 1,
+        "SORT_ITAB": 1,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 37,
+        "CLASS-METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 2,
+          "firstLine": 1780,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_cds_ve.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 11,
+        "CALL_METHOD": 55,
+        "SELECT": 16,
+        "ELSE": 2,
+        "IF": 3,
+        "ELSEIF": 3,
+        "LOOP_AT_ITAB": 1,
+        "TRY": 1,
+        "CATCH": 1,
+        "SORT_ITAB": 1,
+        "ASSIGNMENT": 1,
+        "MODIFY_SQL": 3,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 9,
+        "CLASS-METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 24,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_cloud_excursion.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 13,
+        "ELSE": 14,
+        "CALL_METHOD": 117,
+        "ASSIGNMENT": 212,
+        "CLEAR": 26,
+        "IF": 19,
+        "TRY": 3,
+        "CATCH": 3,
+        "CASE": 4,
+        "WHEN": 10,
+        "LOOP_AT_ITAB": 17,
+        "REPLACE": 1,
+        "DATA": 2,
+        "APPEND": 7,
+        "SORT_ITAB": 2,
+        "CONSTANTS": 7,
+        "CLASS-DATA": 3,
+        "TYPES": 4,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 12,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 4,
+          "firstLine": 22,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_constructor_expr.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 22,
+        "CALL_METHOD": 266,
+        "DO": 2,
+        "ASSIGNMENT": 172,
+        "DATA": 27,
+        "TYPES": 104,
+        "LOOP_AT_ITAB": 5,
+        "CLEAR": 8,
+        "APPEND": 1,
+        "CASE": 1,
+        "WHEN": 5,
+        "TRY": 5,
+        "CATCH": 5,
+        "ELSE": 4,
+        "IF": 5,
+        "ASSIGN": 1,
+        "FIELD-SYMBOLS": 1,
+        "SELECT": 2,
+        "MODIFY_SQL": 1,
+        "DELETE_AMBIGUOUS": 1,
+        "DELETE_ITAB": 1,
+        "INSERT_ITAB": 1,
+        "MODIFY_ITAB": 1,
+        "SORT_ITAB": 1,
+        "CLASS-METHODS": 2,
+        "CLASS-DATA": 27,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 19,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 13,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 1,
+          "firstLine": 430,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        },
+        "UNTERMINATED_LITERAL": {
+          "count": 1,
+          "firstLine": 1843,
+          "firstMessage": "Unterminated text literal."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_constructor_expr.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 2,
+        "ASSIGNMENT": 4,
+        "DATA": 3,
+        "CLASS-DATA": 1,
+        "METHODS": 2,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 19,
+          "firstMessage": "Statement is not supported by this parser: GET."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_date_time.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 25,
+        "CALL_METHOD": 345,
+        "ASSIGNMENT": 157,
+        "DO": 16,
+        "ASSERT": 11,
+        "INSERT_ITAB": 1,
+        "DATA": 47,
+        "TYPES": 14,
+        "SELECT": 6,
+        "IF": 7,
+        "TRY": 14,
+        "CATCH": 14,
+        "CASE": 1,
+        "WHEN": 6,
+        "ELSE": 3,
+        "LOOP_AT_ITAB": 2,
+        "SORT_ITAB": 1,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 24,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 22,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_date_time.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 9,
+        "IF": 3,
+        "LOOP_AT_ITAB": 1,
+        "INSERT_ITAB": 1,
+        "ASSIGNMENT": 15,
+        "APPEND": 1,
+        "ASSERT": 5,
+        "CALL_METHOD": 2,
+        "CLEAR": 6,
+        "METHODS": 8,
+        "DATA": 6,
+        "TYPES": 13,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 3,
+          "firstLine": 60,
+          "firstMessage": "Statement is not supported by this parser: RESET."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_dtype_dobj.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 31,
+        "CALL_METHOD": 150,
+        "SELECT": 12,
+        "ASSIGNMENT": 180,
+        "DATA": 179,
+        "DO": 7,
+        "ASSERT": 31,
+        "CONCATENATE": 4,
+        "ELSE": 12,
+        "IF": 16,
+        "DELETE_AMBIGUOUS": 5,
+        "UPDATE_SQL": 1,
+        "MODIFY_SQL": 1,
+        "INSERT_SQL": 4,
+        "LOOP_AT_ITAB": 17,
+        "CLEAR": 11,
+        "READ_TABLE": 7,
+        "WHILE": 1,
+        "EXIT": 1,
+        "FIND": 2,
+        "APPEND": 32,
+        "ASSIGN": 48,
+        "FIELD-SYMBOLS": 20,
+        "TRY": 11,
+        "CATCH": 11,
+        "TYPES": 118,
+        "CONSTANTS": 11,
+        "CREATE_DATA": 5,
+        "REPLACE": 2,
+        "SORT_ITAB": 1,
+        "CASE": 1,
+        "WHEN": 3,
+        "METHODS": 29,
+        "CLASS-DATA": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 13,
+          "firstLine": 25,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 5,
+          "firstLine": 2207,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_dynamic_prog.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 61,
+        "DO": 8,
+        "LOOP_AT_ITAB": 30,
+        "CASE": 11,
+        "ELSEIF": 8,
+        "IF": 41,
+        "ASSIGNMENT": 713,
+        "CALL_METHOD": 624,
+        "ASSERT": 155,
+        "DATA": 250,
+        "TRY": 46,
+        "CATCH": 46,
+        "TYPES": 188,
+        "MODIFY_ITAB": 5,
+        "ASSIGN": 143,
+        "CLEAR": 9,
+        "FIELD-SYMBOLS": 56,
+        "UNASSIGN": 2,
+        "APPEND": 12,
+        "CREATE_DATA": 118,
+        "WHEN": 33,
+        "INCLUDE": 2,
+        "SELECT": 48,
+        "DELETE_ITAB": 6,
+        "INSERT_ITAB": 85,
+        "CREATE_OBJECT": 10,
+        "ELSE": 22,
+        "UPDATE_SQL": 7,
+        "MODIFY_SQL": 2,
+        "INSERT_SQL": 3,
+        "DELETE_AMBIGUOUS": 2,
+        "READ_TABLE": 11,
+        "SORT_ITAB": 9,
+        "EXIT": 2,
+        "CLASS-METHODS": 3,
+        "METHODS": 57,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 41,
+          "firstLine": 24,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 2,
+          "firstLine": 2709,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_dynamic_prog.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 6,
+        "METHOD": 14,
+        "ASSIGNMENT": 58,
+        "CLASS-METHODS": 14,
+        "PUBLIC_SECTION": 3,
+        "CALL_METHOD": 2,
+        "CREATE_DATA": 1,
+        "LOOP_AT_ITAB": 2,
+        "ELSE": 1,
+        "APPEND": 2,
+        "IF": 1,
+        "DELETE_ITAB": 2,
+        "REPLACE": 1,
+        "CASE": 1,
+        "WHEN": 4,
+        "DATA": 5,
+        "TRY": 1,
+        "CATCH": 1,
+        "TYPES": 18,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CLASS-DATA": 4
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zcl_demo_abap_error_handling.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 16,
+        "CALL_METHOD": 81,
+        "ASSIGNMENT": 106,
+        "ELSE": 9,
+        "IF": 16,
+        "CASE": 3,
+        "RETURN": 2,
+        "WHEN": 40,
+        "MESSAGE": 10,
+        "RAISE_EXCEPTION": 33,
+        "DATA": 18,
+        "ASSERT": 3,
+        "TRY": 29,
+        "CATCH": 30,
+        "LOOP_AT_ITAB": 7,
+        "CLEAR": 2,
+        "DO": 10,
+        "EXIT": 7,
+        "APPEND": 29,
+        "TYPES": 12,
+        "FIND": 1,
+        "CLEANUP": 2,
+        "WHILE": 1,
+        "CREATE_OBJECT": 1,
+        "SORT_ITAB": 1,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 5,
+        "METHODS": 10,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 10,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_internal_tables.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 54,
+        "ASSIGNMENT": 317,
+        "CALL_METHOD": 291,
+        "CREATE_DATA": 3,
+        "TYPES": 205,
+        "DATA": 90,
+        "SELECT": 24,
+        "LOOP_AT_ITAB": 52,
+        "APPEND": 29,
+        "CLEAR": 30,
+        "ASSERT": 52,
+        "INSERT_ITAB": 21,
+        "ENDSELECT": 3,
+        "COLLECT": 1,
+        "EXIT": 8,
+        "FREE": 1,
+        "DELETE_ITAB": 18,
+        "SORT_ITAB": 10,
+        "IF": 19,
+        "MODIFY_ITAB": 10,
+        "READ_TABLE": 67,
+        "INSERT_SQL": 1,
+        "DELETE_AMBIGUOUS": 3,
+        "TRY": 3,
+        "CATCH": 3,
+        "FIELD-SYMBOLS": 5,
+        "ASSIGN": 3,
+        "DO": 2,
+        "WHILE": 3,
+        "ELSE": 4,
+        "ELSEIF": 3,
+        "MOVE-CORRESPONDING": 4,
+        "MODIFY_SQL": 2,
+        "METHODS": 51,
+        "CLASS-METHODS": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 37,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 3,
+          "firstLine": 172,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_numeric_op.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 11,
+        "ASSIGNMENT": 377,
+        "TRY": 22,
+        "CATCH": 22,
+        "CASE": 3,
+        "RAISE_EXCEPTION": 2,
+        "WHEN": 6,
+        "ELSEIF": 3,
+        "ELSE": 1,
+        "IF": 2,
+        "SELECT": 1,
+        "CALL_METHOD": 23,
+        "DATA": 46,
+        "ASSERT": 41,
+        "TYPES": 29,
+        "LOOP_AT_ITAB": 4,
+        "APPEND": 8,
+        "CLEAR": 3,
+        "ASSIGN": 16,
+        "FIELD-SYMBOLS": 4,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 9,
+        "CLASS-METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 2,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_objects.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 36,
+        "ASSIGNMENT": 92,
+        "DATA": 29,
+        "CALL_METHOD": 199,
+        "SET_HANDLER": 1,
+        "TRY": 8,
+        "CATCH": 9,
+        "LOOP_AT_ITAB": 2,
+        "ELSE": 8,
+        "IF": 9,
+        "TYPES": 9,
+        "CLEAR": 1,
+        "DO": 1,
+        "CREATE_OBJECT": 1,
+        "SORT_ITAB": 1,
+        "CLASS-DATA": 4,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 1,
+        "METHODS": 27,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 21,
+          "firstLine": 25,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_objects.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 25,
+        "METHOD": 36,
+        "ASSIGNMENT": 48,
+        "CASE": 2,
+        "WHEN": 5,
+        "METHODS": 20,
+        "PUBLIC_SECTION": 11,
+        "CLASS-DATA": 11,
+        "CLASS-METHODS": 17,
+        "IF": 6,
+        "DATA": 9,
+        "PRIVATE_SECTION": 2,
+        "CALL_METHOD": 5,
+        "CLEAR": 3,
+        "TRY": 3,
+        "CATCH": 3,
+        "ELSEIF": 3,
+        "RAISE_EVENT": 4,
+        "EVENTS": 1,
+        "TYPES": 1,
+        "CONSTANTS": 1,
+        "CREATE_DATA": 2,
+        "ELSE": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 3,
+          "firstLine": 211,
+          "firstMessage": "Statement is not supported by this parser: GET."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_objects_friend.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 1,
+        "APPEND": 3,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zcl_demo_abap_objects_misc.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 37,
+        "CLEAR": 10,
+        "CALL_METHOD": 160,
+        "ASSIGNMENT": 110,
+        "DATA": 42,
+        "IF": 11,
+        "ELSE": 9,
+        "TRY": 5,
+        "CATCH": 5,
+        "SET_HANDLER": 17,
+        "DO": 17,
+        "CASE": 6,
+        "APPEND": 15,
+        "WHEN": 22,
+        "ASSERT": 2,
+        "ELSEIF": 6,
+        "READ_TABLE": 1,
+        "LOOP_AT_ITAB": 2,
+        "SORT_ITAB": 1,
+        "CLASS-METHODS": 5,
+        "METHODS": 27,
+        "TYPES": 3,
+        "CLASS-DATA": 3,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 79,
+          "firstLine": 18,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_objects_misc.clas.locals_def.abap",
+      "kinds": {
+        "CLASS": 2
+      },
+      "diagnostics": {
+        "UNTERMINATED_BLOCK": {
+          "count": 1,
+          "firstLine": 2,
+          "firstMessage": "Block starting here is missing ENDCLASS."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_objects_misc.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 20,
+        "METHOD": 32,
+        "APPEND": 32,
+        "ASSIGNMENT": 34,
+        "RAISE_EVENT": 19,
+        "CLEAR": 6,
+        "METHODS": 19,
+        "CLASS-METHODS": 11,
+        "PUBLIC_SECTION": 10,
+        "EVENTS": 4,
+        "CLASS_EVENTS": 3,
+        "CLASS-DATA": 6,
+        "CASE": 2,
+        "WHEN": 9,
+        "PRIVATE_SECTION": 6,
+        "PROTECTED_SECTION": 6,
+        "DATA": 12,
+        "ELSEIF": 3,
+        "IF": 1,
+        "CALL_METHOD": 29,
+        "TRY": 4,
+        "CATCH": 4,
+        "TYPES": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 9,
+          "firstLine": 21,
+          "firstMessage": "Statement is not supported by this parser: INTERFACE."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_oo_inheritance_1.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 8,
+        "LOOP_AT_ITAB": 1,
+        "ELSE": 1,
+        "ASSIGNMENT": 24,
+        "IF": 4,
+        "DELETE_ITAB": 1,
+        "SPLIT": 1,
+        "RETURN": 1,
+        "INSERT_ITAB": 6,
+        "CALL_METHOD": 10,
+        "METHODS": 5,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 2,
+        "CLASS-DATA": 1,
+        "TYPES": 12,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 47,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_oo_inheritance_2.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 8,
+        "CALL_METHOD": 6,
+        "ASSIGNMENT": 8,
+        "INSERT_ITAB": 7,
+        "PRIVATE_SECTION": 1,
+        "METHODS": 6,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 2,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zcl_demo_abap_oo_inheritance_3.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 8,
+        "ASSIGNMENT": 8,
+        "INSERT_ITAB": 8,
+        "CALL_METHOD": 1,
+        "PRIVATE_SECTION": 1,
+        "METHODS": 9,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zcl_demo_abap_oo_inheritance_4.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 12,
+        "CALL_METHOD": 16,
+        "ASSIGNMENT": 12,
+        "INSERT_ITAB": 11,
+        "PRIVATE_SECTION": 1,
+        "METHODS": 10,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 2,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zcl_demo_abap_prog_flow_logic.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 35,
+        "ELSE": 12,
+        "APPEND": 6,
+        "IF": 23,
+        "ASSIGNMENT": 103,
+        "CASE": 4,
+        "WHEN": 14,
+        "ELSEIF": 7,
+        "DATA": 23,
+        "RAISE_EXCEPTION": 6,
+        "REPLACE": 2,
+        "FIND": 4,
+        "SHIFT": 3,
+        "RETURN": 1,
+        "CALL_METHOD": 149,
+        "ASSERT": 1,
+        "TRY": 15,
+        "CATCH": 17,
+        "LOOP_AT_ITAB": 6,
+        "TYPES": 23,
+        "ENDSELECT": 1,
+        "MODIFY_ITAB": 1,
+        "EXIT": 4,
+        "SELECT": 1,
+        "WHILE": 3,
+        "CHECK": 2,
+        "CONTINUE": 2,
+        "DO": 3,
+        "ASSIGN": 1,
+        "FIELD-SYMBOLS": 1,
+        "SORT_ITAB": 1,
+        "CLASS-DATA": 2,
+        "CLASS-METHODS": 8,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 26,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 5,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_prog_flow_logic.clas.locals_def.abap",
+      "kinds": {
+        "CLASS": 4
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zcl_demo_abap_rap_draft_ln_m.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 6,
+        "IF": 10,
+        "CALL_METHOD": 63,
+        "SELECT": 2,
+        "DELETE_AMBIGUOUS": 2,
+        "MODIFY_ITAB": 5,
+        "MODIFY_AMBIGUOUS": 1,
+        "LOOP_AT_ITAB": 3,
+        "APPEND": 4,
+        "CLASS-METHODS": 5,
+        "CLASS-DATA": 8,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 27,
+          "firstLine": 83,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 3,
+          "firstLine": 322,
+          "firstMessage": "MODIFY_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_rap_evt_handler.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zcl_demo_abap_rap_evt_handler.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 3,
+        "LOOP_AT_ITAB": 3,
+        "MODIFY_SQL": 3,
+        "TRY": 3,
+        "ASSERT": 3,
+        "CATCH": 3,
+        "APPEND": 3,
+        "CALL_METHOD": 3,
+        "DATA": 1,
+        "METHODS": 3,
+        "PRIVATE_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zcl_demo_abap_rap_ext_num_m.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 20,
+        "CALL_METHOD": 71,
+        "SELECT": 2,
+        "IF": 16,
+        "DELETE_AMBIGUOUS": 2,
+        "MODIFY_SQL": 1,
+        "LOOP_AT_ITAB": 5,
+        "APPEND": 5,
+        "ELSE": 1,
+        "CLEAR": 2,
+        "CASE": 1,
+        "ASSIGNMENT": 10,
+        "WHEN": 6,
+        "DATA": 6,
+        "MODIFY_ITAB": 3,
+        "MODIFY_AMBIGUOUS": 3,
+        "TRY": 1,
+        "CATCH": 1,
+        "SORT_ITAB": 1,
+        "CLASS-METHODS": 8,
+        "CLASS-DATA": 4,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 11,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 31,
+          "firstLine": 40,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 5,
+          "firstLine": 205,
+          "firstMessage": "MODIFY_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_rap_ext_num_u.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 21,
+        "CALL_METHOD": 70,
+        "SELECT": 2,
+        "IF": 15,
+        "DELETE_AMBIGUOUS": 2,
+        "MODIFY_SQL": 1,
+        "LOOP_AT_ITAB": 5,
+        "APPEND": 5,
+        "ELSE": 1,
+        "CLEAR": 2,
+        "CASE": 1,
+        "ASSIGNMENT": 13,
+        "WHEN": 8,
+        "DATA": 6,
+        "MODIFY_ITAB": 2,
+        "MODIFY_AMBIGUOUS": 5,
+        "TRY": 1,
+        "CATCH": 1,
+        "SORT_ITAB": 1,
+        "CLASS-METHODS": 8,
+        "CLASS-DATA": 4,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 12,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 35,
+          "firstLine": 42,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 7,
+          "firstLine": 196,
+          "firstMessage": "MODIFY_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_rap_m_as.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 2,
+        "CLEAR": 1,
+        "DELETE_AMBIGUOUS": 2,
+        "IF": 8,
+        "ELSE": 2,
+        "CALL_METHOD": 24,
+        "SELECT": 5,
+        "ELSEIF": 1,
+        "ASSIGNMENT": 4,
+        "MODIFY_AMBIGUOUS": 1,
+        "MODIFY_ITAB": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 6,
+          "firstLine": 64,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 3,
+          "firstLine": 177,
+          "firstMessage": "MODIFY_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_regex.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 19,
+        "ELSE": 1,
+        "APPEND": 23,
+        "TRY": 3,
+        "CATCH": 3,
+        "ASSIGNMENT": 183,
+        "IF": 3,
+        "ASSERT": 8,
+        "FIND": 11,
+        "CALL_METHOD": 155,
+        "WHILE": 1,
+        "LOOP_AT_ITAB": 4,
+        "DATA": 14,
+        "SELECT": 1,
+        "REPLACE": 7,
+        "SORT_ITAB": 1,
+        "CLASS-DATA": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 17,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 2,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_sql.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 54,
+        "SELECT": 99,
+        "CALL_METHOD": 161,
+        "ASSIGNMENT": 27,
+        "ASSERT": 37,
+        "DELETE_AMBIGUOUS": 12,
+        "DELETE_SQL": 4,
+        "MODIFY_SQL": 9,
+        "UPDATE_SQL": 9,
+        "INSERT_SQL": 16,
+        "TYPES": 42,
+        "DATA": 21,
+        "IF": 7,
+        "DELETE_ITAB": 2,
+        "ENDSELECT": 3,
+        "APPEND": 3,
+        "ELSE": 1,
+        "LOOP_AT_ITAB": 1,
+        "TRY": 1,
+        "CATCH": 1,
+        "SORT_ITAB": 1,
+        "CLASS-DATA": 3,
+        "CLASS-METHODS": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 51,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 15,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 12,
+          "firstLine": 906,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_sql_group_by.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 2,
+        "LOOP_AT_ITAB": 13,
+        "CALL_METHOD": 28,
+        "ASSIGNMENT": 4,
+        "CLEAR": 4,
+        "SELECT": 1,
+        "CLASS-DATA": 3,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_string_proc.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 36,
+        "SPLIT": 10,
+        "CALL_METHOD": 595,
+        "ASSIGNMENT": 387,
+        "SHIFT": 13,
+        "CONCATENATE": 15,
+        "REPLACE": 23,
+        "FIND": 27,
+        "DATA": 28,
+        "ELSE": 16,
+        "IF": 19,
+        "CHECK": 4,
+        "TRY": 9,
+        "CATCH": 9,
+        "DO": 4,
+        "EXIT": 2,
+        "APPEND": 4,
+        "LOOP_AT_ITAB": 5,
+        "TRANSLATE": 3,
+        "CLEAR": 1,
+        "CONDENSE": 3,
+        "ASSERT": 1,
+        "TYPES": 1,
+        "SORT_ITAB": 1,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 35,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 3,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_structures.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 33,
+        "SELECT": 12,
+        "DELETE_AMBIGUOUS": 6,
+        "ASSIGNMENT": 90,
+        "CLEAR": 12,
+        "CALL_METHOD": 136,
+        "ELSE": 6,
+        "ASSERT": 25,
+        "IF": 11,
+        "UPDATE_SQL": 4,
+        "MODIFY_SQL": 4,
+        "INSERT_SQL": 7,
+        "LOOP_AT_ITAB": 8,
+        "READ_TABLE": 7,
+        "WHILE": 1,
+        "DATA": 132,
+        "DO": 2,
+        "EXIT": 1,
+        "FIND": 2,
+        "TYPES": 94,
+        "INCLUDE": 3,
+        "MODIFY_ITAB": 2,
+        "APPEND": 3,
+        "INSERT_ITAB": 2,
+        "ENDSELECT": 1,
+        "MOVE-CORRESPONDING": 5,
+        "TRY": 1,
+        "CATCH": 1,
+        "SORT_ITAB": 1,
+        "CLASS-METHODS": 4,
+        "CLASS-DATA": 22,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 28,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 20,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 6,
+          "firstLine": 1398,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_unit_dataprov.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 2,
+        "CASE": 1,
+        "ASSIGNMENT": 6,
+        "WHEN": 2,
+        "ELSE": 1,
+        "IF": 1,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 2,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/zcl_demo_abap_unit_tdf.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 11,
+        "MODIFY_ITAB": 1,
+        "IF": 3,
+        "INSERT_SQL": 2,
+        "DELETE_AMBIGUOUS": 2,
+        "SELECT": 3,
+        "ASSIGNMENT": 22,
+        "ELSE": 1,
+        "CALL_METHOD": 48,
+        "ASSERT": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 10,
+        "TYPES": 7,
+        "DATA": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 12,
+          "firstLine": 46,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 2,
+          "firstLine": 396,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_unit_test.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 14,
+        "ASSIGNMENT": 58,
+        "SELECT": 3,
+        "LOOP_AT_ITAB": 15,
+        "CALL_METHOD": 41,
+        "IF": 7,
+        "DATA": 18,
+        "ELSE": 4,
+        "DO": 1,
+        "CHECK": 3,
+        "CLEAR": 3,
+        "DELETE_ITAB": 1,
+        "WHILE": 1,
+        "INSERT_ITAB": 1,
+        "INSERT_SQL": 1,
+        "DELETE_AMBIGUOUS": 1,
+        "METHODS": 12,
+        "TYPES": 9,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "CLASS-METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 10,
+          "firstLine": 28,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 1,
+          "firstLine": 144,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_unit_test.clas.locals_def.abap",
+      "kinds": {},
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 4,
+          "firstMessage": "Statement is not supported by this parser: INTERFACE."
+        },
+        "UNTERMINATED_BLOCK": {
+          "count": 1,
+          "firstLine": 4,
+          "firstMessage": "Block starting here is missing ENDINTERFACE."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_unit_test.clas.locals_imp.abap",
+      "kinds": {
+        "CLASS": 4,
+        "METHOD": 4,
+        "ASSIGNMENT": 2,
+        "SELECT": 2,
+        "PUBLIC_SECTION": 2,
+        "METHODS": 2,
+        "TYPES": 2
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 3,
+          "firstLine": 4,
+          "firstMessage": "Statement is not supported by this parser: INTERFACE."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_unit_test.clas.testclasses.abap",
+      "kinds": {
+        "CLASS": 37,
+        "METHOD": 35,
+        "CALL_METHOD": 54,
+        "ASSIGNMENT": 86,
+        "METHODS": 31,
+        "DATA": 17,
+        "PRIVATE_SECTION": 9,
+        "CLEAR": 5,
+        "PUBLIC_SECTION": 4,
+        "PROTECTED_SECTION": 1,
+        "IF": 1,
+        "FIND": 2,
+        "LOOP_AT_ITAB": 3,
+        "DELETE_AMBIGUOUS": 2,
+        "MODIFY_SQL": 1,
+        "TYPES": 7
+      },
+      "diagnostics": {
+        "UNTERMINATED_BLOCK": {
+          "count": 1,
+          "firstLine": 82,
+          "firstMessage": "Block starting here is missing ENDCLASS."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 2,
+          "firstLine": 221,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        },
+        "UNSUPPORTED_SYNTAX": {
+          "count": 20,
+          "firstLine": 547,
+          "firstMessage": "Statement is not supported by this parser: TEST-INJECTION."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_where_conditions.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 3,
+        "ASSIGNMENT": 156,
+        "TYPES": 24,
+        "DATA": 12,
+        "ASSERT": 77,
+        "READ_TABLE": 25,
+        "DELETE_ITAB": 26,
+        "CLEAR": 27,
+        "LOOP_AT_ITAB": 28,
+        "TRY": 4,
+        "CALL_METHOD": 10,
+        "CATCH": 4,
+        "SELECT": 54,
+        "MODIFY_SQL": 3,
+        "DELETE_AMBIGUOUS": 3,
+        "IF": 1,
+        "SORT_ITAB": 1,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 2,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        },
+        "AMBIGUOUS_STATEMENT_KIND": {
+          "count": 3,
+          "firstLine": 97,
+          "firstMessage": "DELETE_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      }
+    },
+    {
+      "file": "src/zcl_demo_abap_xml_json.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 28,
+        "TRY": 15,
+        "CATCH": 15,
+        "CALL_METHOD": 319,
+        "ASSIGNMENT": 149,
+        "IF": 14,
+        "DATA": 86,
+        "APPEND": 9,
+        "TYPES": 17,
+        "CLEAR": 3,
+        "SELECT": 8,
+        "DO": 5,
+        "CASE": 2,
+        "WHEN": 6,
+        "LOOP_AT_ITAB": 2,
+        "EXIT": 3,
+        "ELSE": 1,
+        "WHILE": 1,
+        "SORT_ITAB": 1,
+        "METHODS": 25,
+        "CLASS-METHODS": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 60,
+          "firstLine": 17,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcx_demo_abap_error_a.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 1,
+        "ELSE": 1,
+        "ASSIGNMENT": 12,
+        "IF": 1,
+        "CLEAR": 1,
+        "CALL_METHOD": 1,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 1,
+        "DATA": 10,
+        "CONSTANTS": 41,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 9,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zcx_demo_abap_error_b.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 1,
+        "ELSE": 1,
+        "ASSIGNMENT": 2,
+        "IF": 1,
+        "CLEAR": 1,
+        "CALL_METHOD": 1,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "METHODS": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 2,
+          "firstLine": 9,
+          "firstMessage": "Statement is not supported by this parser: INTERFACES."
+        }
+      }
+    },
+    {
+      "file": "src/zdemo_abap_get_data_itf.intf.abap",
+      "kinds": {
+        "METHODS": 2,
+        "TYPES": 2
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 6,
+          "firstMessage": "Statement is not supported by this parser: INTERFACE."
+        }
+      }
+    },
+    {
+      "file": "src/zdemo_abap_objects_interface.intf.abap",
+      "kinds": {
+        "METHODS": 5,
+        "CLASS-METHODS": 2,
+        "CLASS-DATA": 2,
+        "DATA": 2,
+        "TYPES": 1,
+        "CONSTANTS": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 1,
+          "firstLine": 6,
+          "firstMessage": "Statement is not supported by this parser: INTERFACE."
+        }
+      }
+    },
+    {
+      "file": "src/ztcl_demo_abap_unit_tdf_testcl.clas.abap",
+      "kinds": {
+        "CLASS": 2,
+        "PRIVATE_SECTION": 1,
+        "PROTECTED_SECTION": 1,
+        "PUBLIC_SECTION": 1
+      },
+      "diagnostics": {}
+    },
+    {
+      "file": "src/ztcl_demo_abap_unit_tdf_testcl.clas.testclasses.abap",
+      "kinds": {
+        "CLASS": 2,
+        "METHOD": 13,
+        "CALL_METHOD": 45,
+        "SELECT": 1,
+        "MODIFY_ITAB": 1,
+        "ASSIGNMENT": 35,
+        "DATA": 13,
+        "TYPES": 2,
+        "CLASS-METHODS": 2,
+        "METHODS": 11,
+        "CLASS-DATA": 5,
+        "CONSTANTS": 1,
+        "PRIVATE_SECTION": 1
+      },
+      "diagnostics": {
+        "UNSUPPORTED_SYNTAX": {
+          "count": 2,
+          "firstLine": 189,
+          "firstMessage": "Statement is not supported by this parser: PREPARE_TESTDATA_SET_CDS."
+        }
+      }
+    }
+  ]
+}

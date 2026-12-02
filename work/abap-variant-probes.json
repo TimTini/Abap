@@ -1,0 +1,1953 @@
+{
+  "generatedAt": "2026-12-02T07:25:59.335Z",
+  "parser": "shared/abap-parser.js",
+  "sourceStandard": "SAP ABAP Keyword Documentation 7.58",
+  "sourceUrlPattern": "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/<lower-case-page>.htm",
+  "sourceEvidence": {
+    "index": "work/abap-audit.tmp/sap-abapdocu-758-index.html",
+    "statementsOverview": "work/abap-audit.tmp/sap-abapdocu-758-statements-overview.html",
+    "allProbePagesVerifiedInCache": true
+  },
+  "probeCount": 28,
+  "familyCount": 9,
+  "officialPageCount": 20,
+  "passCount": 26,
+  "findingCount": 2,
+  "officialProbeCount": 26,
+  "officialPassCount": 24,
+  "officialFindingCount": 2,
+  "projectOnlyProbeCount": 2,
+  "probes": [
+    {
+      "id": "read-index-assigning",
+      "family": "READ TABLE",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapread_table"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapread_table.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "READ TABLE lt_rows INDEX lv_index ASSIGNING <line>.",
+      "actualType": "READ_TABLE",
+      "recognizedKeywords": [
+        "READ TABLE",
+        "INDEX",
+        "ASSIGNING"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "READ_TABLE",
+        "values.itab.value": "lt_rows",
+        "values.index.value": "lv_index",
+        "values.assigning.value": "<line>",
+        "extras.readTable.index": "lv_index",
+        "extras.readTable.assigning": "<line>"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "READ_TABLE",
+          "actual": "READ_TABLE",
+          "pass": true
+        },
+        {
+          "path": "values.itab.value",
+          "expected": "lt_rows",
+          "actual": "lt_rows",
+          "pass": true
+        },
+        {
+          "path": "values.index.value",
+          "expected": "lv_index",
+          "actual": "lv_index",
+          "pass": true
+        },
+        {
+          "path": "values.assigning.value",
+          "expected": "<line>",
+          "actual": "<line>",
+          "pass": true
+        },
+        {
+          "path": "extras.readTable.index",
+          "expected": "lv_index",
+          "actual": "lv_index",
+          "pass": true
+        },
+        {
+          "path": "extras.readTable.assigning",
+          "expected": "<line>",
+          "actual": "<line>",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "read-table-key-into",
+      "family": "READ TABLE",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapread_table",
+        "abapread_table_key"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapread_table.htm",
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapread_table_key.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "READ TABLE lt_rows WITH TABLE KEY carrid = lv_carrid connid = lv_connid INTO ls_row.",
+      "actualType": "READ_TABLE",
+      "recognizedKeywords": [
+        "READ TABLE",
+        "WITH TABLE KEY",
+        "INTO"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "READ_TABLE",
+        "values.withTableKey.value": "carrid = lv_carrid connid = lv_connid",
+        "values.into.value": "ls_row",
+        "extras.readTable.withTableKeyRaw": "carrid = lv_carrid connid = lv_connid",
+        "extras.readTable.conditions.length": 2,
+        "extras.readTable.conditions.0.rightOperand": "lv_carrid"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "READ_TABLE",
+          "actual": "READ_TABLE",
+          "pass": true
+        },
+        {
+          "path": "values.withTableKey.value",
+          "expected": "carrid = lv_carrid connid = lv_connid",
+          "actual": "carrid = lv_carrid connid = lv_connid",
+          "pass": true
+        },
+        {
+          "path": "values.into.value",
+          "expected": "ls_row",
+          "actual": "ls_row",
+          "pass": true
+        },
+        {
+          "path": "extras.readTable.withTableKeyRaw",
+          "expected": "carrid = lv_carrid connid = lv_connid",
+          "actual": "carrid = lv_carrid connid = lv_connid",
+          "pass": true
+        },
+        {
+          "path": "extras.readTable.conditions.length",
+          "expected": 2,
+          "actual": 2,
+          "pass": true
+        },
+        {
+          "path": "extras.readTable.conditions.0.rightOperand",
+          "expected": "lv_carrid",
+          "actual": "lv_carrid",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "read-key-reference",
+      "family": "READ TABLE",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapread_table",
+        "abapread_table_free"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapread_table.htm",
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapread_table_free.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "READ TABLE lt_rows WITH KEY id = lv_id REFERENCE INTO lr_row.",
+      "actualType": "READ_TABLE",
+      "recognizedKeywords": [
+        "READ TABLE",
+        "WITH KEY",
+        "REFERENCE INTO"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "READ_TABLE",
+        "values.withKey.value": "id = lv_id",
+        "values.refInto.value": "lr_row",
+        "extras.readTable.conditions.0.leftOperand": "id",
+        "extras.readTable.conditions.0.rightOperand": "lv_id"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "READ_TABLE",
+          "actual": "READ_TABLE",
+          "pass": true
+        },
+        {
+          "path": "values.withKey.value",
+          "expected": "id = lv_id",
+          "actual": "id = lv_id",
+          "pass": true
+        },
+        {
+          "path": "values.refInto.value",
+          "expected": "lr_row",
+          "actual": "lr_row",
+          "pass": true
+        },
+        {
+          "path": "extras.readTable.conditions.0.leftOperand",
+          "expected": "id",
+          "actual": "id",
+          "pass": true
+        },
+        {
+          "path": "extras.readTable.conditions.0.rightOperand",
+          "expected": "lv_id",
+          "actual": "lv_id",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "read-where-connectors",
+      "family": "READ TABLE",
+      "scope": "project-only",
+      "scopeReason": "READ TABLE WHERE is retained as a project dialect probe; exclude from the 7.58 denominator.",
+      "sapPages": [
+        "abapread_table",
+        "abapread_table_free"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapread_table.htm",
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapread_table_free.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "READ TABLE lt_rows ASSIGNING <line> WHERE amount >= lv_min AND status <> `X`.",
+      "actualType": "READ_TABLE",
+      "recognizedKeywords": [
+        "READ TABLE",
+        "ASSIGNING",
+        "WHERE"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "READ_TABLE",
+        "values.where.value": "amount >= lv_min AND status <> `X`",
+        "extras.readTable.whereRaw": "amount >= lv_min AND status <> `X`",
+        "extras.readTable.whereConditions.length": 2,
+        "extras.readTable.whereConditions.1.comparisonOperator": "<>"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "READ_TABLE",
+          "actual": "READ_TABLE",
+          "pass": true
+        },
+        {
+          "path": "values.where.value",
+          "expected": "amount >= lv_min AND status <> `X`",
+          "actual": "amount >= lv_min AND status <> `X`",
+          "pass": true
+        },
+        {
+          "path": "extras.readTable.whereRaw",
+          "expected": "amount >= lv_min AND status <> `X`",
+          "actual": "amount >= lv_min AND status <> `X`",
+          "pass": true
+        },
+        {
+          "path": "extras.readTable.whereConditions.length",
+          "expected": 2,
+          "actual": 2,
+          "pass": true
+        },
+        {
+          "path": "extras.readTable.whereConditions.1.comparisonOperator",
+          "expected": "<>",
+          "actual": "<>",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "select-single-where",
+      "family": "SELECT",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapselect"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapselect.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "SELECT SINGLE carrid FROM sflight INTO @lv_carrid WHERE carrid = @lv_filter.",
+      "actualType": "SELECT",
+      "recognizedKeywords": [
+        "SELECT",
+        "SINGLE",
+        "FROM",
+        "INTO",
+        "WHERE"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "SELECT",
+        "values.fields.value": "carrid",
+        "values.from.value": "sflight",
+        "values.into.value": "@lv_carrid",
+        "values.where.value": "carrid = @lv_filter",
+        "extras.select.whereConditions.0.rightOperand": "@lv_filter"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "SELECT",
+          "actual": "SELECT",
+          "pass": true
+        },
+        {
+          "path": "values.fields.value",
+          "expected": "carrid",
+          "actual": "carrid",
+          "pass": true
+        },
+        {
+          "path": "values.from.value",
+          "expected": "sflight",
+          "actual": "sflight",
+          "pass": true
+        },
+        {
+          "path": "values.into.value",
+          "expected": "@lv_carrid",
+          "actual": "@lv_carrid",
+          "pass": true
+        },
+        {
+          "path": "values.where.value",
+          "expected": "carrid = @lv_filter",
+          "actual": "carrid = @lv_filter",
+          "pass": true
+        },
+        {
+          "path": "extras.select.whereConditions.0.rightOperand",
+          "expected": "@lv_filter",
+          "actual": "@lv_filter",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "select-for-all-entries",
+      "family": "SELECT",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapselect"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapselect.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "SELECT * FROM sflight INTO TABLE @lt_rows FOR ALL ENTRIES IN @lt_keys WHERE carrid = @lt_keys-carrid.",
+      "actualType": "SELECT",
+      "recognizedKeywords": [
+        "SELECT",
+        "FROM",
+        "INTO TABLE",
+        "FOR ALL ENTRIES IN",
+        "WHERE"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "SELECT",
+        "values.intoTable.value": "@lt_rows",
+        "values.forAllEntries.value": "@lt_keys",
+        "values.where.value": "carrid = @lt_keys-carrid",
+        "extras.select.whereConditions.0.rightOperand": "@lt_keys-carrid"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "SELECT",
+          "actual": "SELECT",
+          "pass": true
+        },
+        {
+          "path": "values.intoTable.value",
+          "expected": "@lt_rows",
+          "actual": "@lt_rows",
+          "pass": true
+        },
+        {
+          "path": "values.forAllEntries.value",
+          "expected": "@lt_keys",
+          "actual": "@lt_keys",
+          "pass": true
+        },
+        {
+          "path": "values.where.value",
+          "expected": "carrid = @lt_keys-carrid",
+          "actual": "carrid = @lt_keys-carrid",
+          "pass": true
+        },
+        {
+          "path": "extras.select.whereConditions.0.rightOperand",
+          "expected": "@lt_keys-carrid",
+          "actual": "@lt_keys-carrid",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "select-group-having",
+      "family": "SELECT",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapselect",
+        "abapgroupby_clause"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapselect.htm",
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapgroupby_clause.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "SELECT carrid, COUNT( * ) AS count FROM sflight GROUP BY carrid HAVING COUNT( * ) > 1 INTO TABLE @lt_rows.",
+      "actualType": "SELECT",
+      "recognizedKeywords": [
+        "SELECT",
+        "FROM",
+        "GROUP BY",
+        "HAVING",
+        "INTO TABLE"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "SELECT",
+        "values.fields.value": "carrid COUNT( * ) AS count",
+        "values.from.value": "sflight",
+        "values.groupBy.value": "<undefined>",
+        "values.having.value": "COUNT( * ) > 1",
+        "extras.select.havingConditions.length": 1
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "SELECT",
+          "actual": "SELECT",
+          "pass": true
+        },
+        {
+          "path": "values.fields.value",
+          "expected": "carrid COUNT( * ) AS count",
+          "actual": "carrid COUNT( * ) AS count",
+          "pass": true
+        },
+        {
+          "path": "values.from.value",
+          "expected": "sflight",
+          "actual": "sflight",
+          "pass": true
+        },
+        {
+          "path": "values.groupBy.value",
+          "expected": "carrid",
+          "actual": "<undefined>",
+          "pass": false
+        },
+        {
+          "path": "values.having.value",
+          "expected": "COUNT( * ) > 1",
+          "actual": "COUNT( * ) > 1",
+          "pass": true
+        },
+        {
+          "path": "extras.select.havingConditions.length",
+          "expected": 1,
+          "actual": 1,
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": [
+        "values.groupBy.value: expected \"carrid\", actual \"<undefined>\""
+      ]
+    },
+    {
+      "id": "select-up-to-offset",
+      "family": "SELECT",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapselect_up_to_offset"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapselect_up_to_offset.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "SELECT FROM sflight FIELDS carrid ORDER BY carrid INTO TABLE @lt_rows UP TO @lv_limit ROWS OFFSET @lv_offset.",
+      "actualType": "SELECT",
+      "recognizedKeywords": [
+        "SELECT",
+        "FROM",
+        "FIELDS",
+        "ORDER BY",
+        "INTO TABLE",
+        "UP TO",
+        "ROWS",
+        "OFFSET"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "SELECT",
+        "values.fields.value": "carrid",
+        "values.intoTable.value": "@lt_rows",
+        "values.upTo.value": "@lv_limit",
+        "values.offset.value": "@lv_offset",
+        "extras.select.upTo": "@lv_limit",
+        "extras.select.offset": "@lv_offset"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "SELECT",
+          "actual": "SELECT",
+          "pass": true
+        },
+        {
+          "path": "values.fields.value",
+          "expected": "carrid",
+          "actual": "carrid",
+          "pass": true
+        },
+        {
+          "path": "values.intoTable.value",
+          "expected": "@lt_rows",
+          "actual": "@lt_rows",
+          "pass": true
+        },
+        {
+          "path": "values.upTo.value",
+          "expected": "@lv_limit",
+          "actual": "@lv_limit",
+          "pass": true
+        },
+        {
+          "path": "values.offset.value",
+          "expected": "@lv_offset",
+          "actual": "@lv_offset",
+          "pass": true
+        },
+        {
+          "path": "extras.select.upTo",
+          "expected": "@lv_limit",
+          "actual": "@lv_limit",
+          "pass": true
+        },
+        {
+          "path": "extras.select.offset",
+          "expected": "@lv_offset",
+          "actual": "@lv_offset",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "select-package-size",
+      "family": "SELECT",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapselect"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapselect.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "SELECT * INTO TABLE lt_rows PACKAGE SIZE lv_package FROM sflight.",
+      "actualType": "SELECT",
+      "recognizedKeywords": [
+        "SELECT",
+        "INTO TABLE",
+        "PACKAGE SIZE",
+        "FROM"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "SELECT",
+        "values.intoTable.value": "lt_rows",
+        "values.packageSize.value": "lv_package",
+        "extras.select.packageSize": "lv_package",
+        "values.from.value": "sflight"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "SELECT",
+          "actual": "SELECT",
+          "pass": true
+        },
+        {
+          "path": "values.intoTable.value",
+          "expected": "lt_rows",
+          "actual": "lt_rows",
+          "pass": true
+        },
+        {
+          "path": "values.packageSize.value",
+          "expected": "lv_package",
+          "actual": "lv_package",
+          "pass": true
+        },
+        {
+          "path": "extras.select.packageSize",
+          "expected": "lv_package",
+          "actual": "lv_package",
+          "pass": true
+        },
+        {
+          "path": "values.from.value",
+          "expected": "sflight",
+          "actual": "sflight",
+          "pass": true
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "UNTERMINATED_BLOCK",
+          "severity": "error",
+          "message": "Block starting here is missing ENDSELECT."
+        }
+      ],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "if-between",
+      "family": "IF",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapif",
+        "abenlogexp_between"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapif.htm",
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abenlogexp_between.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "IF lv_value BETWEEN lv_low AND lv_high.",
+      "actualType": "IF",
+      "recognizedKeywords": [
+        "IF",
+        "AND"
+      ],
+      "astCondition": {
+        "kind": "RangePredicate",
+        "operand": "lv_value",
+        "lower": "lv_low",
+        "upper": "lv_high"
+      },
+      "legacyConditionCount": 0,
+      "observed": {
+        "objectType": "IF",
+        "values.condition.value": "lv_value BETWEEN lv_low AND lv_high",
+        "extras.ifCondition.conditionRaw": "lv_value BETWEEN lv_low AND lv_high",
+        "ast.children.0.condition.kind": "RangePredicate",
+        "ast.children.0.condition.operand.name": "lv_value",
+        "ast.children.0.condition.lower.name": "lv_low",
+        "ast.children.0.condition.upper.name": "lv_high"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "IF",
+          "actual": "IF",
+          "pass": true
+        },
+        {
+          "path": "values.condition.value",
+          "expected": "lv_value BETWEEN lv_low AND lv_high",
+          "actual": "lv_value BETWEEN lv_low AND lv_high",
+          "pass": true
+        },
+        {
+          "path": "extras.ifCondition.conditionRaw",
+          "expected": "lv_value BETWEEN lv_low AND lv_high",
+          "actual": "lv_value BETWEEN lv_low AND lv_high",
+          "pass": true
+        },
+        {
+          "path": "ast.children.0.condition.kind",
+          "expected": "RangePredicate",
+          "actual": "RangePredicate",
+          "pass": true
+        },
+        {
+          "path": "ast.children.0.condition.operand.name",
+          "expected": "lv_value",
+          "actual": "lv_value",
+          "pass": true
+        },
+        {
+          "path": "ast.children.0.condition.lower.name",
+          "expected": "lv_low",
+          "actual": "lv_low",
+          "pass": true
+        },
+        {
+          "path": "ast.children.0.condition.upper.name",
+          "expected": "lv_high",
+          "actual": "lv_high",
+          "pass": true
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "UNTERMINATED_BLOCK",
+          "severity": "error",
+          "message": "Block starting here is missing ENDIF."
+        }
+      ],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "if-is-not-initial",
+      "family": "IF",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapif"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapif.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "IF lv_value IS NOT INITIAL.",
+      "actualType": "IF",
+      "recognizedKeywords": [
+        "IF",
+        "IS",
+        "NOT",
+        "INITIAL"
+      ],
+      "astCondition": {
+        "kind": "PredicateExpression",
+        "operand": "lv_value",
+        "lower": "",
+        "upper": ""
+      },
+      "legacyConditionCount": 1,
+      "observed": {
+        "objectType": "IF",
+        "values.condition.value": "lv_value IS NOT INITIAL",
+        "extras.ifCondition.conditions.0.leftOperand": "lv_value",
+        "extras.ifCondition.conditions.0.rightOperand": "INITIAL",
+        "extras.ifCondition.conditions.0.comparisonOperator": "IS NOT"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "IF",
+          "actual": "IF",
+          "pass": true
+        },
+        {
+          "path": "values.condition.value",
+          "expected": "lv_value IS NOT INITIAL",
+          "actual": "lv_value IS NOT INITIAL",
+          "pass": true
+        },
+        {
+          "path": "extras.ifCondition.conditions.0.leftOperand",
+          "expected": "lv_value",
+          "actual": "lv_value",
+          "pass": true
+        },
+        {
+          "path": "extras.ifCondition.conditions.0.rightOperand",
+          "expected": "INITIAL",
+          "actual": "INITIAL",
+          "pass": true
+        },
+        {
+          "path": "extras.ifCondition.conditions.0.comparisonOperator",
+          "expected": "IS NOT",
+          "actual": "IS NOT",
+          "pass": true
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "UNTERMINATED_BLOCK",
+          "severity": "error",
+          "message": "Block starting here is missing ENDIF."
+        }
+      ],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "if-explicit-connectors",
+      "family": "IF",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapif"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapif.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "IF lv_a = 1 AND lv_b = 2 OR lv_c = 3.",
+      "actualType": "IF",
+      "recognizedKeywords": [
+        "IF",
+        "AND",
+        "OR"
+      ],
+      "astCondition": {
+        "kind": "LogicalExpression",
+        "operand": "",
+        "lower": "",
+        "upper": ""
+      },
+      "legacyConditionCount": 3,
+      "observed": {
+        "objectType": "IF",
+        "extras.ifCondition.conditions.length": 3,
+        "extras.ifCondition.conditions.0.leftOperand": "lv_a",
+        "extras.ifCondition.conditions.1.leftOperand": "lv_b",
+        "extras.ifCondition.conditions.2.rightOperand": "3",
+        "extras.ifCondition.conditions.1.logicalConnector": "OR"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "IF",
+          "actual": "IF",
+          "pass": true
+        },
+        {
+          "path": "extras.ifCondition.conditions.length",
+          "expected": 3,
+          "actual": 3,
+          "pass": true
+        },
+        {
+          "path": "extras.ifCondition.conditions.0.leftOperand",
+          "expected": "lv_a",
+          "actual": "lv_a",
+          "pass": true
+        },
+        {
+          "path": "extras.ifCondition.conditions.1.leftOperand",
+          "expected": "lv_b",
+          "actual": "lv_b",
+          "pass": true
+        },
+        {
+          "path": "extras.ifCondition.conditions.2.rightOperand",
+          "expected": "3",
+          "actual": "3",
+          "pass": true
+        },
+        {
+          "path": "extras.ifCondition.conditions.1.logicalConnector",
+          "expected": "OR",
+          "actual": "OR",
+          "pass": true
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "UNTERMINATED_BLOCK",
+          "severity": "error",
+          "message": "Block starting here is missing ENDIF."
+        }
+      ],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "modify-index-transporting",
+      "family": "MODIFY",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapmodify_itab",
+        "abapmodify_itab_index"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapmodify_itab.htm",
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapmodify_itab_index.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "MODIFY lt_rows FROM ls_row INDEX lv_index TRANSPORTING carrid connid.",
+      "actualType": "MODIFY_ITAB",
+      "recognizedKeywords": [
+        "MODIFY",
+        "FROM",
+        "INDEX",
+        "TRANSPORTING"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "MODIFY_ITAB",
+        "values.itabOrDbtab.value": "lt_rows",
+        "values.from.value": "ls_row",
+        "values.index.value": "lv_index",
+        "values.transporting.value": "carrid connid",
+        "extras.modifyItab.transporting": "carrid connid"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "MODIFY_ITAB",
+          "actual": "MODIFY_ITAB",
+          "pass": true
+        },
+        {
+          "path": "values.itabOrDbtab.value",
+          "expected": "lt_rows",
+          "actual": "lt_rows",
+          "pass": true
+        },
+        {
+          "path": "values.from.value",
+          "expected": "ls_row",
+          "actual": "ls_row",
+          "pass": true
+        },
+        {
+          "path": "values.index.value",
+          "expected": "lv_index",
+          "actual": "lv_index",
+          "pass": true
+        },
+        {
+          "path": "values.transporting.value",
+          "expected": "carrid connid",
+          "actual": "carrid connid",
+          "pass": true
+        },
+        {
+          "path": "extras.modifyItab.transporting",
+          "expected": "carrid connid",
+          "actual": "carrid connid",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "modify-value-where",
+      "family": "MODIFY",
+      "scope": "project-only",
+      "scopeReason": "MODIFY ... WHERE without TRANSPORTING is retained as a project dialect probe; exclude from the 7.58 denominator.",
+      "sapPages": [
+        "abapmodify_itab",
+        "abapmodify_itab_multiple"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapmodify_itab.htm",
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapmodify_itab_multiple.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "MODIFY lt_rows FROM VALUE #( carrid = lv_carrid ) WHERE id = lv_id.",
+      "actualType": "MODIFY_ITAB",
+      "recognizedKeywords": [
+        "MODIFY",
+        "FROM",
+        "WHERE"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "MODIFY_ITAB",
+        "values.itabOrDbtab.value": "lt_rows",
+        "values.from.value": "VALUE #( carrid = lv_carrid )",
+        "values.where.value": "id = lv_id",
+        "extras.modifyItab.conditions.0.rightOperand": "lv_id"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "MODIFY_ITAB",
+          "actual": "MODIFY_ITAB",
+          "pass": true
+        },
+        {
+          "path": "values.itabOrDbtab.value",
+          "expected": "lt_rows",
+          "actual": "lt_rows",
+          "pass": true
+        },
+        {
+          "path": "values.from.value",
+          "expected": "VALUE #( carrid = lv_carrid )",
+          "actual": "VALUE #( carrid = lv_carrid )",
+          "pass": true
+        },
+        {
+          "path": "values.where.value",
+          "expected": "id = lv_id",
+          "actual": "id = lv_id",
+          "pass": true
+        },
+        {
+          "path": "extras.modifyItab.conditions.0.rightOperand",
+          "expected": "lv_id",
+          "actual": "lv_id",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "modify-sql-work-area",
+      "family": "MODIFY",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapmodify_source"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapmodify_source.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "MODIFY zrows FROM @ls_row.",
+      "actualType": "MODIFY_SQL",
+      "recognizedKeywords": [
+        "MODIFY",
+        "FROM"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "MODIFY_SQL",
+        "values.target.value": "zrows",
+        "values.source.value": "@ls_row"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "MODIFY_SQL",
+          "actual": "MODIFY_SQL",
+          "pass": true
+        },
+        {
+          "path": "values.target.value",
+          "expected": "zrows",
+          "actual": "zrows",
+          "pass": true
+        },
+        {
+          "path": "values.source.value",
+          "expected": "@ls_row",
+          "actual": "@ls_row",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "modify-sql-table",
+      "family": "MODIFY",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapmodify_source"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapmodify_source.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "MODIFY zrows FROM TABLE @lt_source.",
+      "actualType": "MODIFY_SQL",
+      "recognizedKeywords": [
+        "MODIFY",
+        "FROM"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "MODIFY_SQL",
+        "values.target.value": "zrows",
+        "values.source.value": "TABLE @lt_source"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "MODIFY_SQL",
+          "actual": "MODIFY_SQL",
+          "pass": true
+        },
+        {
+          "path": "values.target.value",
+          "expected": "zrows",
+          "actual": "zrows",
+          "pass": true
+        },
+        {
+          "path": "values.source.value",
+          "expected": "TABLE @lt_source",
+          "actual": "TABLE @lt_source",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "modify-sql-subquery",
+      "family": "MODIFY",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapmodify_source"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapmodify_source.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "MODIFY zrows FROM ( SELECT * FROM sflight ).",
+      "actualType": "MODIFY_SQL",
+      "recognizedKeywords": [
+        "MODIFY"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "MODIFY_SQL",
+        "values.target.value": "zrows",
+        "values.source.value": "( SELECT * FROM sflight )"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "MODIFY_SQL",
+          "actual": "MODIFY_SQL",
+          "pass": true
+        },
+        {
+          "path": "values.target.value",
+          "expected": "zrows",
+          "actual": "zrows",
+          "pass": true
+        },
+        {
+          "path": "values.source.value",
+          "expected": "( SELECT * FROM sflight )",
+          "actual": "( SELECT * FROM sflight )",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "modify-table-source-neutral",
+      "family": "MODIFY",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapmodify_itab",
+        "abapmodify_source"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapmodify_itab.htm",
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapmodify_source.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "MODIFY lt_rows FROM TABLE lt_source.",
+      "actualType": "MODIFY_AMBIGUOUS",
+      "recognizedKeywords": [
+        "MODIFY"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "MODIFY_AMBIGUOUS",
+        "values.raw.value": "lt_rows FROM TABLE lt_source"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "MODIFY_AMBIGUOUS",
+          "actual": "MODIFY_AMBIGUOUS",
+          "pass": true
+        },
+        {
+          "path": "values.raw.value",
+          "expected": "lt_rows FROM TABLE lt_source",
+          "actual": "lt_rows FROM TABLE lt_source",
+          "pass": true
+        }
+      ],
+      "diagnostics": [
+        {
+          "code": "AMBIGUOUS_STATEMENT_KIND",
+          "severity": "warning",
+          "message": "MODIFY_AMBIGUOUS has syntax shared by multiple ABAP statement families; table symbol information is insufficient to decide."
+        }
+      ],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "append-single",
+      "family": "APPEND",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapappend"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapappend.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "APPEND ls_row TO lt_rows.",
+      "actualType": "APPEND",
+      "recognizedKeywords": [
+        "APPEND",
+        "TO"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "APPEND",
+        "values.what.value": "ls_row",
+        "values.to.value": "lt_rows",
+        "extras.append.variant": "single",
+        "extras.append.target.value": "lt_rows"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "APPEND",
+          "actual": "APPEND",
+          "pass": true
+        },
+        {
+          "path": "values.what.value",
+          "expected": "ls_row",
+          "actual": "ls_row",
+          "pass": true
+        },
+        {
+          "path": "values.to.value",
+          "expected": "lt_rows",
+          "actual": "lt_rows",
+          "pass": true
+        },
+        {
+          "path": "extras.append.variant",
+          "expected": "single",
+          "actual": "single",
+          "pass": true
+        },
+        {
+          "path": "extras.append.target.value",
+          "expected": "lt_rows",
+          "actual": "lt_rows",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "append-lines-range",
+      "family": "APPEND",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapappend"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapappend.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "APPEND LINES OF lt_source FROM 1 TO 3 STEP 1 TO lt_rows.",
+      "actualType": "APPEND",
+      "recognizedKeywords": [
+        "APPEND",
+        "LINES OF",
+        "FROM",
+        "STEP"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "APPEND",
+        "values.source.value": "lt_source",
+        "values.from.value": "1",
+        "values.step.value": "1",
+        "extras.append.variant": "linesOf",
+        "extras.append.range.to.value": "3",
+        "extras.append.target.value": "lt_rows"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "APPEND",
+          "actual": "APPEND",
+          "pass": true
+        },
+        {
+          "path": "values.source.value",
+          "expected": "lt_source",
+          "actual": "lt_source",
+          "pass": true
+        },
+        {
+          "path": "values.from.value",
+          "expected": "1",
+          "actual": "1",
+          "pass": true
+        },
+        {
+          "path": "values.step.value",
+          "expected": "1",
+          "actual": "1",
+          "pass": true
+        },
+        {
+          "path": "extras.append.variant",
+          "expected": "linesOf",
+          "actual": "linesOf",
+          "pass": true
+        },
+        {
+          "path": "extras.append.range.to.value",
+          "expected": "3",
+          "actual": "3",
+          "pass": true
+        },
+        {
+          "path": "extras.append.target.value",
+          "expected": "lt_rows",
+          "actual": "lt_rows",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "append-initial-reference",
+      "family": "APPEND",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapappend",
+        "abapappend_result"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapappend.htm",
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapappend_result.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "APPEND INITIAL LINE TO lt_rows REFERENCE INTO lr_row.",
+      "actualType": "APPEND",
+      "recognizedKeywords": [
+        "APPEND",
+        "INITIAL LINE",
+        "TO",
+        "REFERENCE INTO"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "APPEND",
+        "values.to.value": "lt_rows",
+        "values.refInto.value": "lr_row",
+        "extras.append.variant": "initialLine",
+        "extras.append.result.refInto.value": "lr_row"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "APPEND",
+          "actual": "APPEND",
+          "pass": true
+        },
+        {
+          "path": "values.to.value",
+          "expected": "lt_rows",
+          "actual": "lt_rows",
+          "pass": true
+        },
+        {
+          "path": "values.refInto.value",
+          "expected": "lr_row",
+          "actual": "lr_row",
+          "pass": true
+        },
+        {
+          "path": "extras.append.variant",
+          "expected": "initialLine",
+          "actual": "initialLine",
+          "pass": true
+        },
+        {
+          "path": "extras.append.result.refInto.value",
+          "expected": "lr_row",
+          "actual": "lr_row",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "append-sorted-by",
+      "family": "APPEND",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapappend"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapappend.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "APPEND ls_row TO lt_rows SORTED BY carrid.",
+      "actualType": "APPEND",
+      "recognizedKeywords": [
+        "APPEND",
+        "TO"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "APPEND",
+        "values.what.value": "ls_row",
+        "values.to.value": "lt_rows",
+        "values.sortedBy.value": "<undefined>"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "APPEND",
+          "actual": "APPEND",
+          "pass": true
+        },
+        {
+          "path": "values.what.value",
+          "expected": "ls_row",
+          "actual": "ls_row",
+          "pass": true
+        },
+        {
+          "path": "values.to.value",
+          "expected": "lt_rows",
+          "actual": "lt_rows",
+          "pass": true
+        },
+        {
+          "path": "values.sortedBy.value",
+          "expected": "carrid",
+          "actual": "<undefined>",
+          "pass": false
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": [
+        "values.sortedBy.value: expected \"carrid\", actual \"<undefined>\""
+      ]
+    },
+    {
+      "id": "call-function-sections",
+      "family": "CALL FUNCTION",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapcall_function"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapcall_function.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "CALL FUNCTION 'Z_FM' DESTINATION 'NONE' EXPORTING iv_a = lv_a IMPORTING ev_b = lv_b CHANGING cv_c = lv_c TABLES it_tab = lt_tab EXCEPTIONS failed = 1.",
+      "actualType": "CALL_FUNCTION",
+      "recognizedKeywords": [
+        "CALL FUNCTION",
+        "DESTINATION",
+        "EXPORTING",
+        "IMPORTING",
+        "CHANGING",
+        "TABLES",
+        "EXCEPTIONS"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "CALL_FUNCTION",
+        "values.name.value": "'Z_FM'",
+        "values.destination.value": "'NONE'",
+        "values.exportingRaw.value": "iv_a = lv_a",
+        "values.importingRaw.value": "ev_b = lv_b",
+        "values.changingRaw.value": "cv_c = lv_c",
+        "values.tablesRaw.value": "it_tab = lt_tab",
+        "extras.callFunction.tables.0.value": "lt_tab"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "CALL_FUNCTION",
+          "actual": "CALL_FUNCTION",
+          "pass": true
+        },
+        {
+          "path": "values.name.value",
+          "expected": "'Z_FM'",
+          "actual": "'Z_FM'",
+          "pass": true
+        },
+        {
+          "path": "values.destination.value",
+          "expected": "'NONE'",
+          "actual": "'NONE'",
+          "pass": true
+        },
+        {
+          "path": "values.exportingRaw.value",
+          "expected": "iv_a = lv_a",
+          "actual": "iv_a = lv_a",
+          "pass": true
+        },
+        {
+          "path": "values.importingRaw.value",
+          "expected": "ev_b = lv_b",
+          "actual": "ev_b = lv_b",
+          "pass": true
+        },
+        {
+          "path": "values.changingRaw.value",
+          "expected": "cv_c = lv_c",
+          "actual": "cv_c = lv_c",
+          "pass": true
+        },
+        {
+          "path": "values.tablesRaw.value",
+          "expected": "it_tab = lt_tab",
+          "actual": "it_tab = lt_tab",
+          "pass": true
+        },
+        {
+          "path": "extras.callFunction.tables.0.value",
+          "expected": "lt_tab",
+          "actual": "lt_tab",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "call-method-receiving",
+      "family": "CALL METHOD",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapcall_method_parameters"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapcall_method_parameters.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "CALL METHOD lo_demo->run RECEIVING rv_text = lv_text EXCEPTIONS failed = 1.",
+      "actualType": "CALL_METHOD",
+      "recognizedKeywords": [
+        "CALL METHOD",
+        "RECEIVING",
+        "EXCEPTIONS"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "CALL_METHOD",
+        "values.target.value": "lo_demo->run",
+        "values.receivingRaw.value": "rv_text = lv_text",
+        "values.exceptionsRaw.value": "failed = 1",
+        "extras.callMethod.receiving.0.value": "lv_text",
+        "extras.callMethod.exceptions.0.name": "failed"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "CALL_METHOD",
+          "actual": "CALL_METHOD",
+          "pass": true
+        },
+        {
+          "path": "values.target.value",
+          "expected": "lo_demo->run",
+          "actual": "lo_demo->run",
+          "pass": true
+        },
+        {
+          "path": "values.receivingRaw.value",
+          "expected": "rv_text = lv_text",
+          "actual": "rv_text = lv_text",
+          "pass": true
+        },
+        {
+          "path": "values.exceptionsRaw.value",
+          "expected": "failed = 1",
+          "actual": "failed = 1",
+          "pass": true
+        },
+        {
+          "path": "extras.callMethod.receiving.0.value",
+          "expected": "lv_text",
+          "actual": "lv_text",
+          "pass": true
+        },
+        {
+          "path": "extras.callMethod.exceptions.0.name",
+          "expected": "failed",
+          "actual": "failed",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "call-method-dynamic-tables",
+      "family": "CALL METHOD",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapcall_method_parameter_tables"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapcall_method_parameter_tables.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "CALL METHOD lo_handler->(lv_method) PARAMETER-TABLE lt_parameters EXCEPTION-TABLE lt_exceptions.",
+      "actualType": "CALL_METHOD",
+      "recognizedKeywords": [
+        "CALL METHOD",
+        "PARAMETER-TABLE",
+        "EXCEPTION-TABLE"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "CALL_METHOD",
+        "values.target.value": "lo_handler->(lv_method)",
+        "values.parameterTable.value": "lt_parameters",
+        "values.exceptionTable.value": "lt_exceptions",
+        "extras.callMethod.parameterTable": "lt_parameters",
+        "extras.callMethod.exceptionTable": "lt_exceptions"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "CALL_METHOD",
+          "actual": "CALL_METHOD",
+          "pass": true
+        },
+        {
+          "path": "values.target.value",
+          "expected": "lo_handler->(lv_method)",
+          "actual": "lo_handler->(lv_method)",
+          "pass": true
+        },
+        {
+          "path": "values.parameterTable.value",
+          "expected": "lt_parameters",
+          "actual": "lt_parameters",
+          "pass": true
+        },
+        {
+          "path": "values.exceptionTable.value",
+          "expected": "lt_exceptions",
+          "actual": "lt_exceptions",
+          "pass": true
+        },
+        {
+          "path": "extras.callMethod.parameterTable",
+          "expected": "lt_parameters",
+          "actual": "lt_parameters",
+          "pass": true
+        },
+        {
+          "path": "extras.callMethod.exceptionTable",
+          "expected": "lt_exceptions",
+          "actual": "lt_exceptions",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "call-method-expression",
+      "family": "CALL METHOD",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abenmethod_calls_static"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abenmethod_calls_static.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "lv_result = lcl_demo=>get_default( EXPORTING iv_a = lv_a IMPORTING ev_b = lv_b ).",
+      "actualType": "CALL_METHOD",
+      "recognizedKeywords": [
+        "EXPORTING",
+        "IMPORTING"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "CALL_METHOD",
+        "values.target.value": "lcl_demo=>get_default",
+        "values.receivingRaw.value": "result = lv_result",
+        "values.exportingRaw.value": "iv_a = lv_a",
+        "values.importingRaw.value": "ev_b = lv_b",
+        "extras.callMethod.receiving.0.value": "lv_result"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "CALL_METHOD",
+          "actual": "CALL_METHOD",
+          "pass": true
+        },
+        {
+          "path": "values.target.value",
+          "expected": "lcl_demo=>get_default",
+          "actual": "lcl_demo=>get_default",
+          "pass": true
+        },
+        {
+          "path": "values.receivingRaw.value",
+          "expected": "result = lv_result",
+          "actual": "result = lv_result",
+          "pass": true
+        },
+        {
+          "path": "values.exportingRaw.value",
+          "expected": "iv_a = lv_a",
+          "actual": "iv_a = lv_a",
+          "pass": true
+        },
+        {
+          "path": "values.importingRaw.value",
+          "expected": "ev_b = lv_b",
+          "actual": "ev_b = lv_b",
+          "pass": true
+        },
+        {
+          "path": "extras.callMethod.receiving.0.value",
+          "expected": "lv_result",
+          "actual": "lv_result",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "call-transaction-options",
+      "family": "CALL TRANSACTION",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapcall_transaction"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapcall_transaction.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "CALL TRANSACTION 'SE38' USING gt_bdc MODE 'N' UPDATE 'S' MESSAGES INTO gt_msg.",
+      "actualType": "CALL_TRANSACTION",
+      "recognizedKeywords": [
+        "CALL TRANSACTION",
+        "USING",
+        "MODE",
+        "UPDATE",
+        "MESSAGES INTO"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "CALL_TRANSACTION",
+        "values.tcode.value": "'SE38'",
+        "values.using.value": "gt_bdc",
+        "values.mode.value": "'N'",
+        "values.update.value": "'S'",
+        "values.messagesInto.value": "gt_msg"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "CALL_TRANSACTION",
+          "actual": "CALL_TRANSACTION",
+          "pass": true
+        },
+        {
+          "path": "values.tcode.value",
+          "expected": "'SE38'",
+          "actual": "'SE38'",
+          "pass": true
+        },
+        {
+          "path": "values.using.value",
+          "expected": "gt_bdc",
+          "actual": "gt_bdc",
+          "pass": true
+        },
+        {
+          "path": "values.mode.value",
+          "expected": "'N'",
+          "actual": "'N'",
+          "pass": true
+        },
+        {
+          "path": "values.update.value",
+          "expected": "'S'",
+          "actual": "'S'",
+          "pass": true
+        },
+        {
+          "path": "values.messagesInto.value",
+          "expected": "gt_msg",
+          "actual": "gt_msg",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    },
+    {
+      "id": "perform-if-found",
+      "family": "PERFORM",
+      "scope": "official-758",
+      "scopeReason": "",
+      "sapPages": [
+        "abapperform"
+      ],
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapperform.htm"
+      ],
+      "sapPagesVerifiedInCache": true,
+      "source": "PERFORM optional_hook IN PROGRAM zoptional_extension IF FOUND.",
+      "actualType": "PERFORM",
+      "recognizedKeywords": [
+        "PERFORM",
+        "IN PROGRAM",
+        "IF FOUND"
+      ],
+      "astCondition": null,
+      "legacyConditionCount": null,
+      "observed": {
+        "objectType": "PERFORM",
+        "values.form.value": "optional_hook",
+        "values.program.value": "zoptional_extension",
+        "extras.performCall.ifFound": true,
+        "extras.performCall.form": "optional_hook"
+      },
+      "assertions": [
+        {
+          "path": "objectType",
+          "expected": "PERFORM",
+          "actual": "PERFORM",
+          "pass": true
+        },
+        {
+          "path": "values.form.value",
+          "expected": "optional_hook",
+          "actual": "optional_hook",
+          "pass": true
+        },
+        {
+          "path": "values.program.value",
+          "expected": "zoptional_extension",
+          "actual": "zoptional_extension",
+          "pass": true
+        },
+        {
+          "path": "extras.performCall.ifFound",
+          "expected": true,
+          "actual": true,
+          "pass": true
+        },
+        {
+          "path": "extras.performCall.form",
+          "expected": "optional_hook",
+          "actual": "optional_hook",
+          "pass": true
+        }
+      ],
+      "diagnostics": [],
+      "primaryDiscrepancies": []
+    }
+  ],
+  "highValueFindings": [
+    {
+      "id": "select-group-having",
+      "family": "SELECT",
+      "source": "SELECT carrid, COUNT( * ) AS count FROM sflight GROUP BY carrid HAVING COUNT( * ) > 1 INTO TABLE @lt_rows.",
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapselect.htm",
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapgroupby_clause.htm"
+      ],
+      "discrepancies": [
+        "values.groupBy.value: expected \"carrid\", actual \"<undefined>\""
+      ]
+    },
+    {
+      "id": "append-sorted-by",
+      "family": "APPEND",
+      "source": "APPEND ls_row TO lt_rows SORTED BY carrid.",
+      "sapUrls": [
+        "https://help.sap.com/doc/abapdocu_758_index_htm/7.58/en-US/abapappend.htm"
+      ],
+      "discrepancies": [
+        "values.sortedBy.value: expected \"carrid\", actual \"<undefined>\""
+      ]
+    }
+  ]
+}
