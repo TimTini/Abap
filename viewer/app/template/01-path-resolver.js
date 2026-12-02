@@ -82,6 +82,7 @@
   const hasValueLevelDescFields = runtime.requireServiceMethod("descriptions", "hasValueLevelDescFields");
   const resolveValueLevelFinalDesc = runtime.requireServiceMethod("descriptions", "resolveValueLevelFinalDesc");
   const getNamedCallTrace = runtime.requireServiceMethod("descriptions", "getNamedCallTrace");
+  const getPerformFormalParamKey = runtime.requireServiceMethod("descriptions", "getPerformFormalParamKey");
   const createPerformSourceControl = runtime.requireServiceMethod("performSources", "createPerformSourceControl");
   const projectPerformTraceField = runtime.requireServiceMethod("performSources", "projectPerformTraceField");
   const renderActiveRightPanel = runtime.requireServiceMethod("uiNavigation", "renderActiveRightPanel");
@@ -947,7 +948,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       if (!decl || typeof decl !== "object") {
         continue;
       }
-      if (!isPerformSourceTemplateTraceableDecl(decl)) {
+      if (!getPerformFormalParamKey(decl)) {
         return decl;
       }
     }
@@ -7160,19 +7161,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return raw;
     };
 
-    const isPerformTraceableDeclForModal = (decl) => {
-      if (!decl || typeof decl !== "object") {
-        return false;
-      }
-      const objectType = String(decl.objectType || "").toUpperCase();
-      if (objectType === "FORM_PARAM") {
-        return true;
-      }
-      return objectType === "STRUCT_FIELD"
-        && String(decl.structObjectType || "").toUpperCase() === "FORM_PARAM"
-        && String(decl.structName || "").trim() !== ""
-        && String(decl.fieldPath || "").trim() !== "";
-    };
+    const isPerformTraceableDeclForModal = decl => Boolean(getPerformFormalParamKey(decl));
 
     // One PERFORM param chain (root + FORM_PARAM[+nested]) — not unrelated left/right operands.
     const isSinglePerformTraceFamilyCandidates = (candidates) => {

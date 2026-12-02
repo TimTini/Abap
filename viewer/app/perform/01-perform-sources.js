@@ -12,7 +12,6 @@
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
   const el = runtime.requireServiceMethod("output", "el");
   const getPerformFormalParamKey = runtime.requireServiceMethod("descriptions", "getPerformFormalParamKey");
-  const getNamedCallTrace = runtime.requireServiceMethod("descriptions", "getNamedCallTrace");
   const cloneDeclWithPerformChainOverride = runtime.requireServiceMethod("descriptions", "cloneDeclWithPerformChainOverride");
   const captureTemplateViewportAnchor = runtime.requireServiceMethod("template", "captureTemplateViewportAnchor");
   const refreshRightPanelAfterStateChange = runtime.requireServiceMethod("uiNavigation", "refreshRightPanelAfterStateChange");
@@ -102,6 +101,56 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     return String(extrasProgram || valueProgram || "").trim();
   }
 
+  function getSourceProcedureKeyFromNode(node) {
+    if (!node || typeof node !== "object") {
+      return "";
+    }
+    const extras = node.extras && typeof node.extras === "object" ? node.extras : {};
+    const call = extras.callMethod || extras.callFunction;
+    return String(
+      (call && call.sourceProcedureKey) || extras.sourceProcedureKey || ""
+    ).trim().toUpperCase();
+  }
+
+  function getSourceProcedureCall(node) {
+    if (!node || typeof node !== "object" || !node.extras) {
+      return null;
+    }
+    if (node.extras.callMethod && typeof node.extras.callMethod === "object") {
+      return { call: node.extras.callMethod, kind: "METHOD" };
+    }
+    if (node.extras.callFunction && typeof node.extras.callFunction === "object") {
+      return { call: node.extras.callFunction, kind: "FUNCTION" };
+    }
+    return null;
+  }
+
+  function getSourceProcedureDefinitionKey(node) {
+    if (!node || typeof node !== "object") {
+      return "";
+    }
+    const objectType = String(node.objectType || "").trim().toUpperCase();
+    return ["METHOD", "FUNCTION"].includes(objectType)
+      ? getSourceProcedureKeyFromNode(node)
+      : "";
+  }
+
+  function getSourceProcedureSignatureKey(node) {
+    if (!node || typeof node !== "object") {
+      return "";
+    }
+    const objectType = String(node.objectType || "").trim().toUpperCase();
+    return ["METHODS", "CLASS-METHODS"].includes(objectType)
+      ? getSourceProcedureKeyFromNode(node)
+      : "";
+  }
+
+  function getProcedureDisplayName(key) {
+    const value = String(key || "").trim();
+    const separator = value.indexOf(":");
+    return separator >= 0 ? value.slice(separator + 1) : value;
+  }
+
 
 
   function projectPerformTraceField(baseDecl, localField, actualEntry) {
@@ -161,19 +210,35 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   function buildFormsByNameUpperFromRoots(rawRoots) {
     const map = new Map();
     walkObjects(rawRoots, (obj) => {
-      if (!obj || obj.objectType !== "FORM") {
+      if (!obj) {
         return;
       }
-      const name = getFormNameFromNode(obj);
-      if (!name) {
+      if (obj.objectType === "FORM") {
+        const name = getFormNameFromNode(obj);
+        if (name && !map.has(name.toUpperCase())) {
+          map.set(name.toUpperCase(), obj);
+        }
         return;
-      }
-      const upper = name.toUpperCase();
-      if (!map.has(upper)) {
-        map.set(upper, obj);
       }
     });
     return map;
+  }
+
+  function buildProcedureDefinitionsByKey(rawRoots) {
+    const definitions = new Map();
+    const signatures = new Map();
+    walkObjects(rawRoots, (obj) => {
+      const definitionKey = getSourceProcedureDefinitionKey(obj);
+      if (definitionKey && !definitions.has(definitionKey)) {
+        definitions.set(definitionKey, obj);
+      }
+      const signatureKey = getSourceProcedureSignatureKey(obj);
+      if (signatureKey && !signatures.has(signatureKey)) {
+        const signature = obj.extras && obj.extras.methodSignature;
+        signatures.set(signatureKey, signature && Array.isArray(signature.params) ? signature.params : []);
+      }
+    });
+    return { definitions, signatures };
   }
 
 
@@ -216,7 +281,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         return false;
       }
       return String(decl.objectType || "").toUpperCase() === "STRUCT_FIELD"
-        && String(decl.structObjectType || "").toUpperCase() === "FORM_PARAM"
+        && ["FORM_PARAM", "METHOD_PARAM", "FUNCTION_PARAM"].includes(String(decl.structObjectType || "").toUpperCase())
         && String(decl.structName || "").trim() !== ""
         && String(decl.fieldPath || "").trim() !== "";
     };
@@ -226,7 +291,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         return "";
       }
       const objectType = String(decl.objectType || "").toUpperCase();
-      if (objectType === "FORM_PARAM") {
+      if (["FORM_PARAM", "METHOD_PARAM", "FUNCTION_PARAM"].includes(objectType)) {
         return String(decl.name || "").trim().toUpperCase();
       }
       if (isPerformTraceSyntheticStructFieldDecl(decl)) {
@@ -264,9 +329,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
       const paramUpper = getPerformTraceParamUpper(valueDecl);
       if (!paramUpper) {
-        const named = getNamedCallTrace(valueDecl);
-        if (named) pushDecl(named.root);
-        else pushList(actualEntry.originDecls);
+        pushList(actualEntry.originDecls);
         return dedupeDeclList(out);
       }
 
@@ -355,6 +418,69 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       };
     };
 
+    const buildProcedureBindingContext = (callNode, resolvedProcedure, signatureParams, currentBindingContext) => {
+      const procedureCall = getSourceProcedureCall(callNode);
+      const call = procedureCall && procedureCall.call;
+      if (!call || !resolvedProcedure) {
+        return null;
+      }
+      const params = Array.isArray(signatureParams) ? signatureParams : [];
+      if (!params.length) {
+        return { byParamUpper: new Map(), bySection: {} };
+      }
+      const paramsByUpper = new Map();
+      for (const param of params) {
+        if (param && param.name) {
+          paramsByUpper.set(String(param.name).trim().toUpperCase(), param);
+        }
+      }
+      const byParamUpper = new Map();
+      const bySection = {};
+      const sourceBindings = Array.isArray(call.sourceBindings) ? call.sourceBindings : [];
+      const isSimpleTraceActual = (entry) => {
+        const value = String(entry && (entry.value || entry.name || "")).trim();
+        return /^(?:@?(?:<[^>]+>|[a-z_]\w*)(?:-[a-z_]\w*)*|(?:DATA|FINAL)\(\w+\))$/i.test(value);
+      };
+
+      for (const binding of sourceBindings) {
+        if (!binding || !binding.paramName) {
+          continue;
+        }
+        const paramUpper = String(binding.paramName).trim().toUpperCase();
+        const formalParam = paramsByUpper.get(paramUpper);
+        if (!formalParam) {
+          continue;
+        }
+        const section = String(binding.section || "").trim().toLowerCase();
+        if (!section) {
+          continue;
+        }
+        const actuals = Array.isArray(call[section]) ? call[section] : [];
+        const index = binding.index;
+        const actualArg = actuals[index];
+        const traceDecls = actualArg && isSimpleTraceActual(actualArg)
+          ? resolveActualTraceDecls(actualArg, currentBindingContext)
+          : [];
+        const sectionUpper = section.toUpperCase();
+        if (!bySection[sectionUpper]) {
+          bySection[sectionUpper] = [];
+        }
+        bySection[sectionUpper].push({
+          formalName: String(formalParam.name || ""),
+          formalParam,
+          actualArg,
+          section,
+          index,
+          traceDecls
+        });
+        if (traceDecls.length) {
+          byParamUpper.set(paramUpper, traceDecls);
+        }
+      }
+
+      return { byParamUpper, bySection };
+    };
+
     const attachPerformBindingMetadata = (node, bindingContext) => {
       if (!node || typeof node !== "object" || !bindingContext || !bindingContext.byParamUpper) {
         return;
@@ -413,6 +539,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     return {
       attachPerformBindingMetadata,
       buildPerformBindingContext,
+      buildProcedureBindingContext,
       clonePerformScopedData
     };
   }
@@ -439,6 +566,25 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
     const parts = [];
     for (const section of ["using", "changing", "tables"]) {
+      const values = (Array.isArray(call[section]) ? call[section] : [])
+        .map((entry) => getPerformActualEntryText(entry))
+        .filter(Boolean);
+      if (values.length) {
+        parts.push(`${section.toUpperCase()} ${values.join(" ")}`);
+      }
+    }
+    return parts.length ? parts.join(" · ") : "không có đối số";
+  }
+
+  function buildProcedureActualSummary(callNode) {
+    const procedureCall = getSourceProcedureCall(callNode);
+    const call = procedureCall && procedureCall.call;
+    if (!call) {
+      return "không có đối số";
+    }
+    const sections = ["exporting", "importing", "changing", "receiving", "tables", "positional"];
+    const parts = [];
+    for (const section of sections) {
       const values = (Array.isArray(call[section]) ? call[section] : [])
         .map((entry) => getPerformActualEntryText(entry))
         .filter(Boolean);
@@ -484,6 +630,9 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   function buildPerformCallPathRegistry(rawRoots) {
     const roots = Array.isArray(rawRoots) ? rawRoots : [];
     const formsByNameUpper = buildFormsByNameUpperFromRoots(roots);
+    const procedureIndex = buildProcedureDefinitionsByKey(roots);
+    const procedureDefinitionsByKey = procedureIndex.definitions;
+    const procedureSignaturesByKey = procedureIndex.signatures;
     const candidatesByFormUpper = new Map();
     const candidateByKey = new Map();
     const selectedKeyByFormUpper = new Map();
@@ -492,10 +641,12 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     const formOrder = [];
     const tools = createPerformBindingTools();
     let sourceOrder = 0;
+    const reachedProcedureKeys = new Set();
 
     const registry = {
       rawRoots: roots,
       formsByNameUpper,
+      procedureDefinitionsByKey,
       candidatesByFormUpper,
       candidateByKey,
       selectedKeyByFormUpper,
@@ -504,14 +655,14 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       formOrder,
       getActiveCandidates(formNameUpper) {
         const upper = String(formNameUpper || "").trim().toUpperCase();
-        const candidates = candidatesByFormUpper.get(upper) || [];
+        const candidates = (candidatesByFormUpper.get(upper) || []);
         return candidates.filter((candidate) => {
           for (const ancestorKey of candidate.ancestry) {
             const ancestor = candidateByKey.get(ancestorKey);
             if (!ancestor) {
               return false;
             }
-            if (selectedKeyByFormUpper.get(ancestor.formNameUpper) !== ancestor.key) {
+            if (this.getSelectedCandidate(ancestor.formNameUpper)?.key !== ancestor.key) {
               return false;
             }
           }
@@ -563,20 +714,29 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
           .map((entry) => entry.candidate);
       },
       ensureSelections() {
-        for (const formNameUpper of formOrder) {
-          const activeCandidates = this.getActiveCandidates(formNameUpper);
-          const selectedKey = selectedKeyByFormUpper.get(formNameUpper);
-          if (activeCandidates.some((candidate) => candidate.key === selectedKey)) {
-            continue;
+        for (let pass = 0; pass <= formOrder.length; pass += 1) {
+          let changed = false;
+          for (const formNameUpper of formOrder) {
+            const activeCandidates = this.getActiveCandidates(formNameUpper);
+            const selectedKey = selectedKeyByFormUpper.get(formNameUpper);
+            if (activeCandidates.some((candidate) => candidate.key === selectedKey)) {
+              continue;
+            }
+            if (activeCandidates.length) {
+              const suggestionContext = suggestionContextByFormUpper.get(formNameUpper);
+              const suggested = suggestionContext
+                ? this.getSuggestedCandidates(formNameUpper, suggestionContext)[0]
+                : null;
+              const nextKey = (suggested || activeCandidates[0]).key;
+              selectedKeyByFormUpper.set(formNameUpper, nextKey);
+              changed = true;
+            } else if (selectedKey) {
+              selectedKeyByFormUpper.delete(formNameUpper);
+              changed = true;
+            }
           }
-          if (activeCandidates.length) {
-            const suggestionContext = suggestionContextByFormUpper.get(formNameUpper);
-            const suggested = suggestionContext
-              ? this.getSuggestedCandidates(formNameUpper, suggestionContext)[0]
-              : null;
-            selectedKeyByFormUpper.set(formNameUpper, (suggested || activeCandidates[0]).key);
-          } else {
-            selectedKeyByFormUpper.delete(formNameUpper);
+          if (!changed) {
+            break;
           }
         }
       },
@@ -611,81 +771,126 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       }
     };
 
-    const registerCandidate = (performNode, resolvedForm, formName, formNameUpper, pathToken, ancestry, bindingContext) => {
+    const registerCandidate = (callNode, resolvedProcedure, procedureName, procedureKey, procedureKind, pathToken, ancestry, bindingContext) => {
       sourceOrder += 1;
-      const key = `PERFORM_SOURCE:${formNameUpper}:${pathToken}`;
-      const sourceScope = buildPerformSourceScope(performNode, formNameUpper, pathToken, ancestry);
+      const key = `PERFORM_SOURCE:${procedureKey}:${pathToken}`;
+      const sourceScope = buildPerformSourceScope(callNode, procedureKey, pathToken, ancestry);
       if (bindingContext && typeof bindingContext === "object") {
         bindingContext.sourceScope = sourceScope;
       }
       const candidate = {
         key,
         sourceScope,
-        formId: resolvedForm.id === undefined || resolvedForm.id === null ? "" : String(resolvedForm.id),
-        formName,
-        formNameUpper,
-        performId: performNode.id === undefined || performNode.id === null ? "" : String(performNode.id),
-        lineStart: Number(performNode.lineStart) || 0,
+        formId: resolvedProcedure.id === undefined || resolvedProcedure.id === null ? "" : String(resolvedProcedure.id),
+        formName: procedureName,
+        formNameUpper: procedureKey,
+        procedureName,
+        procedureKey,
+        procedureKind,
+        performId: callNode.id === undefined || callNode.id === null ? "" : String(callNode.id),
+        lineStart: Number(callNode.lineStart) || 0,
         ancestry: ancestry.slice(),
         parentCandidateKey: ancestry.length ? ancestry[ancestry.length - 1] : "",
-        actualSummary: buildPerformActualSummary(performNode),
+        actualSummary: procedureKind === "FORM"
+          ? buildPerformActualSummary(callNode)
+          : buildProcedureActualSummary(callNode),
         bindingContext,
         sourceOrder
       };
-      if (!candidatesByFormUpper.has(formNameUpper)) {
-        candidatesByFormUpper.set(formNameUpper, []);
-        formOrder.push(formNameUpper);
+      if (!candidatesByFormUpper.has(procedureKey)) {
+        candidatesByFormUpper.set(procedureKey, []);
+        formOrder.push(procedureKey);
       }
-      candidatesByFormUpper.get(formNameUpper).push(candidate);
+      candidatesByFormUpper.get(procedureKey).push(candidate);
       candidateByKey.set(key, candidate);
       return candidate;
     };
 
-    const visitNode = (sourceNode, pathToken, formCallStack, bindingContext, ancestry) => {
+    const visitNode = (sourceNode, pathToken, callStack, bindingContext, ancestry) => {
       if (!sourceNode || typeof sourceNode !== "object") {
         return;
       }
 
+      const sourceType = String(sourceNode.objectType || "").trim().toUpperCase();
+      if (["FORM", "METHOD", "FUNCTION", "METHODS", "CLASS-METHODS"].includes(sourceType)) {
+        return;
+      }
+
       let callCandidate = null;
-      let resolvedForm = null;
+      let resolvedProcedure = null;
+      let procedureKind = "";
       let nextBindingContext = bindingContext;
-      let nextFormCallStack = formCallStack;
-      if (sourceNode.objectType === "PERFORM") {
+      let nextCallStack = callStack;
+      if (sourceType === "PERFORM") {
         const formName = getPerformFormNameFromNode(sourceNode);
         const programName = getPerformProgramFromNode(sourceNode);
         const formNameUpper = formName ? formName.toUpperCase() : "";
-        resolvedForm = !programName && formNameUpper ? formsByNameUpper.get(formNameUpper) : null;
-        const isRecursiveCall = Boolean(formNameUpper) && formCallStack.includes(formNameUpper);
-        if (resolvedForm && !isRecursiveCall) {
-          nextBindingContext = tools.buildPerformBindingContext(sourceNode, resolvedForm, bindingContext);
+        resolvedProcedure = !programName && formNameUpper ? formsByNameUpper.get(formNameUpper) : null;
+        procedureKind = "FORM";
+        const callIdentity = `FORM:${formNameUpper}`;
+        const isRecursiveCall = Boolean(formNameUpper) && callStack.includes(callIdentity);
+        if (resolvedProcedure && !isRecursiveCall) {
+          nextBindingContext = tools.buildPerformBindingContext(sourceNode, resolvedProcedure, bindingContext);
           callCandidate = registerCandidate(
             sourceNode,
-            resolvedForm,
+            resolvedProcedure,
             formName,
             formNameUpper,
+            procedureKind,
             pathToken,
             ancestry,
             nextBindingContext
           );
-          nextFormCallStack = [...formCallStack, formNameUpper];
+          reachedProcedureKeys.add(formNameUpper);
+          nextCallStack = [...callStack, callIdentity];
+        }
+      } else {
+        const procedureCall = getSourceProcedureCall(sourceNode);
+        const localProcedureKey = getSourceProcedureKeyFromNode(sourceNode);
+        if (procedureCall && localProcedureKey) {
+          resolvedProcedure = procedureDefinitionsByKey.get(localProcedureKey) || null;
+          procedureKind = procedureCall.kind;
+          const callIdentity = `PROCEDURE:${localProcedureKey}`;
+          if (resolvedProcedure && !callStack.includes(callIdentity)) {
+            nextBindingContext = tools.buildProcedureBindingContext(
+              sourceNode,
+              resolvedProcedure,
+              procedureKind === "FUNCTION"
+                ? (resolvedProcedure.extras?.function?.params || [])
+                : (procedureSignaturesByKey.get(localProcedureKey) || []),
+              bindingContext
+            );
+            callCandidate = registerCandidate(
+              sourceNode,
+              resolvedProcedure,
+              getProcedureDisplayName(localProcedureKey),
+              localProcedureKey,
+              procedureKind,
+              pathToken,
+              ancestry,
+              nextBindingContext
+            );
+            reachedProcedureKeys.add(localProcedureKey);
+            nextCallStack = [...callStack, callIdentity];
+          }
         }
       }
 
       const sourceChildren = Array.isArray(sourceNode.children) ? sourceNode.children : [];
       for (let index = 0; index < sourceChildren.length; index += 1) {
-        visitNode(sourceChildren[index], `${pathToken}.C${index}`, formCallStack, bindingContext, ancestry);
+        visitNode(sourceChildren[index], `${pathToken}.C${index}`, callStack, bindingContext, ancestry);
       }
 
-      if (!callCandidate || !resolvedForm) {
+      if (!callCandidate || !resolvedProcedure) {
         return;
       }
-      const formChildren = Array.isArray(resolvedForm.children) ? resolvedForm.children : [];
+      const formChildren = Array.isArray(resolvedProcedure.children) ? resolvedProcedure.children : [];
       const nextAncestry = [...ancestry, callCandidate.key];
       for (let index = 0; index < formChildren.length; index += 1) {
         visitNode(
           formChildren[index],
-          `${pathToken}.FORM:${callCandidate.formNameUpper}.C${index}`,
-          nextFormCallStack,
+          `${pathToken}.${procedureKind}:${callCandidate.formNameUpper}.C${index}`,
+          nextCallStack,
           nextBindingContext,
           nextAncestry
         );
@@ -694,10 +899,39 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
     for (let index = 0; index < roots.length; index += 1) {
       const root = roots[index];
-      if (!root || root.objectType === "FORM") {
+      if (!root || ["FORM", "METHOD", "FUNCTION", "METHODS", "CLASS-METHODS"].includes(String(root.objectType || "").toUpperCase())) {
         continue;
       }
       visitNode(root, `ROOT${index}`, [], null, []);
+    }
+
+    const staticallyCalledProcedureKeys = new Set();
+    walkObjects(roots, (obj) => {
+      const procedureCall = getSourceProcedureCall(obj);
+      const procedureKey = getSourceProcedureKeyFromNode(obj);
+      if (procedureCall && procedureKey && procedureDefinitionsByKey.has(procedureKey)) {
+        staticallyCalledProcedureKeys.add(procedureKey);
+      }
+    });
+    for (const [procedureKey, definition] of procedureDefinitionsByKey) {
+      if (reachedProcedureKeys.has(procedureKey)
+        || staticallyCalledProcedureKeys.has(procedureKey)) {
+        continue;
+      }
+      const seedStack = [`PROCEDURE:${procedureKey}`];
+      const children = Array.isArray(definition.children) ? definition.children : [];
+      for (let index = 0; index < children.length; index += 1) {
+        visitNode(children[index], `SEED:${procedureKey}.C${index}`, seedStack, null, []);
+      }
+    }
+    // A pasted FORM may be entered by a caller outside the current source.
+    for (const [name, form] of formsByNameUpper) {
+      if (reachedProcedureKeys.has(name)) continue;
+      walkObjects(form.children || [], (node) => {
+        if (getSourceProcedureCall(node) && getSourceProcedureKeyFromNode(node)) {
+          visitNode(node, `FORM:${name}:${node.id}`, [`FORM:${name}`], null, []);
+        }
+      });
     }
     const compareCandidatesBySource = (left, right) => {
       const leftLine = Number(left && left.lineStart) > 0 ? Number(left.lineStart) : Number.MAX_SAFE_INTEGER;
@@ -732,22 +966,27 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       return null;
     }
     const directFormName = obj.objectType === "FORM" ? getFormNameFromNode(obj) : "";
-    const formNameUpper = String(
-      directFormName || obj[PERFORM_SOURCE_FORM_META_KEY_DESC] || ""
+    const sourceKey = String(
+      directFormName
+      || obj[PERFORM_SOURCE_FORM_META_KEY_DESC]
+      || getSourceProcedureDefinitionKey(obj)
     ).trim().toUpperCase();
-    if (!formNameUpper) {
+    if (!sourceKey) {
       return null;
     }
-    const candidates = registry.getActiveCandidates(formNameUpper);
-    const allCandidates = registry.candidatesByFormUpper.get(formNameUpper) || candidates;
+    const candidates = registry.getActiveCandidates(sourceKey);
+    const allCandidates = registry.candidatesByFormUpper.get(sourceKey)
+      || candidates;
     if (allCandidates.length < 2) {
       return null;
     }
-    const selected = registry.getSelectedCandidate(formNameUpper) || candidates[0] || allCandidates[0];
-    const formName = directFormName || selected.formName || formNameUpper;
+    const selected = registry.getSelectedCandidate(sourceKey) || candidates[0] || allCandidates[0];
+    const formName = directFormName || selected.formName || getProcedureDisplayName(sourceKey);
     return {
       formName,
-      formNameUpper,
+      formNameUpper: sourceKey,
+      sourceKey,
+      procedureKind: selected.procedureKind || (sourceKey.startsWith("FUNCTION:") ? "FUNCTION" : sourceKey.startsWith("METHOD:") ? "METHOD" : "FORM"),
       candidates,
       allCandidates,
       selectedKey: selected.key
@@ -763,7 +1002,8 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       return null;
     }
     const candidates = registry.getActiveCandidates(upper);
-    const allCandidates = registry.candidatesByFormUpper.get(upper) || candidates;
+    const allCandidates = registry.candidatesByFormUpper.get(upper)
+      || candidates;
     if (allCandidates.length < 2) {
       return null;
     }
@@ -771,6 +1011,8 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     return {
       formName: String(formName || selected.formName || upper).trim(),
       formNameUpper: upper,
+      sourceKey: upper,
+      procedureKind: selected.procedureKind || (upper.startsWith("FUNCTION:") ? "FUNCTION" : upper.startsWith("METHOD:") ? "METHOD" : "FORM"),
       candidates,
       allCandidates,
       selectedKey: selected.key
@@ -841,7 +1083,13 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     if (!model) {
       return null;
     }
-    const attrs = { "data-perform-form": model.formNameUpper };
+    const attrs = {
+      "data-perform-form": model.formNameUpper,
+      "data-perform-source-key": model.sourceKey || model.formNameUpper
+    };
+    const procedureLabel = model.procedureKind === "FORM"
+      ? `FORM ${model.formName}`
+      : `${model.procedureKind || "PROCEDURE"} ${model.formName || getProcedureDisplayName(model.formNameUpper)}`;
     const control = el("div", { className: "perform-source-picker perform-source-control", attrs });
     control.addEventListener("click", (ev) => ev.stopPropagation());
     control.appendChild(el("span", {
@@ -863,7 +1111,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     const getCandidateBreadcrumb = (candidate) => (
       getCandidateChainEntries(candidate)
         .map((entry) => (
-          `${entry.formNameUpper} · line ${entry.lineStart || "?"} · ${entry.actualSummary || "không có đối số"}`
+          `${entry.procedureKind || "FORM"} ${entry.formName || entry.formNameUpper} · line ${entry.lineStart || "?"} · ${entry.actualSummary || "không có đối số"}`
         ))
         .join(" › ")
     );
@@ -892,7 +1140,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         "aria-haspopup": "dialog",
         "aria-expanded": "false",
         "aria-controls": popupId,
-        "aria-label": `Nguồn mô tả FORM ${model.formName}: ${selectedBreadcrumb}`,
+        "aria-label": `Nguồn mô tả ${procedureLabel}: ${selectedBreadcrumb}`,
         title: selectedBreadcrumb
       }
     });
@@ -905,7 +1153,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       ].filter(Boolean).join(" "),
       attrs: {
         ...attrs,
-        "aria-label": `Nguồn mô tả FORM ${model.formName}`,
+        "aria-label": `Nguồn mô tả ${procedureLabel}`,
         "aria-hidden": "true",
         tabindex: "-1"
       }
@@ -954,7 +1202,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       attrs: {
         id: popupId,
         role: "dialog",
-        "aria-label": `Chọn nguồn PERFORM cho FORM ${model.formName}`,
+        "aria-label": `Chọn nguồn ${procedureLabel}`,
         hidden: ""
       }
     });
@@ -1067,7 +1315,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       }));
       button.appendChild(el("span", {
         className: "perform-source-row-label",
-        text: `FORM ${candidate.formName || candidate.formNameUpper} · line ${lineLabel} · ${candidate.actualSummary}`
+        text: `${candidate.procedureKind || "FORM"} ${candidate.formName || candidate.formNameUpper} · line ${lineLabel} · ${candidate.actualSummary}`
       }));
       button.appendChild(el("span", {
         className: "perform-source-row-chain",
@@ -1090,8 +1338,8 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         className: "perform-source-search",
         attrs: {
           type: "search",
-          placeholder: "Tìm FORM, line, đối số hoặc chuỗi gọi…",
-          "aria-label": `Tìm nguồn PERFORM cho FORM ${model.formName}`
+          placeholder: `Tìm ${procedureLabel}, line, đối số hoặc chuỗi gọi…`,
+          "aria-label": `Tìm nguồn ${procedureLabel}`
         }
       });
       popup.appendChild(searchInput);
@@ -1125,7 +1373,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
       treeContainer = el("div", {
         className: "perform-source-tree",
-        attrs: { role: "tree", "aria-label": "Cây nguồn PERFORM" }
+        attrs: { role: "tree", "aria-label": "Cây nguồn lời gọi" }
       });
       treeContainer.appendChild(el("div", {
         className: "perform-source-section-title",
@@ -1160,7 +1408,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
           text: expandedRootKeys.has(rootKey) ? "▼" : "▶"
         }));
         rootToggle.appendChild(el("span", {
-          text: `FORM ${rootCandidate.formName || rootCandidate.formNameUpper} · line ${rootCandidate.lineStart || "?"} · ${rootCandidate.actualSummary}`
+          text: `${rootCandidate.procedureKind || "FORM"} ${rootCandidate.formName || rootCandidate.formNameUpper} · line ${rootCandidate.lineStart || "?"} · ${rootCandidate.actualSummary}`
         }));
         rootToggle.addEventListener("click", () => {
           if (expandedRootKeys.has(rootKey)) {
@@ -1392,6 +1640,19 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         nodeBindingContext = selectedCandidate && selectedCandidate.bindingContext
           ? selectedCandidate.bindingContext
           : null;
+      } else {
+        const procedureKey = getSourceProcedureDefinitionKey(sourceNode)
+          || getSourceProcedureSignatureKey(sourceNode);
+        if (procedureKey) {
+          const selectedCandidate = performSourceRegistry
+            && typeof performSourceRegistry.getSelectedCandidate === "function"
+            ? performSourceRegistry.getSelectedCandidate(procedureKey)
+            : null;
+          nodeBindingContext = selectedCandidate && selectedCandidate.bindingContext
+            ? selectedCandidate.bindingContext
+            : nodeBindingContext;
+          nodeSourceFormNameUpper = procedureKey;
+        }
       }
 
       const out = {};

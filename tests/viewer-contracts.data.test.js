@@ -264,23 +264,87 @@ assertViewerFixtureDirectoriesStayInSync();
   await t.test("data catalog groups every source declaration", async () => {
     await assertDataCatalogGroupsEverySourceDeclaration();
   });
-  await t.test("a literal alternative leaves a method formal local in both tabs", async () => {
+  await t.test("Data method picker and Template function picker switch nested component sources", async () => {
+    const source = [
+      "DATA: BEGIN OF alpha,", 'zip TYPE i, "Postal A', "END OF alpha.",
+      "DATA: BEGIN OF beta,", 'zip TYPE i, "Postal B', "END OF beta.",
+      "CLASS lcl DEFINITION.", "PUBLIC SECTION.", "CLASS-METHODS relay IMPORTING payload LIKE alpha.", "ENDCLASS.",
+      "CLASS lcl IMPLEMENTATION.", "METHOD relay.", "CALL FUNCTION 'Z_HUB' EXPORTING id = payload-zip.",
+      "ENDMETHOD.", "ENDCLASS.", "lcl=>relay( alpha ).", "lcl=>relay( beta ).",
+      "FUNCTION z_hub.", '*"*"Local Interface:', '*" IMPORTING', '*" VALUE(ID) TYPE I', '*"------',
+      "CALL FUNCTION 'Z_EXTERNAL' EXPORTING value = id.", "ENDFUNCTION.",
+      "CALL FUNCTION 'Z_HUB' EXPORTING id = alpha-zip."
+    ].join("\n");
+    const dom = await renderFixture(source);
+    try {
+      const { window } = dom;
+      const { state, els, api } = window.AbapViewerRuntime;
+      Object.defineProperty(els.templatePreviewOutput, "clientHeight", { configurable: true, value: 20000 });
+      const selectSource = async (panel, key, line) => {
+        const picker = panel.querySelector(`select[data-perform-form="${key}"]`);
+        const candidate = state.performSourceRegistry.getActiveCandidates(key).find(item => item.lineStart === line);
+        assert(picker && candidate, `Expected selectable source ${key} at line ${line}`);
+        picker.value = candidate.key;
+        picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+        await waitForViewerUi(window);
+      };
+      const data = async () => { els.rightTabDescBtn.click(); await waitForViewerUi(window); };
+      const template = async () => {
+        els.rightTabTemplateBtn.click();
+        api.renderTemplatePreview();
+        await waitForViewerUi(window);
+        return Array.from(els.templatePreviewOutput.querySelectorAll('table[data-object-type="CALL_FUNCTION"]'))
+          .find(table => table.textContent.includes("Z_EXTERNAL"));
+      };
+      const assertRoot = (scope, param, line, root) => {
+        const row = findDataDeclRow(findDataDeclGroup(els, scope), param);
+        assert.strictEqual(row.dataset.lineStart, String(line));
+        assert(row.querySelector('[data-column="trace"]').textContent.toLowerCase().endsWith(root + "-zip"));
+      };
+      await data();
+      await selectSource(els.declDescPanel, "METHOD:LCL=>RELAY", 17);
+      await selectSource(els.declDescPanel, "FUNCTION:Z_HUB", 13);
+      assertRoot("METHODSIG:LCL=>RELAY", "payload-zip", 5, "beta");
+      assertRoot("FUNCTION:Z_HUB", "id", 5, "beta");
+      assert((await template()).textContent.includes("Postal B"));
+      await selectSource(els.templatePreviewOutput, "FUNCTION:Z_HUB", 25);
+      assert((await template()).textContent.includes("Postal A"));
+      await data();
+      assertRoot("FUNCTION:Z_HUB", "id", 2, "alpha");
+      assertRoot("METHODSIG:LCL=>RELAY", "payload-zip", 5, "beta");
+    } finally {
+      dom.window.close();
+    }
+  });
+  await t.test("literal, expression and omitted method arguments leave the formal local in both tabs", async () => {
     const dom = await renderFixture([
       'DATA postal TYPE i. "Postal code',
-      "CLASS lcl DEFINITION.", "PUBLIC SECTION.", "CLASS-METHODS relay IMPORTING code TYPE i.", "ENDCLASS.",
+      "CLASS lcl DEFINITION.", "PUBLIC SECTION.", "CLASS-METHODS relay IMPORTING code TYPE i OPTIONAL other TYPE i OPTIONAL.", "ENDCLASS.",
       "CLASS lcl IMPLEMENTATION.", "METHOD relay.",
       "CALL FUNCTION 'Z_EXTERNAL' EXPORTING id = code.", "ENDMETHOD.", "ENDCLASS.",
-      "lcl=>relay( postal ).", "lcl=>relay( 1 )."
+      "FORM entry.", "lcl=>relay( code = postal ).", "lcl=>relay( code = 1 ).",
+      "lcl=>relay( code = postal + 1 ).", "lcl=>relay( other = postal ).", "ENDFORM."
     ].join("\n"));
     try {
       const { els } = dom.window.AbapViewerRuntime;
-      const table = els.templatePreviewOutput.querySelector('table[data-object-type="CALL_FUNCTION"]');
-      assert(table.textContent.includes("id = code"), table.textContent);
       els.rightTabDescBtn.click();
       await waitForViewerUi(dom.window);
-      const row = els.declDescTable.querySelector('tr[data-decl-name="code"]');
-      assert.strictEqual(row.dataset.lineStart, "4");
-      assert.match(row.querySelector('[data-column="trace"]').textContent, /postal.*unresolved/i);
+      for (const index of [1, 2, 3]) {
+        els.rightTabDescBtn.click();
+        await waitForViewerUi(dom.window);
+        const source = findDataDeclGroup(els, "METHODSIG:LCL=>RELAY").querySelector("select");
+        assert.strictEqual(source.options.length, 4);
+        source.selectedIndex = index;
+        source.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+        await waitForViewerUi(dom.window);
+        const row = els.declDescTable.querySelector('tr[data-decl-name="code"]');
+        assert.strictEqual(row.dataset.lineStart, "4", "source " + index);
+        assert.strictEqual(row.querySelector('[data-column="trace"]').textContent, "No root binding");
+        els.rightTabTemplateBtn.click();
+        await waitForViewerUi(dom.window);
+        const table = els.templatePreviewOutput.querySelector('table[data-object-type="CALL_FUNCTION"]');
+        assert(table.textContent.includes("id = code"), table.textContent);
+      }
     } finally {
       dom.window.close();
     }

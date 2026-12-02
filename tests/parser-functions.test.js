@@ -101,6 +101,36 @@ test("external CALL FUNCTION keeps caller actual origins without inventing inter
   assert.equal(result.objects.some((object) => object.objectType === "FUNCTION"), false);
 });
 
+test("local FUNCTION sources expose call sections and omit remote or dynamic calls", () => {
+  const result = parse([
+    "DATA gv_in TYPE string.",
+    "DATA gv_out TYPE string.",
+    "CALL FUNCTION 'Z_LOCAL' EXPORTING iv_in = gv_in IMPORTING ev_out = gv_out.",
+    "CALL FUNCTION 'Z_LOCAL' DESTINATION 'NONE' EXPORTING iv_in = gv_in.",
+    "CALL FUNCTION lv_dynamic EXPORTING iv_in = gv_in.",
+    "FUNCTION Z_LOCAL.",
+    "*\"*\"Local Interface:",
+    "*\"  IMPORTING",
+    "*\"     VALUE(IV_IN) TYPE string",
+    "*\"  EXPORTING",
+    "*\"     VALUE(EV_OUT) TYPE string",
+    "*\"----------------------------------------------------------------------",
+    "  ev_out = iv_in.",
+    "ENDFUNCTION."
+  ].join("\n"));
+
+  const functionObject = result.objects.find((object) => object.objectType === "FUNCTION");
+  assert.equal(functionObject.extras.sourceProcedureKey, "FUNCTION:Z_LOCAL");
+  const calls = result.objects.filter((object) => object.objectType === "CALL_FUNCTION");
+  assert.equal(calls[0].extras.callFunction.sourceProcedureKey, "FUNCTION:Z_LOCAL");
+  assert.deepEqual(calls[0].extras.callFunction.sourceBindings, [
+    { paramName: "IV_IN", section: "exporting", index: 0 },
+    { paramName: "EV_OUT", section: "importing", index: 0 }
+  ]);
+  assert.equal(calls[1].extras.callFunction.sourceProcedureKey, undefined);
+  assert.equal(calls[2].extras.callFunction.sourceProcedureKey, undefined);
+});
+
 test("local FUNCTION bindings use formal names and skip dynamic or remote calls", () => {
   const result = parse([
     "DATA gv_first TYPE string.",

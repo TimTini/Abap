@@ -4553,27 +4553,32 @@
     return classInfo.methodParamsByClassAndName.get(`${classNameUpper}:${methodNameUpper}`) || null;
   }
 
-  function buildMethodCallBindings(callObj, call, { idToObject, declByScope, classInfo }) {
-    const methodInfo = resolveLocalMethodInfo(callObj, call, { idToObject, declByScope, classInfo });
+  function buildMethodCallBindings(callObj, call, methodInfo) {
     if (!methodInfo) return [];
     const sectionMap = { IMPORTING: "exporting", EXPORTING: "importing", CHANGING: "changing", RETURNING: "receiving" };
     const result = [];
     for (const param of methodInfo.paramsByNameUpper.values()) {
-      const list = call[sectionMap[param.section]] || [];
+      const sourceSection = sectionMap[param.section] || "";
+      const list = call[sourceSection] || [];
       const implicitReturn = param.section === "RETURNING" && !/^CALL\s+METHOD\b/i.test(callObj.raw)
         && list.length === 1 && list[0].name === "result";
+      const actual = implicitReturn ? list[0] : list.find(entry => entry.name.toUpperCase() === param.name.toUpperCase()) || null;
       result.push({
         param,
-        actual: implicitReturn ? list[0] : list.find(entry => entry.name.toUpperCase() === param.name.toUpperCase()) || null
+        actual,
+        sourceSection,
+        sourceIndex: actual ? list.indexOf(actual) : -1
       });
     }
     const positional = Array.isArray(call.positional) ? call.positional : [];
-    if (positional.length === 1) {
+    if (positional.length === 1 && !call.exporting?.length) {
       const values = splitByCommaOutsideQuotes(String(positional[0].value || ""))
         .map((value) => value.trim()).filter(Boolean);
       const importing = result.filter((entry) => entry.param.section === "IMPORTING" && !entry.actual);
       if (values.length === 1 && importing.length === 1) {
         importing[0].actual = positional[0];
+        importing[0].sourceSection = "positional";
+        importing[0].sourceIndex = 0;
       }
     }
     return result;
@@ -4582,6 +4587,7 @@
   function attachCallOrigins({ allObjects, idToObject, declByScope, classInfo }) {
     const forms = buildFormsByNameUpper(allObjects);
     const functions = new Map();
+    const methodBodies = buildLocalMethodBodies(allObjects, idToObject);
     const states = new Map();
     const bindings = [];
     const context = { idToObject, declByScope, classInfo };
@@ -4599,9 +4605,46 @@
     }
 
     for (const obj of allObjects) {
+      const objectType = String(obj && obj.objectType || "").toUpperCase();
+      if (objectType === "FUNCTION") {
+        const name = String(obj.extras?.function?.name || "").trim().toUpperCase();
+        if (name && functions.get(name) === obj) {
+          obj.extras.sourceProcedureKey = `FUNCTION:${name}`;
+        }
+        continue;
+      }
+      if (objectType !== "METHOD" && objectType !== "METHODS" && objectType !== "CLASS-METHODS") {
+        continue;
+      }
+      const classNameUpper = findAncestorNameUpper(obj, idToObject, "CLASS");
+      const methodNameUpper = String(getFirstValue(obj.values, "name") || "").trim().toUpperCase();
+      const key = classNameUpper && methodNameUpper ? `${classNameUpper}:${methodNameUpper}` : "";
+      if (key && methodBodies.get(key)) {
+        if (!obj.extras || typeof obj.extras !== "object") obj.extras = {};
+        obj.extras.sourceProcedureKey = `METHOD:${classNameUpper}=>${methodNameUpper}`;
+      }
+    }
+
+    for (const obj of allObjects) {
       const extras = obj.extras || {};
-      if (extras.callMethod) bindings.push(...buildMethodCallBindings(obj, extras.callMethod, context));
-      if (extras.callFunction) bindings.push(...buildFunctionCallBindings(extras.callFunction, functions, declByScope));
+      if (extras.callMethod) {
+        const method = resolveLocalMethodInfo(obj, extras.callMethod, context);
+        const methodBindings = buildMethodCallBindings(obj, extras.callMethod, method);
+        bindings.push(...methodBindings);
+        if (method && methodBodies.get(`${method.classNameUpper}:${method.methodNameUpper}`)) {
+          extras.callMethod.sourceProcedureKey = `METHOD:${method.classNameUpper}=>${method.methodNameUpper}`;
+          extras.callMethod.sourceBindings = toSourceBindings(methodBindings);
+        }
+      }
+      if (extras.callFunction) {
+        const functionObj = resolveLocalFunctionInfo(extras.callFunction, functions);
+        if (functionObj) {
+          const functionBindings = buildFunctionCallBindings(extras.callFunction, functionObj, declByScope);
+          bindings.push(...functionBindings);
+          extras.callFunction.sourceProcedureKey = `FUNCTION:${String(functionObj.extras?.function?.name || "").trim().toUpperCase()}`;
+          extras.callFunction.sourceBindings = toSourceBindings(functionBindings);
+        }
+      }
       const call = extras.performCall;
       if (!call || call.program) continue;
       const form = forms.get(String(call.form || "").toUpperCase());
@@ -4698,26 +4741,30 @@
     }
   }
 
-  function buildFunctionCallBindings(call, functionsByNameUpper, declByScope) {
-    const rawName = String(call && call.name || "").trim();
-    if (!/^['`][^'`]+['`]$/.test(rawName)) {
-      return [];
+  function buildLocalMethodBodies(allObjects, idToObject) {
+    const bodies = new Map();
+    for (const obj of allObjects || []) {
+      if (!obj || obj.objectType !== "METHOD") continue;
+      const classBlock = findAncestor(obj, idToObject, "CLASS");
+      if (!classBlock || classifyClassBlock(classBlock.raw || "") !== "IMPLEMENTATION") continue;
+      const classNameUpper = String(getFirstValue(classBlock.values, "name") || "").trim().toUpperCase();
+      const methodNameUpper = String(getFirstValue(obj.values, "name") || "").trim().toUpperCase();
+      if (!classNameUpper || !methodNameUpper) continue;
+      const key = `${classNameUpper}:${methodNameUpper}`;
+      bodies.set(key, bodies.has(key) ? null : obj);
     }
-    if (String(call && call.destination || "").trim()
-      || call.inBackgroundTask
-      || call.inUpdateTask
-      || call.startingNewTask
-      || call.asSeparateUnit
-      || String(call && call.task || "").trim()) {
-      return [];
-    }
-    const normalizeFunctionName = (value) => String(value || "")
-      .trim()
-      .replace(/^['`]|['`]$/g, "")
-      .toUpperCase();
-    const functionObj = functionsByNameUpper instanceof Map
-      ? functionsByNameUpper.get(normalizeFunctionName(call && call.name))
-      : null;
+    return bodies;
+  }
+
+  function toSourceBindings(bindings) {
+    return (bindings || []).map(({ param, sourceSection, sourceIndex }) => ({
+      paramName: param && param.name ? param.name : "",
+      section: sourceSection || "",
+      index: Number.isInteger(sourceIndex) ? sourceIndex : -1
+    })).filter((binding) => binding.paramName && binding.section);
+  }
+
+  function buildFunctionCallBindings(call, functionObj, declByScope) {
     if (!functionObj || !functionObj.extras || !functionObj.extras.function) {
       return [];
     }
@@ -4747,11 +4794,28 @@
           && String(entry.name || "").toUpperCase() === String(param.name || "").toUpperCase()) || null;
         bindings.push({
           param: formalDecl,
-          actual
+          actual,
+          sourceSection: callSection,
+          sourceIndex: actual ? actuals.indexOf(actual) : -1
         });
       }
     }
     return bindings;
+  }
+
+  function resolveLocalFunctionInfo(call, functionsByNameUpper) {
+    const rawName = String(call && call.name || "").trim();
+    if (!/^['`][^'`]+['`]$/.test(rawName)) return null;
+    if (String(call && call.destination || "").trim()
+      || call.inBackgroundTask
+      || call.inUpdateTask
+      || call.startingNewTask
+      || call.asSeparateUnit
+      || String(call && call.task || "").trim()) {
+      return null;
+    }
+    const name = rawName.replace(/^['`]|['`]$/g, "").toUpperCase();
+    return functionsByNameUpper instanceof Map ? functionsByNameUpper.get(name) || null : null;
   }
 
 

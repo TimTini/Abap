@@ -70,6 +70,85 @@ test("CALL METHOD routes typed OO syntax separately from OLE and expression call
   assert.deepEqual(positional.extras.callMethod.positional, [{ value: "lv_text" }]);
 });
 
+test("local procedure sources expose stable keys and actual binding positions", () => {
+  const result = parse([
+    "CLASS lcl_demo DEFINITION.",
+    "PUBLIC SECTION.",
+    "CLASS-METHODS run IMPORTING iv_text TYPE string.",
+    "ENDCLASS.",
+    "CLASS lcl_demo IMPLEMENTATION.",
+    "METHOD run.",
+    "  WRITE iv_text.",
+    "ENDMETHOD.",
+    "ENDCLASS.",
+    "DATA lv_text TYPE string.",
+    "CALL METHOD lcl_demo=>run EXPORTING iv_text = lv_text.",
+    "lcl_demo=>run( lv_text ).",
+    "CALL METHOD lcl_demo=>missing EXPORTING iv_text = lv_text.",
+    "CALL METHOD lo_dynamic->(lv_method) EXPORTING iv_text = lv_text."
+  ].join("\n"));
+
+  const signature = result.objects[0].children[1];
+  const body = result.objects[1].children[0];
+  assert.equal(signature.extras.sourceProcedureKey, "METHOD:LCL_DEMO=>RUN");
+  assert.equal(body.extras.sourceProcedureKey, "METHOD:LCL_DEMO=>RUN");
+
+  const calls = result.objects.filter((object) => object.objectType === "CALL_METHOD");
+  assert.equal(calls[0].extras.callMethod.sourceProcedureKey, "METHOD:LCL_DEMO=>RUN");
+  assert.deepEqual(calls[0].extras.callMethod.sourceBindings, [
+    { paramName: "iv_text", section: "exporting", index: 0 }
+  ]);
+  assert.equal(calls[1].extras.callMethod.sourceProcedureKey, "METHOD:LCL_DEMO=>RUN");
+  assert.deepEqual(calls[1].extras.callMethod.sourceBindings, [
+    { paramName: "iv_text", section: "positional", index: 0 }
+  ]);
+  assert.equal(calls[2].extras.callMethod.sourceProcedureKey, undefined);
+  assert.equal(calls[3].extras.callMethod.sourceProcedureKey, undefined);
+});
+
+test("a named argument does not bind the omitted importing parameter", () => {
+  const result = parse([
+    "CLASS lcl DEFINITION.", "PUBLIC SECTION.",
+    "CLASS-METHODS run IMPORTING a TYPE i OPTIONAL b TYPE i OPTIONAL.", "ENDCLASS.",
+    "CLASS lcl IMPLEMENTATION.", "METHOD run.", "ENDMETHOD.", "ENDCLASS.",
+    "DATA x TYPE i.", "lcl=>run( b = x )."
+  ].join("\n"));
+  assert.deepEqual(result.objects.at(-1).extras.callMethod.sourceBindings, [
+    { paramName: "a", section: "exporting", index: -1 },
+    { paramName: "b", section: "exporting", index: 0 }
+  ]);
+});
+
+test("ambiguous local method bodies do not invent a source key", () => {
+  const result = parse([
+    "CLASS lcl_demo DEFINITION.",
+    "PUBLIC SECTION.",
+    "CLASS-METHODS run IMPORTING iv_text TYPE string.",
+    "ENDCLASS.",
+    "CLASS lcl_demo IMPLEMENTATION.",
+    "METHOD run.",
+    "ENDMETHOD.",
+    "ENDCLASS.",
+    "CLASS lcl_demo IMPLEMENTATION.",
+    "METHOD run.",
+    "ENDMETHOD.",
+    "ENDCLASS.",
+    "DATA lv_text TYPE string.",
+    "lcl_demo=>run( lv_text )."
+  ].join("\n"));
+
+  const allObjects = [];
+  const visit = (object) => {
+    allObjects.push(object);
+    for (const child of object.children || []) visit(child);
+  };
+  result.objects.forEach(visit);
+  assert.equal(allObjects.filter((object) => object.objectType === "METHOD")
+    .some((object) => object.extras && object.extras.sourceProcedureKey), false);
+  const call = allObjects.find((object) => object.objectType === "CALL_METHOD");
+  assert.equal(call.extras.callMethod.sourceProcedureKey, undefined);
+});
+
 test("functional and constructor-chain method expressions retain their call targets", () => {
   const result = parse([
     "m1( ).",

@@ -120,13 +120,12 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       return "";
     }
     const objectType = String(decl.objectType || "").trim().toUpperCase();
-    if (objectType === "FORM_PARAM") {
+    const isField = objectType === "STRUCT_FIELD";
+    if (!["FORM_PARAM", "METHOD_PARAM", "FUNCTION_PARAM"].includes(isField ? decl.structObjectType : objectType)) return "";
+    if (!isField) {
       return String(decl.name || "").trim().toUpperCase();
     }
-    if (objectType === "STRUCT_FIELD" && String(decl.structObjectType || "").trim().toUpperCase() === "FORM_PARAM") {
-      return String(decl.structName || "").trim().toUpperCase();
-    }
-    return "";
+    return String(decl.structName || "").trim().toUpperCase();
   }
 
   function dedupeDataCatalogDecls(decls) {
@@ -165,6 +164,12 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   function buildDataCatalogTraceModel(decl) {
     const named = getNamedCallTrace(decl);
     if (named) {
+      if (named.selected) {
+        return {
+          editDecl: named.root || decl,
+          traceText: named.root ? [decl, ...named.roots].map(item => item.name).join(" ← ") : "No root binding"
+        };
+      }
       const labels = named.roots.map(root => root.name);
       if (decl.originIncomplete && labels.length) labels.push("unresolved");
       return {
@@ -224,6 +229,17 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   function getNamedCallTrace(decl) {
     const kind = decl?.objectType === "STRUCT_FIELD" ? decl.structObjectType : decl?.objectType;
     if (kind !== "METHOD_PARAM" && kind !== "FUNCTION_PARAM") return null;
+    const key = (decl.scopeLabel || "").toUpperCase().replace(/^METHODSIG:/, "METHOD:");
+    const registry = state.performSourceRegistry;
+    if (registry?.procedureDefinitionsByKey?.has(key)) {
+      const binding = registry.getSelectedCandidate(key)?.bindingContext;
+      const chain = binding?.byParamUpper.get(getDataCatalogPerformParamUpper(decl)) || [];
+      const projected = dedupeDataCatalogDecls(isStructFieldDecl(decl)
+        ? chain.map(base => projectPerformTraceField(base, decl))
+        : chain);
+      const roots = projected.map(base => cloneDeclWithPerformChainOverride(base, binding, decl));
+      return { selected: true, roots, root: selectDataCatalogRootDecl(roots) };
+    }
     const roots = Array.isArray(decl.originDecls) ? decl.originDecls : [];
     return { roots, root: roots.length === 1 && !decl.originIncomplete ? roots[0] : null };
   }
@@ -364,10 +380,11 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   }
 
   function createDataCatalogPerformSourceControl(group) {
-    if (!group || group.scopeType !== "FORM" || !group.scopeName) {
+    if (!group || !["FORM", "METHODSIG", "METHOD", "FUNCTION"].includes(group.scopeType) || !group.scopeName) {
       return null;
     }
-    const formNameUpper = group.scopeName.toUpperCase();
+    const formNameUpper = group.scopeType === "FORM" ? group.scopeName.toUpperCase()
+      : group.scopeLabel.toUpperCase().replace(/^METHODSIG:/, "METHOD:");
     const picker = createPerformSourcePicker(formNameUpper, {
       formName: group.scopeName,
       nativeSelectClassName: "data-perform-source-select",
@@ -377,7 +394,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       return null;
     }
     const control = el("div", { className: "data-decl-group-controls" });
-    control.appendChild(el("span", { className: "muted", text: "PERFORM source" }));
+    const callType = group.scopeType === "FORM" ? "PERFORM" : group.scopeType === "FUNCTION" ? "CALL FUNCTION" : "CALL METHOD";
+    control.appendChild(el("span", { className: "muted", text: callType + " source" }));
     control.appendChild(picker);
     return control;
   }
@@ -924,14 +942,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       return "";
     }
     const objectType = String(decl.objectType || "").trim().toUpperCase();
-    let paramName = "";
-    let fieldPath = "";
-    if (objectType === "FORM_PARAM") {
-      paramName = String(decl.name || "").trim().toUpperCase();
-    } else if (objectType === "STRUCT_FIELD" && String(decl.structObjectType || "").trim().toUpperCase() === "FORM_PARAM") {
-      paramName = String(decl.structName || "").trim().toUpperCase();
-      fieldPath = String(decl.fieldPath || "").trim().toUpperCase();
-    }
+    const paramName = getDataCatalogPerformParamUpper(decl);
+    const fieldPath = objectType === "STRUCT_FIELD" ? String(decl.fieldPath || "").trim().toUpperCase() : "";
     if (!paramName) {
       return "";
     }
