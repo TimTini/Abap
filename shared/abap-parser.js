@@ -44,6 +44,15 @@
 
   const registeredConfigs = [];
   const genericGrammarConfigs = new Map();
+  const ABAP_IDENTIFIER_PATTERN = "(?:[A-Za-z_][A-Za-z0-9_]*|\\/[A-Za-z0-9_]+\\/[A-Za-z_][A-Za-z0-9_]*)";
+  const ABAP_STATIC_METHOD_CALL_PATTERN = new RegExp(
+    `^(${ABAP_IDENTIFIER_PATTERN}=>${ABAP_IDENTIFIER_PATTERN}(?:~${ABAP_IDENTIFIER_PATTERN})?)\\s*\\(([\\s\\S]*)\\)$`,
+    "i"
+  );
+  const ABAP_METHOD_CALL_TARGET_PATTERN = new RegExp(
+    `^((?:<[^>]+>|${ABAP_IDENTIFIER_PATTERN})(?:->|=>)(?:${ABAP_IDENTIFIER_PATTERN}~)?${ABAP_IDENTIFIER_PATTERN})\\s*\\(`,
+    "i"
+  );
   const declarationCommentObjects = new Set([
     "CLASS-DATA",
     "CLASS-METHODS",
@@ -1209,11 +1218,11 @@
       const statementStart = getStatementStartKeyword(statement.raw);
       let currentFrame = stack.length ? stack[stack.length - 1] : null;
       const startsElseSibling = Boolean(
-        statementStart === "ELSE"
+        ["ELSE", "ELSEIF"].includes(statementStart)
         && currentFrame
         && currentFrame.endKeyword === "ENDIF"
         && currentFrame.node
-        && currentFrame.node.objectType === "IF"
+        && ["IF", "ELSEIF"].includes(currentFrame.node.objectType)
       );
 
       if (startsElseSibling) {
@@ -1246,7 +1255,7 @@
         if (statementSegmentIndex !== null && node && typeof node === "object" && node.segmentIndex === undefined) {
           node.segmentIndex = statementSegmentIndex;
         }
-        if (startsElseSibling && node.objectType === "ELSE" && !node.block) {
+        if (startsElseSibling && ["ELSE", "ELSEIF"].includes(node.objectType) && !node.block) {
           node.block = {
             endKeyword: "ENDIF",
             endRaw: "",
@@ -1400,7 +1409,8 @@
   }
 
   function isStaticMethodCallStatement(raw) {
-    return /^[A-Za-z_][A-Za-z0-9_]*=>[A-Za-z_][A-Za-z0-9_]*(?:~[A-Za-z_][A-Za-z0-9_]*)?\s*\([\s\S]*\)\s*\.?$/.test(String(raw || "").trim());
+    const text = String(raw || "").trim().replace(/\.\s*$/, "");
+    return ABAP_STATIC_METHOD_CALL_PATTERN.test(text);
   }
 
   function getOrderedMatchingConfigs(tokens, configs, raw) {
@@ -5036,9 +5046,7 @@
       callExpr = assignmentMatch[2].trim();
     }
 
-    const staticCallMatch = callExpr.match(
-      /^([A-Za-z_][A-Za-z0-9_]*=>[A-Za-z_][A-Za-z0-9_]*(?:~[A-Za-z_][A-Za-z0-9_]*)?)\s*\(([\s\S]*)\)$/i
-    );
+    const staticCallMatch = ABAP_STATIC_METHOD_CALL_PATTERN.exec(callExpr);
     if (staticCallMatch) {
       const argsRaw = staticCallMatch[2].trim();
       return {
@@ -5050,9 +5058,7 @@
       };
     }
 
-    const targetMatch = callExpr.match(
-      /^((?:<[^>]+>|[A-Za-z_][A-Za-z0-9_]*)(?:->|=>)(?:[A-Za-z_][A-Za-z0-9_]*~)?[A-Za-z_][A-Za-z0-9_]*)\s*\(/i
-    );
+    const targetMatch = ABAP_METHOD_CALL_TARGET_PATTERN.exec(callExpr);
     if (!targetMatch) {
       return null;
     }

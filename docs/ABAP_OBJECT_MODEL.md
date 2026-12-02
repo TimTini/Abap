@@ -32,6 +32,12 @@ Capture the current parser/viewer contract and the canonical paths used by templ
 - These `finalDesc` paths describe Viewer Template resolver behavior. `finalDesc` is not a stored parser JSON field, and `decl` does not guarantee a root/application declaration; value-entry paths can resolve through their expression-aware value description.
 - For traced `PERFORM` params, use `originDecls[]` and the selected FORM source chain instead of assuming `decl` always points at the local `FORM_PARAM`.
 
+## Conditional branches and method calls
+
+In the legacy `objects` tree, an `IF` and each following `ELSEIF` or `ELSE` share the same parent. Each branch owns the statements in its body through its `children`. In the detailed AST, `If.children` contains the first body and `If.branches` contains the remaining branches in source order.
+
+Static method calls support namespaced class names such as `/foo/cl_bar=>run( lv_a )`. Both a standalone call and a call assigned to a result use `CALL_METHOD` and `extras.callMethod`.
+
 ## FORM source-chain behavior
 
 - `PERFORM` stays a leaf call statement.

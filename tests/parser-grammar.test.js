@@ -42,6 +42,35 @@ test("nested block terminators bind to their own opener", () => {
   assert.equal(outer.terminator.offsetStart, source.lastIndexOf("ENDIF."));
 });
 
+test("nested IF chains keep ELSEIF and ELSE branches in legacy objects and AST", () => {
+  const source = [
+    "IF outer = abap_true.",
+    "  IF inner = abap_true.",
+    "    WRITE 1.",
+    "  ELSEIF inner = abap_false.",
+    "    WRITE 2.",
+    "  ELSE.",
+    "    WRITE 3.",
+    "  ENDIF.",
+    "ELSEIF outer = abap_false.",
+    "  WRITE 4.",
+    "ELSE.",
+    "  WRITE 5.",
+    "ENDIF."
+  ].join("\n");
+  const result = parseAbapTextDetailed(source, configs, "nested-branches.abap");
+  const [legacyIf, legacyElseIf, legacyElse] = result.objects;
+  assert.deepEqual(result.objects.map((object) => object.objectType), ["IF", "ELSEIF", "ELSE"]);
+  assert.deepEqual(legacyIf.children.map((object) => object.objectType), ["IF", "ELSEIF", "ELSE"]);
+  assert.deepEqual(legacyElseIf.children.map((object) => object.objectType), ["WRITE"]);
+  assert.deepEqual(legacyElse.children.map((object) => object.objectType), ["WRITE"]);
+
+  const [astIf] = result.ast.children;
+  assert.deepEqual(astIf.branches.map((branch) => branch.kind), ["ElseIf", "Else"]);
+  assert.deepEqual(astIf.children[0].branches.map((branch) => branch.kind), ["ElseIf", "Else"]);
+  assert.deepEqual(result.diagnostics, []);
+});
+
 test("ambiguous diagnostics point to each same-line statement", () => {
   const source = "DELETE FROM a. DELETE FROM b.";
   const result = parseAbapTextDetailed(source, configs, "ambiguous-same-line.abap");

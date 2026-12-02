@@ -629,6 +629,31 @@ function testCallMethodExpressionStandalone() {
   assert.strictEqual(extras.receiving.length, 0);
 }
 
+function testNamespacedCallMethodExpressions() {
+  const code = [
+    "DATA lv_result TYPE syuname.",
+    "DATA p_user TYPE syuname.",
+    "/foo/cl_demo=>get_default( EXPORTING iv_user = p_user ).",
+    "lv_result = /foo/cl_demo=>get_default( EXPORTING iv_user = p_user ).",
+    ""
+  ].join("\n");
+
+  const result = parse(code);
+  const calls = findObjects(flattenObjects(result.objects), "CALL_METHOD");
+  assert.strictEqual(calls.length, 2, "Expected standalone and assignment namespace calls.");
+
+  const standalone = calls[0];
+  assert.strictEqual(getValue(standalone.values, "target"), "/foo/cl_demo=>get_default");
+  assert.strictEqual(getValue(standalone.values, "exportingRaw"), "iv_user = p_user");
+  assert.strictEqual(standalone.extras.callMethod.target, "/foo/cl_demo=>get_default");
+
+  const assigned = calls[1];
+  assert.strictEqual(getValue(assigned.values, "target"), "/foo/cl_demo=>get_default");
+  assert.strictEqual(getValue(assigned.values, "receivingRaw"), "result = lv_result");
+  assert.strictEqual(assigned.extras.callMethod.receiving[0].value, "lv_result");
+  assert.strictEqual(assigned.extras.callMethod.exporting[0].value, "p_user");
+}
+
 function testStatementCommentPrefersFirstInline() {
   const code = [
     "PERFORM main",
@@ -726,6 +751,42 @@ function testElseStartsSiblingBranch() {
   assert.deepStrictEqual(elseObject.children.map((obj) => obj.objectType), ["CLEAR"]);
   assert.strictEqual(ifObject.children[0].parent, ifObject.id);
   assert.strictEqual(elseObject.children[0].parent, elseObject.id);
+  assert.strictEqual(elseObject.block.endRaw, "ENDIF.");
+}
+
+function testElseIfStartsSiblingBranches() {
+  const result = parse([
+    "IF lv_outer = abap_true.",
+    "  IF lv_inner = abap_true.",
+    "    CLEAR lv_inner_then.",
+    "  ELSEIF lv_inner = abap_false.",
+    "    CLEAR lv_inner_elseif.",
+    "  ELSE.",
+    "    CLEAR lv_inner_else.",
+    "  ENDIF.",
+    "ELSEIF lv_outer = abap_false.",
+    "  CLEAR lv_outer_elseif.",
+    "ELSE.",
+    "  CLEAR lv_outer_else.",
+    "ENDIF.",
+    "WRITE lv_done."
+  ].join("\n"));
+
+  assert.deepStrictEqual(
+    result.objects.map((obj) => obj.objectType),
+    ["IF", "ELSEIF", "ELSE", "WRITE"],
+    "IF branches must remain siblings in the legacy object tree."
+  );
+
+  const [ifObject, elseifObject, elseObject] = result.objects;
+  assert.deepStrictEqual(ifObject.children.map((obj) => obj.objectType), ["IF", "ELSEIF", "ELSE"]);
+  for (const branch of ifObject.children) {
+    assert.deepStrictEqual(branch.children.map((obj) => obj.objectType), ["CLEAR"]);
+    assert.strictEqual(branch.parent, ifObject.id);
+  }
+  assert.deepStrictEqual(elseifObject.children.map((obj) => obj.objectType), ["CLEAR"]);
+  assert.deepStrictEqual(elseObject.children.map((obj) => obj.objectType), ["CLEAR"]);
+  assert.strictEqual(elseifObject.block.endKeyword, "ENDIF");
   assert.strictEqual(elseObject.block.endRaw, "ENDIF.");
 }
 
@@ -1432,6 +1493,10 @@ defineFocusedTest(test, "parser statements regression", ["statements"], async (t
     testCallMethodExpressionStandalone();
   });
 
+  await t.test("namespaced call method expressions", () => {
+    testNamespacedCallMethodExpressions();
+  });
+
   await t.test("statement comment prefers first inline", () => {
     testStatementCommentPrefersFirstInline();
   });
@@ -1450,6 +1515,10 @@ defineFocusedTest(test, "parser statements regression", ["statements"], async (t
 
   await t.test("else starts sibling branch", () => {
     testElseStartsSiblingBranch();
+  });
+
+  await t.test("elseif starts sibling branches", () => {
+    testElseIfStartsSiblingBranches();
   });
 
   await t.test("concatenate statements retain operands, variants, modes, and decl refs", () => {
