@@ -22,6 +22,11 @@ async function assertGroupedConfigExportIsDeterministic() {
   const runtime = window.AbapViewerRuntime;
   const { api, els, state } = runtime;
 
+  assert(!Object.prototype.hasOwnProperty.call(els, "themeToggle"), "Expected dark-only runtime to omit the theme toggle binding.");
+  assert.strictEqual(window.document.getElementById("themeToggle"), null, "Expected the dark-only fixture to omit the theme toggle.");
+  assert.strictEqual(state.theme, "dark");
+  assert.strictEqual(window.document.documentElement.getAttribute("data-theme"), "dark");
+
   assert.strictEqual(
     typeof api.buildViewerConfigBundle,
     "function",
@@ -77,6 +82,7 @@ async function assertGroupedConfigExportIsDeterministic() {
     "2026-07-15T03:04:05.000Z"
   );
   assert.deepStrictEqual(Array.from(Object.keys(allBundle.sections)), VIEWER_CONFIG_SECTION_KEYS);
+  assert.strictEqual(allBundle.sections.appearance.theme, "dark");
   assert.deepStrictEqual(cloneTestJson(allBundle.sections.descriptionOverrides), state.descOverrides);
   const allJson = JSON.stringify(allBundle);
   assert(!allJson.includes("LEGACY_OVERRIDE_MARKER"), "Expected export to exclude legacy overrides.");
@@ -203,12 +209,12 @@ async function assertGroupedConfigRoundTripsStateStorageAndDom() {
   assert.strictEqual(state.settings.nameTemplatesByCode.DS, "ROUNDTRIP[{{desc}}]");
   assert.deepStrictEqual(cloneTestJson(state.descOverrides), cloneTestJson(exported.sections.descriptionOverrides));
   assert.deepStrictEqual(cloneTestJson(state.descOverridesLegacy), {});
-  assert.strictEqual(state.theme, "light");
+  assert.strictEqual(state.theme, "dark");
   assert.strictEqual(state.layoutLeftPane, 61);
   assert.deepStrictEqual(Array.from(state.templateGuiHiddenTypes.values()), ["DATA"]);
-  assert.strictEqual(window.document.documentElement.getAttribute("data-theme"), "light");
+  assert.strictEqual(window.document.documentElement.getAttribute("data-theme"), "dark");
   assert.strictEqual(window.document.documentElement.style.getPropertyValue("--layout-left-pane"), "61%");
-  assert.strictEqual(window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.theme), "light");
+  assert.strictEqual(window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.theme), "dark");
   assert.strictEqual(window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.layout), "61");
   assert.deepStrictEqual(
     JSON.parse(window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.descriptionOverrides)),
@@ -263,7 +269,7 @@ async function assertGroupedConfigRoundTripsStateStorageAndDom() {
   assert.deepStrictEqual(cloneTestJson(state.templateConfig), preservedTemplate);
   assert.deepStrictEqual(cloneTestJson(state.settings), preservedSettings);
   assert.deepStrictEqual(cloneTestJson(state.descOverrides), preservedOverrides);
-  assert.strictEqual(state.theme, "light");
+  assert.strictEqual(state.theme, "dark");
   assert.strictEqual(state.layoutLeftPane, 58);
 
   dom.window.close();
@@ -364,11 +370,11 @@ async function assertGroupedConfigImportAppliesOnlySelectedSections() {
   assert.strictEqual(window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.descriptionOverrides), preservedStorage.descriptionOverrides);
   assert.strictEqual(window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.hiddenObjectTypes), preservedStorage.hiddenObjectTypes);
 
-  assert.strictEqual(state.theme, "light");
+  assert.strictEqual(state.theme, "dark");
   assert.strictEqual(state.layoutLeftPane, 58);
-  assert.strictEqual(window.document.documentElement.getAttribute("data-theme"), "light");
+  assert.strictEqual(window.document.documentElement.getAttribute("data-theme"), "dark");
   assert.strictEqual(window.document.documentElement.style.getPropertyValue("--layout-left-pane"), "58%");
-  assert.strictEqual(window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.theme), "light");
+  assert.strictEqual(window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.theme), "dark");
   assert.strictEqual(window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.layout), "58");
 
   dom.window.close();

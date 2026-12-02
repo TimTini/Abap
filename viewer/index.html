@@ -3,23 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.02-r98">
-  <meta name="abap-viewer-updated-at" content="2026-12-02T13:09:04+07:00">
-  <meta name="abap-viewer-updated-note" content="Keep ELSEIF bodies together and recognize namespaced method calls.">
-  <title>ABAP Parser Viewer</title>
-    <link rel="stylesheet" href="./styles/viewer.css">
+  <meta name="abap-viewer-version" content="v2026.12.02-r99">
+  <meta name="abap-viewer-updated-at" content="2026-12-02T13:44:19+07:00">
+  <meta name="abap-viewer-updated-note" content="Apply the dark Field Console workspace and keep the Excel template grid.">
+  <title>Parser workspace · Field Console</title>
+  <link rel="stylesheet" href="./styles/viewer.css">
+  <link rel="stylesheet" href="./assets/field-console/field-console.css">
+  <link rel="stylesheet" href="./styles/field-console-workspace.css">
 </head>
-<body>
+<body class="fc">
   <div class="container">
     <header id="appHeader">
       <div class="app-header-copy">
-        <h1>ABAP Parser Viewer</h1>
+        <span class="fc-brand"><span aria-hidden="true">AB</span> ABAP Viewer</span>
+        <h1>Parser workspace</h1>
         <p>Paste ABAP code (or JSON output) and click Render.</p>
         <p class="build-info" id="buildInfo">Updated: manual timestamp not set.</p>
       </div>
       <div class="controls app-controls" id="appControls">
         <button type="button" id="parseBtn">Render</button>
-        <label class="toggle"><input type="checkbox" id="themeToggle" checked>dark</label>
         <button type="button" id="descBtn" class="secondary">Data</button>
         <button type="button" id="settingsBtn" class="secondary">Settings</button>
       </div>

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import html as html_lib
 import re
 import sys
 from pathlib import Path
@@ -27,6 +29,10 @@ SCRIPT_OPEN_RE = re.compile(r"(?is)<script\b[^>]*>")
 REMOTE_URL_RE = re.compile(r"^(?:https?:)?//", re.IGNORECASE)
 SRC_OR_HREF_RE = re.compile(r"\b(?:src|href)\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 CSS_URL_RE = re.compile(r"\burl\(\s*([\"']?)([^\"')]+)\1\s*\)", re.IGNORECASE)
+CSS_IMPORT_RE = re.compile(
+    r'''@import\s+(?:url\(\s*(?P<urlq>["']?)(?P<url>[^)"']+)(?P=urlq)\s*\)|(?P<strq>["'])(?P<str>[^"']+)(?P=strq))(?P<media>[^;]*);''',
+    re.IGNORECASE,
+)
 
 
 def _read_text(path: Path) -> str:
@@ -63,13 +69,22 @@ def _is_remote_url(url: str) -> bool:
     return bool(REMOTE_URL_RE.match(str(url or "").strip()))
 
 
-def _resolve_local_asset(base_dir: Path, rel_path: str, kind: str) -> Path:
+def _is_safe_data_url(url: str) -> bool:
+    return bool(re.match(r"^data:(?:font/woff2|image/(?:gif|jpeg|png|webp));base64,[A-Za-z0-9+/=\s]+$", url, re.IGNORECASE))
+
+
+def _resolve_local_asset(base_dir: Path, rel_path: str, kind: str, root_dir: Path | None = None) -> Path:
     href = str(rel_path or "").strip()
     if not href:
         raise RuntimeError(f"Missing {kind} path.")
     if _is_remote_url(href):
         raise RuntimeError(f"Remote {kind} is forbidden for offline viewer: {href}")
     asset_path = (base_dir / href).resolve()
+    root_path = (root_dir or base_dir).resolve()
+    try:
+        asset_path.relative_to(root_path)
+    except ValueError as error:
+        raise RuntimeError(f"{kind} escapes the repository: {href}") from error
     if not asset_path.exists():
         raise RuntimeError(f"Missing {kind}: {href}")
     return asset_path
@@ -79,7 +94,52 @@ def _escape_inline_script(js: str) -> str:
     return js.replace("</script>", "<\\/script>")
 
 
-def inline_stylesheet_links(html: str, base_dir: Path) -> str:
+def _display_path(path: Path, root_dir: Path) -> str:
+    return f"./{path.resolve().relative_to(root_dir.resolve()).as_posix()}"
+
+
+def _inline_css_asset_url(url: str, css_path: Path, root_dir: Path) -> str:
+    value = str(url or "").strip()
+    if value.startswith("#") or value.lower().startswith("data:"):
+        if value.startswith("#") or _is_safe_data_url(value):
+            return value
+        raise RuntimeError(f"Unsafe CSS data URL: {value[:80]}")
+    if _is_remote_url(value) or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", value):
+        raise RuntimeError(f"Remote CSS asset is forbidden for offline viewer: {value}")
+    asset_path = _resolve_local_asset(css_path.parent, value, "CSS asset", root_dir)
+    if asset_path.suffix.lower() != ".woff2":
+        raise RuntimeError(f"Unsupported CSS asset for offline inlining: {value}")
+    encoded = base64.b64encode(asset_path.read_bytes()).decode("ascii")
+    return f"data:font/woff2;base64,{encoded}"
+
+
+def _inline_css_file(css_path: Path, root_dir: Path, stack: tuple[Path, ...] = ()) -> str:
+    css_path = css_path.resolve()
+    if css_path in stack:
+        cycle = " -> ".join(_display_path(path, root_dir) for path in (*stack, css_path))
+        raise RuntimeError(f"CSS @import cycle: {cycle}")
+    css = _read_text(css_path)
+
+    def import_repl(match: re.Match[str]) -> str:
+        if (match.group("media") or "").strip():
+            raise RuntimeError(f"CSS @import media query is unsupported for offline inlining: {match.group(0).strip()}")
+        href = (match.group("url") or match.group("str") or "").strip()
+        imported_path = _resolve_local_asset(css_path.parent, href, "stylesheet", root_dir)
+        imported_css = _inline_css_file(imported_path, root_dir, (*stack, css_path))
+        return f"/* inlined from: {_display_path(imported_path, root_dir)} */\n{imported_css}"
+
+    css = CSS_IMPORT_RE.sub(import_repl, css)
+
+    def url_repl(match: re.Match[str]) -> str:
+        embedded = _inline_css_asset_url(match.group(2), css_path, root_dir)
+        return f"url({embedded})"
+
+    return CSS_URL_RE.sub(url_repl, css)
+
+
+def inline_stylesheet_links(html: str, base_dir: Path, root_dir: Path | None = None) -> str:
+    root = (root_dir or base_dir).resolve()
+
     def repl(match: re.Match[str]) -> str:
         tag = match.group(0)
         attrs = _parse_attrs(tag)
@@ -88,8 +148,8 @@ def inline_stylesheet_links(html: str, base_dir: Path) -> str:
         if rel != "stylesheet" or not href:
             return tag
 
-        css_path = _resolve_local_asset(base_dir, href, "stylesheet")
-        css = _read_text(css_path).rstrip()
+        css_path = _resolve_local_asset(base_dir, href, "stylesheet", root)
+        css = _inline_css_file(css_path, root).rstrip()
         return "\n".join([
             "<style>",
             f"/* inlined from: {href} */",
@@ -100,7 +160,9 @@ def inline_stylesheet_links(html: str, base_dir: Path) -> str:
     return LINK_TAG_RE.sub(repl, html)
 
 
-def inline_script_src(html: str, base_dir: Path) -> str:
+def inline_script_src(html: str, base_dir: Path, root_dir: Path | None = None) -> str:
+    root = (root_dir or base_dir).resolve()
+
     def repl(match: re.Match[str]) -> str:
         block = match.group(0)
         open_match = SCRIPT_OPEN_RE.match(block)
@@ -112,7 +174,7 @@ def inline_script_src(html: str, base_dir: Path) -> str:
         if not src:
             return block
 
-        script_path = _resolve_local_asset(base_dir, src, "script")
+        script_path = _resolve_local_asset(base_dir, src, "script", root)
         js = _escape_inline_script(_read_text(script_path).rstrip())
         return "\n".join([
             "<script>",
@@ -143,10 +205,26 @@ def collect_disallowed_css_urls(html: str) -> list[str]:
         url = (match.group(2) or "").strip()
         if not url:
             continue
-        if url.startswith("#") or url.lower().startswith("data:"):
+        if url.startswith("#") or _is_safe_data_url(url):
             continue
         found.append(url)
     return found
+
+
+def _embedded_font_license_block(html: str, base_dir: Path) -> str:
+    if "data:font/woff2;base64," not in html:
+        return ""
+    license_dir = base_dir / "assets" / "field-console" / "fonts"
+    license_paths = sorted(license_dir.glob("OFL-*.txt"))
+    if not license_paths:
+        return ""
+    lines = ["<template data-embedded-font-licenses>"]
+    for license_path in license_paths:
+        lines.append(f"  {_display_path(license_path, base_dir)}")
+        for line in _read_text(license_path).rstrip().split("\n"):
+            lines.append(f"  {html_lib.escape(line, quote=False)}".rstrip())
+    lines.extend(["</template>", ""])
+    return "\n".join(lines)
 
 
 def assert_self_contained_inline_html(html: str) -> None:
@@ -167,7 +245,18 @@ def assert_self_contained_inline_html(html: str) -> None:
 def build_inline_html(input_path: Path, repo_root: Path) -> str:
     html = _read_text(input_path)
     base_dir = input_path.resolve().parent
-    inlined = inline_script_src(inline_stylesheet_links(html, base_dir), base_dir)
+    inlined = inline_script_src(
+        inline_stylesheet_links(html, base_dir, repo_root),
+        base_dir,
+        repo_root,
+    )
+    license_block = _embedded_font_license_block(inlined, base_dir)
+    if license_block:
+        body_end = re.search(r"</body\s*>", inlined, re.IGNORECASE)
+        if body_end:
+            inlined = inlined[:body_end.start()] + license_block + inlined[body_end.start():]
+        else:
+            inlined = inlined.rstrip("\n") + "\n" + license_block
     assert_self_contained_inline_html(inlined)
 
     try:

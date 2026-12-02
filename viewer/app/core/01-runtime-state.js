@@ -10,7 +10,6 @@
 
 const els = {
     parseBtn: document.getElementById("parseBtn"),
-    themeToggle: document.getElementById("themeToggle"),
     descBtn: document.getElementById("descBtn"),
     settingsBtn: document.getElementById("settingsBtn"),
     inputText: document.getElementById("inputText"),
@@ -2848,26 +2847,14 @@ const els = {
     }
   }
 
-  function normalizeTheme(value) {
-    return value === "light" ? "light" : "dark";
-  }
-
-  function loadTheme() {
-    try {
-      return normalizeTheme(localStorage.getItem(THEME_STORAGE_KEY_V1) || "");
-    } catch {
-      return "dark";
-    }
+  function normalizeTheme() {
+    return "dark";
   }
 
   function applyTheme(nextTheme, { save } = {}) {
     const normalized = normalizeTheme(nextTheme);
     state.theme = normalized;
     document.documentElement.setAttribute("data-theme", normalized);
-
-    if (els.themeToggle) {
-      els.themeToggle.checked = normalized === "dark";
-    }
 
     if (save === false) {
       return;
@@ -3208,7 +3195,6 @@ const els = {
     loadTemplateConfig,
     saveTemplateConfig,
     normalizeTheme,
-    loadTheme,
     applyTheme,
     normalizeLayoutSplit,
     applyLayoutSplit,

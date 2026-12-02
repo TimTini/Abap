@@ -17,7 +17,6 @@
   const getDefaultTemplateConfig = runtime.requireServiceMethod("runtimeState", "getDefaultTemplateConfig");
   const mergeMissingDefaultTemplatesInPlace = runtime.requireServiceMethod("runtimeState", "mergeMissingDefaultTemplatesInPlace");
   const loadTemplateConfig = runtime.requireServiceMethod("runtimeState", "loadTemplateConfig");
-  const loadTheme = runtime.requireServiceMethod("runtimeState", "loadTheme");
   const applyTheme = runtime.requireServiceMethod("runtimeState", "applyTheme");
   const initLayoutSplitter = runtime.requireServiceMethod("runtimeState", "initLayoutSplitter");
   const openSettingsModal = runtime.requireServiceMethod("runtimeState", "openSettingsModal");
@@ -181,7 +180,7 @@ function start() {
       }
     }
     state.templatePreviewCache = null;
-    applyTheme(loadTheme(), { save: false });
+    applyTheme("dark", { save: false });
     initLayoutSplitter();
 
     if (els.templateKeyMode) {
@@ -235,12 +234,6 @@ function start() {
         syncInputGutterScroll();
         ev.preventDefault();
       }, { passive: false });
-    }
-
-    if (els.themeToggle) {
-      els.themeToggle.addEventListener("change", () => {
-        applyTheme(els.themeToggle.checked ? "dark" : "light");
-      });
     }
 
     els.parseBtn.addEventListener("click", () => parseFromTextarea("input.abap"));

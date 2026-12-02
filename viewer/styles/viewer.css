@@ -23,28 +23,6 @@
       --layout-left-pane: 48%;
       --layout-splitter-size: 12px;
     }
-    :root[data-theme="light"] {
-      color-scheme: light;
-      --bg: #f6f7f9;
-      --panel: #ffffff;
-      --border: #d8dde6;
-      --text: #222b3a;
-      --muted: #6b7280;
-      --accent: #1f7ae0;
-      --hover: #f3f4f6;
-      --gutter-bg: #f8fafc;
-      --code-bg: #f8fafc;
-      --pill-bg: #eef2ff;
-      --pill-text: #3730a3;
-      --selected-row-bg: #eef2ff;
-      --tab-active-bg: #eef2ff;
-      --tab-active-border: #c7d2fe;
-      --tab-active-text: #3730a3;
-      --danger: #b42318;
-      --overlay: rgba(15, 23, 42, 0.5);
-      --selected-focus-ring: #d97706;
-      --selected-focus-fill: rgba(217, 119, 6, 0.12);
-    }
 
     * {
       box-sizing: border-box;

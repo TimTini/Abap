@@ -7,7 +7,7 @@ const { test } = require("node:test");
 const { replaceConfigScriptBlock } = require("../scripts/build-viewer-configs.js");
 const {
   assertSelfContainedInlineHtml,
-  buildInlineViewerHtmlFromSources
+  checkInlineViewerFreshness
 } = require("./helpers/viewer-harness");
 const { defineFocusedTest } = require("./helpers/test-focus");
 
@@ -33,7 +33,11 @@ const expectedScriptSrcs = [
   "./app.js"
 ];
 
-const expectedStylesheetHrefs = ["./styles/viewer.css"];
+const expectedStylesheetHrefs = [
+  "./styles/viewer.css",
+  "./assets/field-console/field-console.css",
+  "./styles/field-console-workspace.css"
+];
 
 function collectRemoteAssetUrls(html) {
   const remoteRefs = [];
@@ -96,11 +100,12 @@ defineFocusedTest(test, "runtime offline contracts", ["offline"], async (t) => {
     const inlineHtml = fs.readFileSync(inlineHtmlPath, "utf8");
     assertNoRemoteUrls(inlineHtml, "viewer/index.inline.html");
     assertSelfContainedInlineHtml(inlineHtml);
-    assert.strictEqual(
-      inlineHtml,
-      buildInlineViewerHtmlFromSources(),
-      "viewer/index.inline.html is stale. Rebuild with the known Python runtime."
-    );
+    checkInlineViewerFreshness();
+    assert(!/@import\s/i.test(inlineHtml), "Inline CSS imports must be resolved.");
+    assert(!/url\([^)]*\.woff2/i.test(inlineHtml), "Inline fonts must not retain local WOFF2 URLs.");
+    assert(/data:font\/woff2;base64,[A-Za-z0-9+/=]+/.test(inlineHtml), "Inline CSS must embed WOFF2 data.");
+    assert(/data-embedded-font-licenses/.test(inlineHtml), "Inline HTML must retain embedded font license notices.");
+    assert(/SIL OPEN FONT LICENSE Version 1\.1/.test(inlineHtml), "Inline HTML must retain the OFL text.");
   });
 
   await t.test("inline offline contract rejects asset urls but allows data and fragments", () => {
@@ -110,6 +115,10 @@ defineFocusedTest(test, "runtime offline contracts", ["offline"], async (t) => {
     );
     assert.doesNotThrow(
       () => assertSelfContainedInlineHtml('<style>.x{background:url(data:image/png;base64,AA==)}.y{mask:url(#shape)}</style>')
+    );
+    assert.throws(
+      () => assertSelfContainedInlineHtml('<style>.x{background:url(data:text/html;base64,PGh0bWw+)}</style>'),
+      /CSS url\(\) assets/
     );
   });
 });
