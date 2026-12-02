@@ -1,126 +1,208 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Offline ABAP parser workspace prototype">
-    <title>Parser workspace · ABAP Viewer</title>
-    <link rel="stylesheet" href="./assets/field-console.css">
-    <link rel="stylesheet" href="./workspace.css">
-  </head>
-  <body class="fc">
-    <header class="fc-header">
-      <div class="fc-shell fc-header-inner">
-        <a class="fc-brand" href="../../viewer/index.html" aria-label="ABAP Viewer home">
-          <span class="fc-brand-mark" aria-hidden="true">AB</span>
-          <span>ABAP Viewer</span>
-        </a>
-        <nav class="fc-nav" aria-label="Workspace links">
-          <a href="../../viewer/index.html">Original viewer ↗</a>
-          <a class="is-active" aria-current="page" href="./index.html">Field console</a>
-        </nav>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="abap-viewer-version" content="v2026.12.02-r98">
+  <meta name="abap-viewer-updated-at" content="2026-12-02T13:09:04+07:00">
+  <meta name="abap-viewer-updated-note" content="Keep ELSEIF bodies together and recognize namespaced method calls.">
+  <title>Parser workspace · Field Console</title>
+    <link rel="stylesheet" href="../../viewer/styles/viewer.css">
+  <link rel="stylesheet" href="./assets/field-console.css">
+  <link rel="stylesheet" href="./workspace.css">
+</head>
+<body class="fc">
+  <div class="container">
+    <header id="appHeader">
+      <div class="app-header-copy">
+        <a class="fc-brand" href="../../viewer/index.html"><span aria-hidden="true">AB</span> ABAP Viewer ↗</a>
+        <h1>Parser workspace</h1>
+        <p>Paste ABAP code (or JSON output) and click Render.</p>
+        <p class="build-info" id="buildInfo">Updated: manual timestamp not set.</p>
+      </div>
+      <div class="controls app-controls" id="appControls">
+        <button type="button" id="parseBtn">Render</button>
+        <label class="toggle"><input type="checkbox" id="themeToggle" checked>dark</label>
+        <button type="button" id="descBtn" class="secondary">Data</button>
+        <button type="button" id="settingsBtn" class="secondary">Settings</button>
       </div>
     </header>
 
-    <div class="fc-status" role="status" aria-live="polite">
-      <div class="fc-shell fc-status-inner">
-        <div class="fc-status-group">
-          <span class="fc-status-live"><span aria-hidden="true">●</span> offline parser</span>
-          <span id="parse-state">ready</span>
+    <div class="layout" id="mainLayout">
+      <div class="panel">
+        <div class="panel-heading-row">
+          <h2>Input (ABAP / JSON)</h2>
+          <div class="goto-line-controls">
+            <label for="inputGotoLine">Goto line</label>
+            <input type="number" id="inputGotoLine" min="1" step="1" placeholder="e.g. 120">
+            <button type="button" id="inputGotoLineBtn" class="secondary">Go</button>
+          </div>
         </div>
-        <div class="fc-status-group workspace-metrics" aria-label="Parse metrics">
-          <span><strong id="metric-lines">15</strong> lines</span>
-          <span><strong id="metric-statements">0</strong> statements</span>
-          <span><strong id="metric-decls">0</strong> declarations</span>
+        <div class="input-editor" id="inputEditor">
+          <div id="inputGutter"><div id="inputGutterContent"></div></div>
+          <textarea id="inputText" placeholder="Paste ABAP code here" wrap="off"></textarea>
+        </div>
+        <div class="error" id="error"></div>
+      </div>
+
+      <div
+        class="splitter"
+        id="panelSplitter"
+        role="separator"
+        aria-label="Resize code and detail panels"
+        aria-orientation="vertical"
+        tabindex="0"
+      ></div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h2 id="rightPanelTitle">Template Preview</h2>
+          <div class="panel-tabs">
+            <button type="button" id="rightTabTemplateBtn" class="secondary tab-btn active">Template</button>
+            <button type="button" id="rightTabDescBtn" class="secondary tab-btn">Data</button>
+            <button type="button" id="declDescJsonBtn" class="secondary" hidden>Storage JSON</button>
+          </div>
+        </div>
+        <div id="templatePreviewPanel">
+          <div class="template-controls">
+            <span class="template-key-mode">
+              <span class="template-key-label">Template key mode</span>
+              <span id="templateKeyMode" class="template-key-badge">AUTO: objectType -&gt; DEFAULT</span>
+            </span>
+            <label class="template-copy-mode">
+              <input type="checkbox" id="templateCopyTableOnly" checked>
+              Copy table only
+            </label>
+            <button type="button" id="templateCopySelectedBtn" class="secondary" disabled>Copy Selected (0)</button>
+            <button type="button" id="templateCopyAllBtn" class="secondary">Copy All</button>
+            <button type="button" id="templateResetBtn" class="secondary">Reset default</button>
+            <button type="button" id="templateExportBtn" class="secondary">Export config</button>
+            <button type="button" id="templateImportBtn" class="secondary">Import config</button>
+            <button type="button" id="templateApplyBtn" class="secondary">Template Form</button>
+            <button type="button" id="templateFilterModalBtn" class="secondary">Object Filter</button>
+            <input type="file" id="templateImportInput" accept=".json,application/json,text/plain" hidden>
+          </div>
+          <div id="templateConfigError" class="template-error" role="alert" aria-live="polite"></div>
+          <div id="templatePreviewOutput" class="template-preview-output muted">No data loaded.</div>
+        </div>
+        <div id="declDescPanel" hidden>
+          <div class="controls" style="margin-bottom:8px">
+            <input type="search" id="declDescSearch" placeholder="Search (type/scope/id/trace/desc)…">
+            <label class="toggle"><input type="checkbox" id="declDescMissingOnly">missing only</label>
+          </div>
+          <div class="muted" style="margin-bottom:6px">Declaration types</div>
+          <div id="declDescTypes" class="controls" style="margin-bottom:8px"></div>
+          <div class="muted" id="declDescSummary" style="margin-bottom:8px"></div>
+          <div id="declDescTable"></div>
         </div>
       </div>
     </div>
+  </div>
 
-    <main class="fc-shell workspace-shell">
-      <section class="workspace-heading" aria-labelledby="page-title">
-        <div>
-          <h1 id="page-title">Parser workspace</h1>
-        </div>
-      </section>
-
-      <div class="workspace-toolbar" role="toolbar" aria-label="Parser actions">
-        <div class="workspace-toolbar-copy">
-          <span class="workspace-toolbar-label">Source</span>
-          <span id="source-status">Sample loaded · press Ctrl/⌘ + Enter to render</span>
-        </div>
-        <div class="workspace-toolbar-actions">
-          <button class="fc-button fc-button-quiet" id="reset-source" type="button">Reset sample</button>
-          <button class="fc-button fc-button-primary" id="render-source" type="button">Render <span aria-hidden="true">↗</span></button>
+  <div class="modal" id="jsonModal" hidden>
+    <div class="modal-content">
+      <div class="modal-header">
+        <strong id="jsonTitle">Object JSON</strong>
+        <div class="modal-actions">
+          <button type="button" id="jsonCopyBtn" class="secondary">Copy</button>
+          <button type="button" id="jsonCloseBtn" class="secondary">Close</button>
         </div>
       </div>
-
-      <div class="workspace-grid">
-        <section class="fc-panel workspace-source-panel" aria-labelledby="source-title">
-          <div class="workspace-panel-heading">
-            <div>
-              <h2 id="source-title">Editable ABAP</h2>
-            </div>
-          </div>
-          <div class="workspace-editor-chrome">
-            <span class="workspace-file-icon" aria-hidden="true">AB</span>
-            <label for="file-name">file</label>
-            <input class="workspace-file-input" id="file-name" value="field-console.abap" spellcheck="false" autocomplete="off">
-          </div>
-          <div class="workspace-editor" data-testid="source-editor">
-            <div class="workspace-gutter" id="line-gutter" aria-hidden="true"></div>
-            <textarea class="workspace-code" id="source-code" aria-label="ABAP source code" spellcheck="false" wrap="off"></textarea>
-          </div>
-          <div class="workspace-editor-footer">
-            <span>ABAP source</span>
-            <span id="cursor-position">Ln 1 · Col 1</span>
-          </div>
-        </section>
-
-        <section class="fc-panel workspace-inspector" aria-labelledby="inspector-title">
-          <div class="workspace-panel-heading workspace-panel-heading-inspector">
-            <div>
-              <h2 id="inspector-title">Inspector</h2>
-            </div>
-            <span class="workspace-result-count" id="result-count">0 objects</span>
-          </div>
-
-          <div class="workspace-tabs fc-tabs" role="tablist" aria-label="Parsed result views">
-            <button class="workspace-tab fc-tab is-active" id="template-tab" type="button" role="tab" aria-selected="true" aria-controls="template-panel" data-panel="template-panel">Template</button>
-            <button class="workspace-tab fc-tab" id="data-tab" type="button" role="tab" aria-selected="false" aria-controls="data-panel" data-panel="data-panel">Data <span class="workspace-tab-count" id="data-count">0</span></button>
-          </div>
-
-          <div class="workspace-panel" id="template-panel" role="tabpanel" aria-labelledby="template-tab">
-            <div class="workspace-results" id="result-list"></div>
-            <div class="workspace-empty" id="result-empty" hidden>
-              <span class="workspace-empty-mark" aria-hidden="true">∅</span>
-              <p>Render source to inspect parsed statements.</p>
-            </div>
-          </div>
-
-          <div class="workspace-panel" id="data-panel" role="tabpanel" aria-labelledby="data-tab" hidden>
-            <div class="decl-table-wrap" role="region" aria-label="Parsed declarations" tabindex="0">
-              <table class="decl-table fc-table">
-                <caption class="sr-only">Parsed declarations</caption>
-                <thead>
-                  <tr><th scope="col">Name</th><th scope="col">Scope</th><th scope="col">Line</th><th scope="col">Description</th></tr>
-                </thead>
-                <tbody id="decl-list"></tbody>
-              </table>
-            </div>
-            <div class="workspace-empty" id="decl-empty" hidden>
-              <span class="workspace-empty-mark" aria-hidden="true">∅</span>
-              <p>No declaration rows in this parse.</p>
-            </div>
-          </div>
-
-          <div class="workspace-diagnostics" id="diagnostics" hidden></div>
-        </section>
+      <div class="modal-body">
+        <pre id="jsonPre"></pre>
       </div>
-      <p class="workspace-announcer sr-only" id="announce" aria-live="polite"></p>
-    </main>
+    </div>
+  </div>
 
-    <script src="../../shared/abap-parser.js"></script>
-    <script src="../../viewer/configs.generated.js"></script>
-    <script src="./app.js"></script>
-  </body>
+  <div class="modal" id="editModal" hidden>
+    <div class="modal-content">
+      <div class="modal-header">
+        <strong>Edit description</strong>
+        <div class="modal-actions">
+          <button type="button" id="editSaveBtn" class="secondary">Save</button>
+          <button type="button" id="editClearBtn" class="secondary">Clear</button>
+          <button type="button" id="editCancelBtn" class="secondary">Close</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="muted" id="editLabel" style="margin-bottom:8px"></div>
+        <div class="muted" id="editHint" style="margin-bottom:8px"></div>
+        <div id="editSingleWrap">
+          <textarea id="editDesc" placeholder="Enter description…"></textarea>
+        </div>
+        <div id="editStructWrap" hidden>
+          <div class="muted" style="margin-bottom:6px">Struct description</div>
+          <textarea id="editStructDesc" placeholder="Enter struct description…"></textarea>
+          <div class="muted" style="margin:8px 0 6px">Item description</div>
+          <textarea id="editItemDesc" placeholder="Enter item description…"></textarea>
+        </div>
+        <div style="margin-top:8px">
+          <label class="toggle"><input type="checkbox" id="editSkipNormalize">Skip normalization for this user description</label>
+        </div>
+        <div class="muted" style="margin-top:8px">Tip: Ctrl+Enter to save, Esc to close.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="settingsModal" hidden>
+    <div class="modal-content">
+      <div class="modal-header">
+        <strong>Settings</strong>
+        <div class="modal-actions">
+          <button type="button" id="settingsSaveBtn" class="secondary">Save</button>
+          <button type="button" id="settingsResetBtn" class="secondary">Reset</button>
+          <button type="button" id="settingsCloseBtn" class="secondary">Close</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="muted" style="margin-bottom:8px">
+          Placeholders:
+          <code>{{struct}}</code>, <code>{{item}}</code>, <code>{{desc}}</code>
+        </div>
+
+        <div style="margin-bottom:16px">
+          <label class="toggle"><input type="checkbox" id="settingsNormalizeDesc">Normalize decl <code>desc</code> (apply templates)</label>
+        </div>
+
+        <div style="margin-bottom:16px">
+          <div class="muted" style="margin-bottom:6px">Declaration types shown in Data</div>
+          <div id="settingsDeclTypes" class="controls" style="margin-bottom:0"></div>
+        </div>
+
+        <div style="margin-bottom:16px">
+          <div class="muted" style="margin-bottom:6px">Struct desc template (used for struct fields)</div>
+          <input type="text" id="settingsStructTemplate" placeholder="{{struct}}-{{item}}" style="width:100%">
+        </div>
+
+        <div style="margin-bottom:8px">
+          <div class="muted" style="margin-bottom:6px">Name normalization templates (use {{desc}})</div>
+          <div id="settingsNameTemplates"></div>
+        </div>
+
+        <div class="muted" style="margin-top:8px">
+          Prefix match: 1 char + CODE (e.g. <code>GCN_TOTAL</code>). If no description, keep technical ID.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../../shared/abap-parser.js" defer></script>
+  <!-- abap-parser-configs:start -->
+  <script src="../../viewer/configs.generated.js" defer></script>
+  <!-- abap-parser-configs:end -->
+  <script src="../../viewer/app/core/00-service-registry.js" defer></script>
+  <script src="../../viewer/variable-descriptions.js" defer></script>
+  <script src="../../viewer/app/core/01-runtime-state.js" defer></script>
+  <script src="../../viewer/app/output/01-output-render.js" defer></script>
+  <script src="../../viewer/app/descriptions/01-normalize-and-desc.js" defer></script>
+  <script src="../../viewer/app/perform/01-perform-sources.js" defer></script>
+  <script src="../../viewer/app/template/00-excel-roundtrip.js" defer></script>
+  <script src="../../viewer/app/template/01-path-resolver.js" defer></script>
+  <script src="../../viewer/app/template/02-form-editor.js" defer></script>
+  <script src="../../viewer/app/ui/01-navigation.js" defer></script>
+  <script src="../../viewer/app/parser/01-parser-controller.js" defer></script>
+  <script src="../../viewer/app/bootstrap/01-bootstrap.js" defer></script>
+  <script src="../../viewer/app.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
 </html>
