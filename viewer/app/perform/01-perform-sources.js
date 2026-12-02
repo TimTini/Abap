@@ -10,12 +10,12 @@
   const { RENDER_TREE_OPTIONS } = constants;
   const getFirstValueFromValues = runtime.requireServiceMethod("runtimeState", "getFirstValueFromValues");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
-  const refreshInputGutterTargets = runtime.requireServiceMethod("output", "refreshInputGutterTargets");
   const el = runtime.requireServiceMethod("output", "el");
   const getPerformFormalParamKey = runtime.requireServiceMethod("descriptions", "getPerformFormalParamKey");
   const cloneDeclWithPerformChainOverride = runtime.requireServiceMethod("descriptions", "cloneDeclWithPerformChainOverride");
   const captureTemplateViewportAnchor = runtime.requireServiceMethod("template", "captureTemplateViewportAnchor");
-  const renderActiveRightPanel = runtime.requireServiceMethod("uiNavigation", "renderActiveRightPanel");
+  const refreshRightPanelAfterStateChange = runtime.requireServiceMethod("uiNavigation", "refreshRightPanelAfterStateChange");
+  const refreshInputGutterTargets = runtime.requireServiceMethod("output", "refreshInputGutterTargets");
   const createSyntheticStructFieldDecl = runtime.requireServiceMethod("parserController", "createSyntheticStructFieldDecl");
 var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
@@ -779,15 +779,12 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     registry.suggestionContextByFormUpper.delete(upper);
 
     state.pendingTemplateViewportAnchor = templateAnchor;
-    state.templatePreviewCache = null;
     state.renderObjects = buildRenderableObjects(registry.rawRoots, {
       ...RENDER_TREE_OPTIONS,
       performSourceRegistry: registry
     });
-    renderActiveRightPanel();
-    if (typeof refreshInputGutterTargets === "function") {
-      refreshInputGutterTargets();
-    }
+    refreshRightPanelAfterStateChange();
+    refreshInputGutterTargets();
     return true;
   }
 

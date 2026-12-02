@@ -2468,6 +2468,33 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
     assert.strictEqual(parsed.ranges["A1:D2"].background, "#dbeef4");
   });
 
+  await t.test("Template Form discards a draft on Back and persists it on Apply", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    try {
+      const { document, Event, AbapViewerRuntime: runtime } = dom.window;
+      const initial = JSON.stringify(runtime.state.templateConfig);
+      for (const action of ["Back", "Apply"]) {
+        document.querySelector("#templateApplyBtn").click();
+        const page = document.querySelector(".template-dynamic-page");
+        const editor = page.querySelector(".template-builder-textarea");
+        editor.value = "Edited in Template Form";
+        editor.dispatchEvent(new Event("input", { bubbles: true }));
+        assert.strictEqual(JSON.stringify(runtime.state.templateConfig), initial);
+        Array.from(page.querySelectorAll(".modal-actions button"))
+          .find((button) => button.textContent === action).click();
+        assert.strictEqual(document.querySelector(".template-dynamic-page"), null);
+        if (action === "Back") {
+          assert.strictEqual(JSON.stringify(runtime.state.templateConfig), initial);
+        }
+      }
+      assert(JSON.stringify(runtime.state.templateConfig).includes("Edited in Template Form"));
+      const stored = dom.window.localStorage.getItem(runtime.constants.TEMPLATE_CONFIG_STORAGE_KEY_V1);
+      assert.deepStrictEqual(JSON.parse(stored), JSON.parse(JSON.stringify(runtime.state.templateConfig)));
+    } finally {
+      dom.window.close();
+    }
+  });
+
   await t.test("Template Form exposes staged Excel actions", async () => {
     const dom = await renderFixture("WRITE 'X'.");
     const { window } = dom;

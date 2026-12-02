@@ -40,6 +40,7 @@ Workflow:
   | Selecting a PERFORM call leaves the wrong FORM values | `viewer/app/perform/01-perform-sources.js` → `selectPerformSourceCandidate`, then `viewer/app/template/01-path-resolver.js` → `remapTemplateDeclForPerformSource`. | `node tests/run.js viewer perform-source-picker` |
   | Viewer fails to start | Check script order in `viewer/index.html`, then `viewer/app.js` and the first source file named in the stack. | `node tests/run.js runtime loader` |
   | Config import or export changes settings | In `viewer/app/template/01-path-resolver.js`, start with `validateAndPrepareViewerConfigBundle` and `applyViewerConfigImport`. | `node tests/run.js viewer config-export` |
+  | Template Form edits, draft preview or Excel paste | Start in `viewer/app/template/02-form-editor.js`. Clipboard payload parsing and serialization live in `viewer/app/template/00-excel-roundtrip.js`. | `node tests/run.js viewer template-excel-roundtrip` |
 
   To find one implementation and its callers, run e.g. `rg -n 'selectPerformSourceCandidate' viewer/app tests`. The focus names for each suite are listed in `tests/registry.js`. Default `rg` searches skip the inline HTML and generated config bundle.
 

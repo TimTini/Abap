@@ -32,6 +32,11 @@
     }
   }
 
+  function refreshRightPanelAfterStateChange() {
+    state.templatePreviewCache = null;
+    renderActiveRightPanel();
+  }
+
 
 
   function setRightTab(nextTab) {
@@ -118,8 +123,7 @@
 
     state.settings = normalizeSettings(next);
     saveSettings(state.settings);
-    state.templatePreviewCache = null;
-    renderActiveRightPanel();
+    refreshRightPanelAfterStateChange();
   }
 
 
@@ -128,8 +132,7 @@
     state.settings = normalizeSettings(DEFAULT_SETTINGS);
     saveSettings(state.settings);
     renderSettingsModalUi();
-    state.templatePreviewCache = null;
-    renderActiveRightPanel();
+    refreshRightPanelAfterStateChange();
   }
 
 
@@ -428,6 +431,7 @@
   }
   runtime.registerService("uiNavigation", {
     renderActiveRightPanel,
+    refreshRightPanelAfterStateChange,
     setRightTab,
     applySettingsFromModal,
     resetSettingsToDefault,

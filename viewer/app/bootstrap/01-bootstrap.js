@@ -59,7 +59,7 @@
   const copySelectedTemplateBlocks = runtime.requireServiceMethod("template", "copySelectedTemplateBlocks");
   const interceptTemplateCodeButtonClick = runtime.requireServiceMethod("template", "interceptTemplateCodeButtonClick");
   const normalizeTemplateConfigLegacyFieldsInPlace = runtime.requireServiceMethod("template", "normalizeTemplateConfigLegacyFieldsInPlace");
-  const openTemplateConfigModal = runtime.requireServiceMethod("template", "openTemplateConfigModal");
+  const openTemplateConfigModal = runtime.requireServiceMethod("templateFormEditor", "openTemplateConfigModal");
   const setRightTab = runtime.requireServiceMethod("uiNavigation", "setRightTab");
   const applySettingsFromModal = runtime.requireServiceMethod("uiNavigation", "applySettingsFromModal");
   const resetSettingsToDefault = runtime.requireServiceMethod("uiNavigation", "resetSettingsToDefault");

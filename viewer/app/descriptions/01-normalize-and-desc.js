@@ -26,7 +26,7 @@
   const buildDeclTitle = runtime.requireServiceMethod("output", "buildDeclTitle");
   const el = runtime.requireServiceMethod("output", "el");
   const createPerformSourcePicker = runtime.requireServiceMethod("performSources", "createPerformSourcePicker");
-  const renderActiveRightPanel = runtime.requireServiceMethod("uiNavigation", "renderActiveRightPanel");
+  const refreshRightPanelAfterStateChange = runtime.requireServiceMethod("uiNavigation", "refreshRightPanelAfterStateChange");
   const jumpInputToCodeRange = runtime.requireServiceMethod("uiNavigation", "jumpInputToCodeRange");
   const findDeclSegmentIndex = runtime.requireServiceMethod("uiNavigation", "findDeclSegmentIndex");
   const start = runtime.requireServiceMethod("bootstrap", "start");
@@ -1509,8 +1509,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
 
     saveDescOverrides();
-    state.templatePreviewCache = null;
-    renderActiveRightPanel();
+    refreshRightPanelAfterStateChange();
   }
 
   function editDeclDesc(decl) {

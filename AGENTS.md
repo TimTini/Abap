@@ -20,7 +20,7 @@ This file is the local source of truth for future AI/code agents working in this
 - `PERFORM ... IF FOUND` is an optional-subroutine guard, not a condition expression; expose it as `extras.performCall.ifFound`.
 - Unary `IS` predicates (`INITIAL`, `ASSIGNED`, `BOUND`, `SUPPLIED`, `REQUESTED`) must keep right operand represented in condition model.
   - `IS NOT` is a compound comparison operator; right side stays the unary predicate (e.g. `INITIAL`), with a synthetic `SYSTEM` decl so right-side desc/finalDesc handling remains consistent.
-- `ELSE` is a sibling branch of its matching `IF`; statements after it belong to `ELSE` until `ENDIF`.
+- In legacy objects, `IF`, `ELSEIF` and `ELSE` are siblings. Each branch owns its body until the next branch or `ENDIF`. The detailed AST groups subsequent branches in `If.branches`.
 
 ## 3) Description + FinalDesc Rules
 
@@ -36,7 +36,7 @@ This file is the local source of truth for future AI/code agents working in this
 
 ## 4) Viewer Behavior Rules
 
-- In Output, condition-related values should expose all relevant decls (not only the first identifier) so users can edit left/right descriptions.
+- The Viewer exposes Template and Data tabs. Condition-related values must expose the declarations for both operands so users can edit their descriptions.
 - Keep edit keying stable (`getDeclOverrideStorageKey`) to avoid missing updates in condition-heavy nodes.
 
 ## 5) Change Workflow (Required)
@@ -186,6 +186,7 @@ This file is the local source of truth for future AI/code agents working in this
   - `viewer/app/descriptions/01-normalize-and-desc.js`: description logic and Data panel rendering.
   - `viewer/app/perform/01-perform-sources.js`: PERFORM source registry, selection, FORM subtree binding.
   - `viewer/app/template/01-path-resolver.js`: template resolver, preview, template UI, import/export helpers.
+  - `viewer/app/template/02-form-editor.js`: Template Form draft, editor controls, live preview and Excel actions.
   - `viewer/app/ui/01-navigation.js`: right-panel switching and code navigation helpers.
   - `viewer/app/parser/01-parser-controller.js`: parse flow and synthetic decl augmentation.
   - `viewer/app/bootstrap/01-bootstrap.js`: API wiring and init/start.
@@ -197,8 +198,8 @@ This file is the local source of truth for future AI/code agents working in this
 - Description/normalization (`viewer/app/descriptions/01-normalize-and-desc.js`):
   - Decl-desc normalization, edit modal flows, value-level `finalDesc`, decl panel rendering, `PERFORM` source selection + FORM binding metadata.
 
-- Output render (`viewer/app/output/01-output-render.js`):
-  - Output tree/cards, search index, gutter sync, shared render helpers, path-entry normalization (`normalizeEntryObjectForPath`).
+- Shared render helpers (`viewer/app/output/01-output-render.js`):
+  - Gutter sync, selection, shared rendering and path-entry normalization (`normalizeEntryObjectForPath`).
 
 - Template preview (`viewer/app/template/01-path-resolver.js`):
   - Template path resolution, grid/style, preview render, copy/import/export.

@@ -31,3 +31,13 @@ Một tài liệu cần đồng bộ ở lần cập nhật quy tắc tiếp the
 - Mở cả hai entrypoint qua `file://` trong Chromium offline, tắt cache, reload rồi Render input ba statement. Tab Data hiện biến và tab Template có ba block trên cả hai bản. Không có lỗi console, page error hoặc request HTTP(S).
 - Một lượt Chrome độc lập qua localhost đã đổi nguồn của FORM có ba call site, xác nhận hai selector đồng bộ, lưu/xóa mô tả trong Data, đọc lại clipboard sau Copy All, tải config và import qua giao diện trên cả hai bản. Không có request lỗi hoặc console error. Môi trường localhost ghi nhận request do AdGuard chèn. Lượt `file://` offline nêu trên kiểm riêng ứng dụng khi ngắt mạng.
 - Ba subagent `gpt-5.6-luna` ở effort `high` phụ trách parser, Viewer và harness. Có review chéo diff sau khi sửa. Nhánh bàn giao cục bộ là `codex/abap-architecture-review`.
+
+## Áp dụng bốn đề xuất sau review
+
+Mốc đầu 4c94683. Phạm vi gồm cây ELSEIF, method có namespace, Template Form editor và cập nhật preview khi đổi nguồn hoặc mô tả. Kiểm từng contract trước khi build lại cả hai entrypoint.
+
+Đã thực hiện cả bốn thay đổi trong r98. Parser có regression cho cả legacy objects và AST. Resolver giảm từ 9.722 xuống 7.824 dòng, editor có file riêng. Data và PERFORM dùng chung bước xóa cache rồi render, PERFORM giữ riêng việc dựng lại cây và cập nhật gutter.
+
+- Parser 111/111, fast 232/232, full 242/242. Tám fixture giữ nguyên thứ tự, loại và ID của 893 statement. Kiểm 80 cây nhánh lồng sinh với seed 20261202 trên parser thực tế. Chưa chạy prover.
+- Kiểm Chromium qua file:// trên hai bản split/inline. Back bỏ draft, Apply lưu draft, clipboard Excel copy/paste và áp lại dữ liệu thành công. Ba selector FORM đồng bộ sang gv_second, vị trí cuộn giữ 534 px, gutter còn đích ở dòng 8. Save/clear mô tả trong Data cập nhật nội dung Template.
+- Kiểm độ mới của sample, config và HTML inline. Review chéo phát hiện thiếu binding gutter khi đổi nguồn; đã sửa và chạy lại regression lẫn trình duyệt. Không chạy SAP hoặc ứng dụng Excel desktop.

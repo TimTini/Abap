@@ -26,6 +26,7 @@ const expectedScriptSrcs = [
   "./app/perform/01-perform-sources.js",
   "./app/template/00-excel-roundtrip.js",
   "./app/template/01-path-resolver.js",
+  "./app/template/02-form-editor.js",
   "./app/ui/01-navigation.js",
   "./app/parser/01-parser-controller.js",
   "./app/bootstrap/01-bootstrap.js",

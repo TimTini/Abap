@@ -27,6 +27,7 @@ const expectedServices = [
   "performSources",
   "templateExcel",
   "template",
+  "templateFormEditor",
   "uiNavigation",
   "parserController",
   "bootstrap"
@@ -91,6 +92,7 @@ defineFocusedTest(test, "runtime loader contracts", ["loader"], async (t) => {
       "viewer/app/perform/01-perform-sources.js",
       "viewer/app/template/00-excel-roundtrip.js",
       "viewer/app/template/01-path-resolver.js",
+      "viewer/app/template/02-form-editor.js",
       "viewer/app/ui/01-navigation.js",
       "viewer/app/parser/01-parser-controller.js",
       "viewer/app/bootstrap/01-bootstrap.js",

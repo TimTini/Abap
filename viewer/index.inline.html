@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.02-r97">
-  <meta name="abap-viewer-updated-at" content="2026-12-02T12:31:12+07:00">
-  <meta name="abap-viewer-updated-note" content="Render ABAP directly from its statement model.">
+  <meta name="abap-viewer-version" content="v2026.12.02-r98">
+  <meta name="abap-viewer-updated-at" content="2026-12-02T13:09:04+07:00">
+  <meta name="abap-viewer-updated-note" content="Keep ELSEIF bodies together and recognize namespaced method calls.">
   <title>ABAP Parser Viewer</title>
     <style>
 /* inlined from: ./styles/viewer.css */
@@ -2263,6 +2263,15 @@
 
   const registeredConfigs = [];
   const genericGrammarConfigs = new Map();
+  const ABAP_IDENTIFIER_PATTERN = "(?:[A-Za-z_][A-Za-z0-9_]*|\\/[A-Za-z0-9_]+\\/[A-Za-z_][A-Za-z0-9_]*)";
+  const ABAP_STATIC_METHOD_CALL_PATTERN = new RegExp(
+    `^(${ABAP_IDENTIFIER_PATTERN}=>${ABAP_IDENTIFIER_PATTERN}(?:~${ABAP_IDENTIFIER_PATTERN})?)\\s*\\(([\\s\\S]*)\\)$`,
+    "i"
+  );
+  const ABAP_METHOD_CALL_TARGET_PATTERN = new RegExp(
+    `^((?:<[^>]+>|${ABAP_IDENTIFIER_PATTERN})(?:->|=>)(?:${ABAP_IDENTIFIER_PATTERN}~)?${ABAP_IDENTIFIER_PATTERN})\\s*\\(`,
+    "i"
+  );
   const declarationCommentObjects = new Set([
     "CLASS-DATA",
     "CLASS-METHODS",
@@ -3428,11 +3437,11 @@
       const statementStart = getStatementStartKeyword(statement.raw);
       let currentFrame = stack.length ? stack[stack.length - 1] : null;
       const startsElseSibling = Boolean(
-        statementStart === "ELSE"
+        ["ELSE", "ELSEIF"].includes(statementStart)
         && currentFrame
         && currentFrame.endKeyword === "ENDIF"
         && currentFrame.node
-        && currentFrame.node.objectType === "IF"
+        && ["IF", "ELSEIF"].includes(currentFrame.node.objectType)
       );
 
       if (startsElseSibling) {
@@ -3465,7 +3474,7 @@
         if (statementSegmentIndex !== null && node && typeof node === "object" && node.segmentIndex === undefined) {
           node.segmentIndex = statementSegmentIndex;
         }
-        if (startsElseSibling && node.objectType === "ELSE" && !node.block) {
+        if (startsElseSibling && ["ELSE", "ELSEIF"].includes(node.objectType) && !node.block) {
           node.block = {
             endKeyword: "ENDIF",
             endRaw: "",
@@ -3619,7 +3628,8 @@
   }
 
   function isStaticMethodCallStatement(raw) {
-    return /^[A-Za-z_][A-Za-z0-9_]*=>[A-Za-z_][A-Za-z0-9_]*(?:~[A-Za-z_][A-Za-z0-9_]*)?\s*\([\s\S]*\)\s*\.?$/.test(String(raw || "").trim());
+    const text = String(raw || "").trim().replace(/\.\s*$/, "");
+    return ABAP_STATIC_METHOD_CALL_PATTERN.test(text);
   }
 
   function getOrderedMatchingConfigs(tokens, configs, raw) {
@@ -7255,9 +7265,7 @@
       callExpr = assignmentMatch[2].trim();
     }
 
-    const staticCallMatch = callExpr.match(
-      /^([A-Za-z_][A-Za-z0-9_]*=>[A-Za-z_][A-Za-z0-9_]*(?:~[A-Za-z_][A-Za-z0-9_]*)?)\s*\(([\s\S]*)\)$/i
-    );
+    const staticCallMatch = ABAP_STATIC_METHOD_CALL_PATTERN.exec(callExpr);
     if (staticCallMatch) {
       const argsRaw = staticCallMatch[2].trim();
       return {
@@ -7269,9 +7277,7 @@
       };
     }
 
-    const targetMatch = callExpr.match(
-      /^((?:<[^>]+>|[A-Za-z_][A-Za-z0-9_]*)(?:->|=>)(?:[A-Za-z_][A-Za-z0-9_]*~)?[A-Za-z_][A-Za-z0-9_]*)\s*\(/i
-    );
+    const targetMatch = ABAP_METHOD_CALL_TARGET_PATTERN.exec(callExpr);
     if (!targetMatch) {
       return null;
     }
@@ -13724,6 +13730,7 @@ const els = {
     SETTINGS_STORAGE_KEY_V1,
     TABLES_FILTER_MIGRATION_STORAGE_KEY,
     TEMPLATE_CONFIG_STORAGE_KEY_V1,
+    TEMPLATE_FORM_EDITOR_PCT_STORAGE_KEY_V1: "abap-parser-viewer.templateFormEditorPct.v1",
     THEME_STORAGE_KEY_V1,
     LAYOUT_SPLIT_STORAGE_KEY_V1,
     LAYOUT_SPLIT_DEFAULT,
@@ -15029,7 +15036,7 @@ function isValueLikeEntryObject(value) {
   const buildDeclTitle = runtime.requireServiceMethod("output", "buildDeclTitle");
   const el = runtime.requireServiceMethod("output", "el");
   const createPerformSourcePicker = runtime.requireServiceMethod("performSources", "createPerformSourcePicker");
-  const renderActiveRightPanel = runtime.requireServiceMethod("uiNavigation", "renderActiveRightPanel");
+  const refreshRightPanelAfterStateChange = runtime.requireServiceMethod("uiNavigation", "refreshRightPanelAfterStateChange");
   const jumpInputToCodeRange = runtime.requireServiceMethod("uiNavigation", "jumpInputToCodeRange");
   const findDeclSegmentIndex = runtime.requireServiceMethod("uiNavigation", "findDeclSegmentIndex");
   const start = runtime.requireServiceMethod("bootstrap", "start");
@@ -16512,8 +16519,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
 
     saveDescOverrides();
-    state.templatePreviewCache = null;
-    renderActiveRightPanel();
+    refreshRightPanelAfterStateChange();
   }
 
   function editDeclDesc(decl) {
@@ -17314,12 +17320,12 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   const { RENDER_TREE_OPTIONS } = constants;
   const getFirstValueFromValues = runtime.requireServiceMethod("runtimeState", "getFirstValueFromValues");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
-  const refreshInputGutterTargets = runtime.requireServiceMethod("output", "refreshInputGutterTargets");
   const el = runtime.requireServiceMethod("output", "el");
   const getPerformFormalParamKey = runtime.requireServiceMethod("descriptions", "getPerformFormalParamKey");
   const cloneDeclWithPerformChainOverride = runtime.requireServiceMethod("descriptions", "cloneDeclWithPerformChainOverride");
   const captureTemplateViewportAnchor = runtime.requireServiceMethod("template", "captureTemplateViewportAnchor");
-  const renderActiveRightPanel = runtime.requireServiceMethod("uiNavigation", "renderActiveRightPanel");
+  const refreshRightPanelAfterStateChange = runtime.requireServiceMethod("uiNavigation", "refreshRightPanelAfterStateChange");
+  const refreshInputGutterTargets = runtime.requireServiceMethod("output", "refreshInputGutterTargets");
   const createSyntheticStructFieldDecl = runtime.requireServiceMethod("parserController", "createSyntheticStructFieldDecl");
 var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
@@ -18083,15 +18089,12 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     registry.suggestionContextByFormUpper.delete(upper);
 
     state.pendingTemplateViewportAnchor = templateAnchor;
-    state.templatePreviewCache = null;
     state.renderObjects = buildRenderableObjects(registry.rawRoots, {
       ...RENDER_TREE_OPTIONS,
       performSourceRegistry: registry
     });
-    renderActiveRightPanel();
-    if (typeof refreshInputGutterTargets === "function") {
-      refreshInputGutterTargets();
-    }
+    refreshRightPanelAfterStateChange();
+    refreshInputGutterTargets();
     return true;
   }
 
@@ -19344,6 +19347,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     DESC_STORAGE_KEY_LEGACY_V1,
     SETTINGS_STORAGE_KEY_V1,
     TEMPLATE_CONFIG_STORAGE_KEY_V1,
+    TEMPLATE_FORM_EDITOR_PCT_STORAGE_KEY_V1,
     THEME_STORAGE_KEY_V1,
     LAYOUT_SPLIT_STORAGE_KEY_V1,
     LAYOUT_SPLIT_MIN,
@@ -19364,7 +19368,6 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   const mergeMissingDefaultTemplatesInPlace = runtime.requireServiceMethod("runtimeState", "mergeMissingDefaultTemplatesInPlace");
   const normalizeTemplateAliasToken = runtime.requireServiceMethod("runtimeState", "normalizeTemplateAliasToken");
   const parseRangeKey = runtime.requireServiceMethod("runtimeState", "parseRangeKey");
-  const isTemplateOptionConfigKey = runtime.requireServiceMethod("runtimeState", "isTemplateOptionConfigKey");
   const validateTemplateConfig = runtime.requireServiceMethod("runtimeState", "validateTemplateConfig");
   const saveTemplateConfig = runtime.requireServiceMethod("runtimeState", "saveTemplateConfig");
   const normalizeTheme = runtime.requireServiceMethod("runtimeState", "normalizeTheme");
@@ -19418,8 +19421,11 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   const jumpInputToCodeRange = runtime.requireServiceMethod("uiNavigation", "jumpInputToCodeRange");
   const createSyntheticStructFieldDecl = runtime.requireServiceMethod("parserController", "createSyntheticStructFieldDecl");
   const start = runtime.requireServiceMethod("bootstrap", "start");
+  const applyTemplateFormEditorPct = runtime.requireServiceMethod("templateFormEditor", "applyTemplateFormEditorPct");
+  const loadTemplateFormEditorPct = runtime.requireServiceMethod("templateFormEditor", "loadTemplateFormEditorPct");
+  const normalizeTemplateFormEditorPct = runtime.requireServiceMethod("templateFormEditor", "normalizeTemplateFormEditorPct");
+  const openTemplateConfigModal = runtime.requireServiceMethod("templateFormEditor", "openTemplateConfigModal");
 const TEMPLATE_GUI_FILTER_STORAGE_KEY_V1 = "abap-parser-viewer.templateGuiHiddenObjectTypes.v1";
-  const TEMPLATE_FORM_EDITOR_PCT_STORAGE_KEY_V1 = "abap-parser-viewer.templateFormEditorPct.v1";
   const VIEWER_CONFIG_KIND_V1 = "abap-viewer-config";
   const VIEWER_CONFIG_VERSION_V1 = 1;
   const VIEWER_CONFIG_SECTION_DEFS_V1 = Object.freeze([
@@ -19431,7 +19437,6 @@ const TEMPLATE_GUI_FILTER_STORAGE_KEY_V1 = "abap-parser-viewer.templateGuiHidden
   ]);
   let activeTemplateDynamicModal = null;
   let templateFilterModalControls = null;
-  let activeTemplateFormSplitController = null;
 
 var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   var TEMPLATE_ROW_DECLS_META_KEY_TEMPLATE = "__abapTemplateRowDecls";
@@ -25273,53 +25278,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
 
 
-  function normalizeTemplateFormEditorPct(value) {
-    const numeric = Number(value);
-    if (!Number.isFinite(numeric) || numeric < 22 || numeric > 78) {
-      return 58;
-    }
-    return Math.round(numeric);
-  }
-
-
-
-  function loadTemplateFormEditorPct() {
-    const current = Number(state.templateFormEditorPct);
-    if (Number.isFinite(current) && current >= 22 && current <= 78) {
-      return Math.round(current);
-    }
-
-    let saved = null;
-    try {
-      saved = localStorage.getItem(TEMPLATE_FORM_EDITOR_PCT_STORAGE_KEY_V1);
-    } catch {
-      saved = null;
-    }
-    const normalized = normalizeTemplateFormEditorPct(saved);
-    state.templateFormEditorPct = normalized;
-    return normalized;
-  }
-
-
-
-  function applyTemplateFormEditorPct(value, options) {
-    const opts = options && typeof options === "object" ? options : {};
-    const normalized = normalizeTemplateFormEditorPct(value);
-    state.templateFormEditorPct = normalized;
-
-    if (activeTemplateFormSplitController && typeof activeTemplateFormSplitController.apply === "function") {
-      activeTemplateFormSplitController.apply(normalized);
-    }
-
-    if (opts.save === false) {
-      return normalized;
-    }
-    localStorage.setItem(TEMPLATE_FORM_EDITOR_PCT_STORAGE_KEY_V1, String(normalized));
-    return normalized;
-  }
-
-
-
   function getSelectedViewerConfigSectionDefs(sectionKeys) {
     const requested = new Set(Array.isArray(sectionKeys) ? sectionKeys.map((key) => String(key || "")) : []);
     return VIEWER_CONFIG_SECTION_DEFS_V1.filter((section) => requested.has(section.key));
@@ -26161,6 +26119,1118 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   }
 
 
+
+  function openTemplateCellUnifiedEditModal(options) {
+    const opts = options && typeof options === "object" ? options : {};
+    const metadata = opts.metadata && typeof opts.metadata === "object" ? opts.metadata : {};
+    const textPart = opts.textPart && typeof opts.textPart === "object" ? opts.textPart : {};
+    const descPart = opts.descPart && typeof opts.descPart === "object" ? opts.descPart : {};
+    const provenance = descPart.provenance && typeof descPart.provenance === "object"
+      ? descPart.provenance
+      : {};
+
+    const templateKey = String(textPart.templateKey || "").trim();
+    const rangeKey = String(textPart.rangeKey || "").trim();
+    const objectType = String(textPart.objectType || metadata.objectType || "").trim();
+    const currentText = String(textPart.currentText === undefined || textPart.currentText === null ? "" : textPart.currentText);
+    const onSaveText = typeof textPart.onSaveText === "function" ? textPart.onSaveText : null;
+
+    const legacyDecl = descPart.decl && typeof descPart.decl === "object" ? descPart.decl : null;
+    const token = String(descPart.token || "").trim();
+    const currentDesc = String(descPart.currentDesc === undefined || descPart.currentDesc === null ? "" : descPart.currentDesc);
+    const skipNormalize = Boolean(descPart.skipNormalize);
+    const onSaveDesc = typeof descPart.onSaveDesc === "function" ? descPart.onSaveDesc : null;
+    const normalizeEnabled = Boolean(state && state.settings && state.settings.normalizeDeclDesc);
+    const descResolutionStatus = String(
+      descPart.status || provenance.status || metadata.status || ""
+    ).trim();
+    const descReasonCode = String(
+      descPart.reasonCode || provenance.reasonCode || metadata.reasonCode || ""
+    ).trim().toUpperCase().replace(/[\s-]+/g, "_");
+    const descSourcePath = String(
+      descPart.sourcePath || provenance.sourcePath || metadata.sourcePath || ""
+    ).trim();
+
+    const getUnavailableDescriptionMessage = () => {
+      const reasonCode = descReasonCode || (
+        descResolutionStatus.toUpperCase() === "ERROR" ? "RESOLUTION_ERROR" : "MISSING_PROVENANCE"
+      );
+      const messages = {
+        STATIC_TEXT: "Description không áp dụng cho static text.",
+        LITERAL_NO_DECL: "Literal, số hoặc wildcard không có declaration.",
+        NON_DECL_SCHEMA_VALUE: "Schema, type hoặc routine name không phải data operand.",
+        UNRESOLVED_TEMPLATE_PATH: "Template path không resolve được.",
+        UNBOUND_IDENTIFIER: "Data operand chưa được bind với declaration.",
+        MISSING_PROVENANCE: "Cell có giá trị nhưng thiếu provenance.",
+        RESOLUTION_ERROR: "Resolver phát sinh lỗi khi xác định declaration."
+      };
+      if (Object.prototype.hasOwnProperty.call(messages, reasonCode)) {
+        return messages[reasonCode];
+      }
+      if (rawDeclCandidates.length && !onSaveDesc) {
+        return "Không thể lưu Description vì chức năng lưu declaration không khả dụng.";
+      }
+      return messages.MISSING_PROVENANCE;
+    };
+
+    const normalizeDescValueForModal = (decl, value, noNormalize) => {
+      const raw = String(value === undefined || value === null ? "" : value);
+      if (!raw) {
+        return "";
+      }
+      if (!normalizeEnabled || noNormalize) {
+        return raw;
+      }
+      if (typeof normalizeDeclDescText === "function") {
+        const normalized = String(normalizeDeclDescText(decl, raw) || "");
+        return normalized || raw;
+      }
+      return raw;
+    };
+
+    const getDeclOverrideEntrySafeByDecl = (decl) => {
+      if (!decl || typeof decl !== "object") {
+        return { text: "", noNormalize: false };
+      }
+      if (typeof getDeclOverrideEntry === "function") {
+        try {
+          const entry = getDeclOverrideEntry(decl);
+          if (entry && typeof entry === "object") {
+            return { text: String(entry.text || ""), noNormalize: Boolean(entry.noNormalize) };
+          }
+        } catch {
+          // fallback below
+        }
+      }
+      let key = "";
+      if (typeof getDeclOverrideStorageKey === "function") {
+        try {
+          key = String(getDeclOverrideStorageKey(decl) || "").trim();
+        } catch {
+          key = "";
+        }
+      }
+      if (!key || !state || !state.descOverrides || !Object.prototype.hasOwnProperty.call(state.descOverrides, key)) {
+        return { text: "", noNormalize: false };
+      }
+      const raw = state.descOverrides[key];
+      if (typeof raw === "string") {
+        return { text: raw, noNormalize: false };
+      }
+      if (raw && typeof raw === "object") {
+        return { text: String(raw.text || ""), noNormalize: Boolean(raw.noNormalize) };
+      }
+      return { text: "", noNormalize: false };
+    };
+
+    const isStructFieldDeclForModal = (decl) => {
+      if (!decl || typeof decl !== "object") {
+        return false;
+      }
+      if (typeof isStructFieldDecl === "function") {
+        try {
+          return Boolean(isStructFieldDecl(decl));
+        } catch {
+          // fallback below
+        }
+      }
+      return String(decl.objectType || "").trim().toUpperCase() === "STRUCT_FIELD";
+    };
+
+    const buildStructDeclFromFieldDeclSafe = (decl) => {
+      if (!decl || typeof decl !== "object") {
+        return null;
+      }
+      if (typeof buildStructDeclFromFieldDecl === "function") {
+        try {
+          const resolved = buildStructDeclFromFieldDecl(decl);
+          if (resolved && typeof resolved === "object") {
+            return resolved;
+          }
+        } catch {
+          // fallback below
+        }
+      }
+      if (!decl.scopeLabel || !decl.structName) {
+        return null;
+      }
+      return {
+        id: decl.structId || null,
+        objectType: decl.structObjectType || decl.objectType || "STRUCT",
+        name: String(decl.structName || ""),
+        file: decl.file || "",
+        lineStart: decl.structLineStart || null,
+        raw: decl.structRaw || "",
+        comment: decl.structComment || decl.structTypeComment || "",
+        scopeId: decl.scopeId || 0,
+        scopeLabel: decl.scopeLabel || "",
+        scopeType: decl.scopeType || "",
+        scopeName: decl.scopeName || ""
+      };
+    };
+
+    const getEffectiveDescSafe = (decl) => {
+      if (!decl || typeof decl !== "object") {
+        return "";
+      }
+      if (typeof getEffectiveDeclDesc === "function") {
+        try {
+          return String(getEffectiveDeclDesc(decl) || "");
+        } catch {
+          return "";
+        }
+      }
+      return "";
+    };
+
+    const getAtomicEffectiveDescSafe = (decl) => {
+      if (!decl || typeof decl !== "object") {
+        return "";
+      }
+      if (typeof getEffectiveDeclAtomicDescNormalized === "function") {
+        try {
+          return String(getEffectiveDeclAtomicDescNormalized(decl) || "");
+        } catch {
+          // fallback below
+        }
+      }
+      return getEffectiveDescSafe(decl);
+    };
+
+    const stripStructPrefixForModalItemText = (itemText, structName) => {
+      const raw = String(itemText || "").trim();
+      if (!raw) {
+        return "";
+      }
+      const struct = String(structName || "").trim();
+      if (!struct) {
+        return raw;
+      }
+      const prefix = `${struct.toUpperCase()}-`;
+      if (raw.toUpperCase().startsWith(prefix)) {
+        return raw.slice(struct.length + 1).trim();
+      }
+      return raw;
+    };
+
+    const isPerformTraceableDeclForModal = (decl) => {
+      if (!decl || typeof decl !== "object") {
+        return false;
+      }
+      const objectType = String(decl.objectType || "").toUpperCase();
+      if (objectType === "FORM_PARAM") {
+        return true;
+      }
+      return objectType === "STRUCT_FIELD"
+        && String(decl.structObjectType || "").toUpperCase() === "FORM_PARAM"
+        && String(decl.structName || "").trim() !== ""
+        && String(decl.fieldPath || "").trim() !== "";
+    };
+
+    // One PERFORM param chain (root + FORM_PARAM[+nested]) — not unrelated left/right operands.
+    const isSinglePerformTraceFamilyCandidates = (candidates) => {
+      const decls = (Array.isArray(candidates) ? candidates : [])
+        .map((candidate) => (candidate && candidate.decl && typeof candidate.decl === "object" ? candidate.decl : null))
+        .filter(Boolean);
+      if (decls.length < 2) {
+        return false;
+      }
+      const formParams = decls.filter(isPerformTraceableDeclForModal);
+      if (!formParams.length) {
+        return false;
+      }
+      const roots = decls.filter((decl) => !isPerformTraceableDeclForModal(decl));
+      if (roots.length > 1) {
+        return false;
+      }
+      return formParams.length + roots.length === decls.length;
+    };
+
+    // Never persist shared FORM_PARAM keys — they collide across multiple PERFORM sources.
+    const getPerformTraceChainSaveDecls = (candidates) => {
+      return (Array.isArray(candidates) ? candidates : [])
+        .map((candidate) => (candidate && candidate.decl && typeof candidate.decl === "object" ? candidate.decl : null))
+        .filter((decl) => decl && !isPerformTraceableDeclForModal(decl));
+    };
+
+    const normalizeDeclCandidate = (candidate, index) => {
+      if (!candidate || typeof candidate !== "object") {
+        return null;
+      }
+      const decl = candidate.decl && typeof candidate.decl === "object"
+        ? candidate.decl
+        : (candidate.objectType && candidate.name ? candidate : null);
+      if (!decl) {
+        return null;
+      }
+      let declKey = String(candidate.declKey || "").trim();
+      if (typeof getDeclOverrideStorageKey === "function") {
+        const storageKey = String(getDeclOverrideStorageKey(decl) || "").trim();
+        declKey = storageKey || declKey;
+      }
+      const techName = typeof getDeclTechName === "function"
+        ? getDeclTechName(decl)
+        : String(decl.name || "");
+      const scopeLabel = String(decl.scopeLabel || "").trim();
+      const fallbackLabel = scopeLabel
+        ? `${techName || "(unknown)"} @ ${scopeLabel}`
+        : `${techName || "(unknown)"}`;
+      return {
+        decl,
+        declKey: declKey || `idx:${index}`,
+        label: String(candidate.label || fallbackLabel),
+        currentDesc: String(candidate.currentDesc === undefined || candidate.currentDesc === null ? "" : candidate.currentDesc),
+        skipNormalize: Boolean(candidate.skipNormalize),
+        selected: candidate.selected === true
+      };
+    };
+
+    const buildDescDraftForCandidate = (candidate) => {
+      const decl = candidate && candidate.decl && typeof candidate.decl === "object" ? candidate.decl : null;
+      if (!decl) {
+        return {
+          mode: "single",
+          text: String(candidate && candidate.currentDesc ? candidate.currentDesc : ""),
+          skipNormalize: Boolean(candidate && candidate.skipNormalize),
+          initialText: String(candidate && candidate.currentDesc ? candidate.currentDesc : ""),
+          initialSkipNormalize: Boolean(candidate && candidate.skipNormalize)
+        };
+      }
+
+      const itemEntry = getDeclOverrideEntrySafeByDecl(decl);
+      const itemDisplayRaw = itemEntry.text
+        ? normalizeDescValueForModal(decl, itemEntry.text, itemEntry.noNormalize)
+        : (String(candidate && candidate.currentDesc ? candidate.currentDesc : "") || getAtomicEffectiveDescSafe(decl));
+      const itemDisplay = stripStructPrefixForModalItemText(itemDisplayRaw, String(decl.structName || ""));
+
+      if (String(candidate && candidate.declKey || "").startsWith("PERFORM_CHAIN:")) {
+        return {
+          mode: "single",
+          text: itemDisplay,
+          skipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize)),
+          initialText: String(itemDisplay || ""),
+          initialSkipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize))
+        };
+      }
+
+      if (!isStructFieldDeclForModal(decl)) {
+        return {
+          mode: "single",
+          text: itemDisplay,
+          skipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize)),
+          initialText: String(itemDisplay || ""),
+          initialSkipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize))
+        };
+      }
+
+      const structDecl = buildStructDeclFromFieldDeclSafe(decl);
+      const structKey = structDecl && typeof getDeclOverrideStorageKey === "function"
+        ? String(getDeclOverrideStorageKey(structDecl) || "")
+        : "";
+      const itemKey = typeof getDeclOverrideStorageKey === "function"
+        ? String(getDeclOverrideStorageKey(decl) || "")
+        : String(candidate && candidate.declKey ? candidate.declKey : "");
+      if (!structDecl || !structKey || !itemKey) {
+        return {
+          mode: "single",
+          text: itemDisplay,
+          skipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize)),
+          initialText: String(itemDisplay || ""),
+          initialSkipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize))
+        };
+      }
+
+      const structEntry = getDeclOverrideEntrySafeByDecl(structDecl);
+      const structDisplay = structEntry.text
+        ? normalizeDescValueForModal(structDecl, structEntry.text, false)
+        : getEffectiveDescSafe(structDecl);
+
+      return {
+        mode: "structField",
+        structDecl,
+        itemDecl: decl,
+        structKey,
+        itemKey,
+        structText: String(structDisplay || ""),
+        itemText: String(itemDisplay || ""),
+        skipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize)),
+        initialStructText: String(structDisplay || ""),
+        initialItemText: String(itemDisplay || ""),
+        initialSkipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize))
+      };
+    };
+
+    const rawDeclCandidates = Array.isArray(descPart.declCandidates)
+      ? descPart.declCandidates
+      : [];
+    let declCandidates = rawDeclCandidates
+      .map((candidate, index) => normalizeDeclCandidate(candidate, index))
+      .filter(Boolean);
+
+    const uniqueDeclCandidates = [];
+    const seenDeclCandidateKeys = new Set();
+    for (const candidate of declCandidates) {
+      const groupKey = String(candidate && candidate.declKey || "").trim();
+      if (groupKey && seenDeclCandidateKeys.has(groupKey)) {
+        continue;
+      }
+      if (groupKey) {
+        seenDeclCandidateKeys.add(groupKey);
+      }
+      uniqueDeclCandidates.push(candidate);
+    }
+    declCandidates = uniqueDeclCandidates;
+
+    if (!declCandidates.length && legacyDecl) {
+      declCandidates = [{
+        decl: legacyDecl,
+        declKey: (typeof getDeclOverrideStorageKey === "function" ? String(getDeclOverrideStorageKey(legacyDecl) || "") : "") || "idx:0",
+        label: (() => {
+          const name = typeof getDeclTechName === "function" ? getDeclTechName(legacyDecl) : String(legacyDecl.name || "");
+          const scope = String(legacyDecl.scopeLabel || "").trim();
+          return scope ? `${name || "(unknown)"} @ ${scope}` : `${name || "(unknown)"}`;
+        })(),
+        currentDesc,
+        skipNormalize,
+        selected: true
+      }];
+    }
+
+    const hasDecl = Boolean(declCandidates.length && onSaveDesc);
+    const showDeclTargetSelect = hasDecl && declCandidates.length > 1;
+    const modal = openTemplateDynamicModal("Edit Template Cell", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "secondary";
+    saveBtn.textContent = "Save";
+    modal.actions.prepend(saveBtn);
+
+    const hint = document.createElement("div");
+    hint.className = "muted";
+    hint.style.marginBottom = "8px";
+    hint.textContent = [
+      objectType ? `Object: ${objectType}` : "",
+      templateKey ? `Template: ${templateKey}` : "",
+      rangeKey ? `Range: ${rangeKey}` : "",
+      token ? `Token: ${token}` : "",
+      descResolutionStatus ? `Status: ${descResolutionStatus}` : "",
+      descSourcePath ? `Source path: ${descSourcePath}` : ""
+    ].filter(Boolean).join(" • ");
+    modal.body.appendChild(hint);
+
+    const errorEl = document.createElement("div");
+    errorEl.className = "template-error";
+    errorEl.style.display = "none";
+    modal.body.appendChild(errorEl);
+
+    const tabBar = document.createElement("div");
+    tabBar.className = "modal-actions";
+    tabBar.style.marginBottom = "8px";
+    modal.body.appendChild(tabBar);
+
+    const descTabBtn = document.createElement("button");
+    descTabBtn.type = "button";
+    descTabBtn.className = "secondary";
+    descTabBtn.textContent = "Description";
+    tabBar.appendChild(descTabBtn);
+
+    const textTabBtn = document.createElement("button");
+    textTabBtn.type = "button";
+    textTabBtn.className = "secondary";
+    textTabBtn.textContent = "Template Text";
+    tabBar.appendChild(textTabBtn);
+
+    const tabContent = document.createElement("div");
+    modal.body.appendChild(tabContent);
+
+    let activeTab = "desc";
+    let textValue = currentText;
+    let activeTextarea = null;
+    let activeStructTextarea = null;
+    let activeItemTextarea = null;
+    let activeSkipCheckbox = null;
+    const descDraftByKey = new Map();
+    for (const candidate of declCandidates) {
+      descDraftByKey.set(candidate.declKey, buildDescDraftForCandidate(candidate));
+    }
+
+    let selectedDeclIndex = declCandidates.findIndex((candidate) => candidate.selected === true);
+    if (selectedDeclIndex < 0) {
+      selectedDeclIndex = 0;
+    }
+
+    const getSelectedDeclCandidate = () => {
+      if (!declCandidates.length) {
+        return null;
+      }
+      const safeIndex = Math.max(0, Math.min(declCandidates.length - 1, selectedDeclIndex));
+      return declCandidates[safeIndex] || null;
+    };
+
+    const getDescDraft = () => {
+      const selected = getSelectedDeclCandidate();
+      if (!selected) {
+        return {
+          mode: "single",
+          text: "",
+          skipNormalize: false,
+          initialText: "",
+          initialSkipNormalize: false
+        };
+      }
+      const existing = descDraftByKey.get(selected.declKey);
+      if (existing && typeof existing === "object") {
+        if (existing.mode === "structField") {
+          return {
+            mode: "structField",
+            structDecl: existing.structDecl || null,
+            itemDecl: existing.itemDecl || selected.decl,
+            structKey: String(existing.structKey || ""),
+            itemKey: String(existing.itemKey || selected.declKey || ""),
+            structText: String(existing.structText || ""),
+            itemText: String(existing.itemText || ""),
+            skipNormalize: Boolean(existing.skipNormalize),
+            initialStructText: String(existing.initialStructText || ""),
+            initialItemText: String(existing.initialItemText || ""),
+            initialSkipNormalize: Boolean(existing.initialSkipNormalize)
+          };
+        }
+        return {
+          mode: "single",
+          text: String(existing.text || ""),
+          skipNormalize: Boolean(existing.skipNormalize),
+          initialText: String(existing.initialText || ""),
+          initialSkipNormalize: Boolean(existing.initialSkipNormalize)
+        };
+      }
+      const draft = buildDescDraftForCandidate(selected);
+      descDraftByKey.set(selected.declKey, draft);
+      return draft;
+    };
+
+    const setDescDraft = (patch) => {
+      const selected = getSelectedDeclCandidate();
+      if (!selected) {
+        return;
+      }
+      const current = getDescDraft();
+      if (current.mode === "structField") {
+        descDraftByKey.set(selected.declKey, {
+          ...current,
+          structText: patch && Object.prototype.hasOwnProperty.call(patch, "structText")
+            ? String(patch.structText || "")
+            : String(current.structText || ""),
+          itemText: patch && Object.prototype.hasOwnProperty.call(patch, "itemText")
+            ? String(patch.itemText || "")
+            : String(current.itemText || ""),
+          skipNormalize: patch && Object.prototype.hasOwnProperty.call(patch, "skipNormalize")
+            ? Boolean(patch.skipNormalize)
+            : Boolean(current.skipNormalize)
+        });
+        return;
+      }
+      descDraftByKey.set(selected.declKey, {
+        mode: "single",
+        text: patch && Object.prototype.hasOwnProperty.call(patch, "text") ? String(patch.text || "") : String(current.text || ""),
+        skipNormalize: patch && Object.prototype.hasOwnProperty.call(patch, "skipNormalize") ? Boolean(patch.skipNormalize) : Boolean(current.skipNormalize),
+        initialText: String(current.initialText || ""),
+        initialSkipNormalize: Boolean(current.initialSkipNormalize)
+      });
+    };
+
+    const syncActiveInputState = () => {
+      if (activeTab === "text" && activeTextarea) {
+        textValue = String(activeTextarea.value || "");
+      }
+      if (activeTab !== "desc") {
+        return;
+      }
+      const draft = getDescDraft();
+      if (draft.mode === "structField") {
+        setDescDraft({
+          structText: activeStructTextarea ? String(activeStructTextarea.value || "") : String(draft.structText || ""),
+          itemText: activeItemTextarea ? String(activeItemTextarea.value || "") : String(draft.itemText || ""),
+          skipNormalize: activeSkipCheckbox ? Boolean(activeSkipCheckbox.checked) : Boolean(draft.skipNormalize)
+        });
+        return;
+      }
+      if (activeTextarea) {
+        setDescDraft({ text: String(activeTextarea.value || "") });
+      }
+    };
+
+    const bindEditorHotkeys = (textarea, onEscape) => {
+      textarea.addEventListener("keydown", (ev) => {
+        if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+          ev.preventDefault();
+          submit();
+        }
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          onEscape();
+        }
+      });
+    };
+
+    const setActiveTabStyles = () => {
+      textTabBtn.style.fontWeight = activeTab === "text" ? "700" : "400";
+      descTabBtn.style.fontWeight = activeTab === "desc" ? "700" : "400";
+    };
+
+    const renderActiveTab = () => {
+      tabContent.replaceChildren();
+      setActiveTabStyles();
+      activeTextarea = null;
+      activeStructTextarea = null;
+      activeItemTextarea = null;
+      activeSkipCheckbox = null;
+
+      if (activeTab === "text") {
+        const textLabel = document.createElement("div");
+        textLabel.className = "muted";
+        textLabel.style.marginBottom = "6px";
+        textLabel.textContent = "Template Text";
+        tabContent.appendChild(textLabel);
+
+        const textArea = document.createElement("textarea");
+        textArea.className = "template-config-json";
+        textArea.spellcheck = false;
+        textArea.placeholder = "Cell text...";
+        textArea.value = textValue;
+        tabContent.appendChild(textArea);
+        activeTextarea = textArea;
+        bindEditorHotkeys(textArea, closeTemplateDynamicModal);
+        setTimeout(() => {
+          textArea.focus();
+          textArea.setSelectionRange(0, textArea.value.length);
+        }, 0);
+        return;
+      }
+
+      const descLabel = document.createElement("div");
+      descLabel.className = "muted";
+      descLabel.style.marginBottom = "6px";
+      descLabel.textContent = "Description";
+      tabContent.appendChild(descLabel);
+
+      const descInfo = document.createElement("div");
+      descInfo.className = "muted";
+      descInfo.style.marginBottom = "6px";
+      tabContent.appendChild(descInfo);
+
+      if (showDeclTargetSelect) {
+        const selectorLabel = document.createElement("div");
+        selectorLabel.className = "muted";
+        selectorLabel.style.marginBottom = "4px";
+        selectorLabel.textContent = "Target";
+        tabContent.appendChild(selectorLabel);
+
+        const selector = document.createElement("select");
+        selector.className = "template-config-json";
+        selector.style.height = "32px";
+        selector.style.marginBottom = "8px";
+        for (let i = 0; i < declCandidates.length; i += 1) {
+          const candidate = declCandidates[i];
+          const option = document.createElement("option");
+          option.value = String(i);
+          option.textContent = candidate.label;
+          if (i === selectedDeclIndex) {
+            option.selected = true;
+          }
+          selector.appendChild(option);
+        }
+        selector.addEventListener("change", () => {
+          syncActiveInputState();
+          const nextIndex = Number(selector.value);
+          if (Number.isFinite(nextIndex)) {
+            selectedDeclIndex = Math.max(0, Math.min(declCandidates.length - 1, nextIndex));
+          }
+          renderActiveTab();
+        });
+        tabContent.appendChild(selector);
+      }
+
+      if (!hasDecl) {
+        descInfo.textContent = getUnavailableDescriptionMessage();
+        if (descReasonCode) {
+          descInfo.dataset.reasonCode = descReasonCode;
+        }
+        if (descSourcePath) {
+          descInfo.title = `Source path: ${descSourcePath}`;
+        }
+        const descArea = document.createElement("textarea");
+        descArea.className = "template-config-json";
+        descArea.spellcheck = false;
+        descArea.placeholder = "Description override...";
+        descArea.disabled = true;
+        descArea.value = "";
+        tabContent.appendChild(descArea);
+        activeTextarea = descArea;
+        bindEditorHotkeys(descArea, closeTemplateDynamicModal);
+        setTimeout(() => {
+          descArea.focus();
+          descArea.setSelectionRange(0, descArea.value.length);
+        }, 0);
+        return;
+      }
+
+      const selected = getSelectedDeclCandidate();
+      const draft = getDescDraft();
+
+      if (draft.mode === "structField") {
+        descInfo.textContent = selected ? `Decl: ${selected.label} (Struct + Item)` : "Decl: (unknown)";
+
+        const structLabel = document.createElement("div");
+        structLabel.className = "muted";
+        structLabel.style.marginBottom = "4px";
+        structLabel.textContent = "Struct";
+        tabContent.appendChild(structLabel);
+
+        const structArea = document.createElement("textarea");
+        structArea.className = "template-config-json";
+        structArea.spellcheck = false;
+        structArea.placeholder = "Struct description override...";
+        structArea.value = String(draft.structText || "");
+        structArea.addEventListener("input", () => {
+          setDescDraft({ structText: String(structArea.value || "") });
+        });
+        tabContent.appendChild(structArea);
+
+        const itemLabel = document.createElement("div");
+        itemLabel.className = "muted";
+        itemLabel.style.marginTop = "8px";
+        itemLabel.style.marginBottom = "4px";
+        itemLabel.textContent = "Item";
+        tabContent.appendChild(itemLabel);
+
+        const itemArea = document.createElement("textarea");
+        itemArea.className = "template-config-json";
+        itemArea.spellcheck = false;
+        itemArea.placeholder = "Item description override...";
+        itemArea.value = String(draft.itemText || "");
+        itemArea.addEventListener("input", () => {
+          setDescDraft({ itemText: String(itemArea.value || "") });
+        });
+        tabContent.appendChild(itemArea);
+
+        const skipWrap = document.createElement("label");
+        skipWrap.className = "toggle";
+        const skipInput = document.createElement("input");
+        skipInput.type = "checkbox";
+        skipInput.checked = Boolean(draft.skipNormalize);
+        skipInput.addEventListener("change", () => {
+          setDescDraft({ skipNormalize: Boolean(skipInput.checked) });
+        });
+        skipWrap.appendChild(skipInput);
+        skipWrap.appendChild(document.createTextNode("Skip normalize (Item)"));
+        tabContent.appendChild(skipWrap);
+
+        activeStructTextarea = structArea;
+        activeItemTextarea = itemArea;
+        activeSkipCheckbox = skipInput;
+        bindEditorHotkeys(structArea, closeTemplateDynamicModal);
+        bindEditorHotkeys(itemArea, closeTemplateDynamicModal);
+        setTimeout(() => {
+          structArea.focus();
+          structArea.setSelectionRange(0, structArea.value.length);
+        }, 0);
+        return;
+      }
+
+      descInfo.textContent = selected ? `Decl: ${selected.label}` : "Decl: (unknown)";
+      const descArea = document.createElement("textarea");
+      descArea.className = "template-config-json";
+      descArea.spellcheck = false;
+      descArea.placeholder = "Description override...";
+      descArea.value = String(draft.text || "");
+      descArea.addEventListener("input", () => {
+        setDescDraft({ text: String(descArea.value || "") });
+      });
+
+      const skipWrap = document.createElement("label");
+      skipWrap.className = "toggle";
+      const skipInput = document.createElement("input");
+      skipInput.type = "checkbox";
+      skipInput.checked = Boolean(draft.skipNormalize);
+      skipInput.addEventListener("change", () => {
+        setDescDraft({ skipNormalize: Boolean(skipInput.checked) });
+      });
+      skipWrap.appendChild(skipInput);
+      skipWrap.appendChild(document.createTextNode("Skip normalize"));
+
+      tabContent.appendChild(descArea);
+      tabContent.appendChild(skipWrap);
+      activeTextarea = descArea;
+      activeSkipCheckbox = skipInput;
+      bindEditorHotkeys(descArea, closeTemplateDynamicModal);
+      setTimeout(() => {
+        descArea.focus();
+        descArea.setSelectionRange(0, descArea.value.length);
+      }, 0);
+    };
+
+    textTabBtn.addEventListener("click", () => {
+      if (activeTab === "text") {
+        return;
+      }
+      syncActiveInputState();
+      activeTab = "text";
+      renderActiveTab();
+    });
+
+    descTabBtn.addEventListener("click", () => {
+      if (activeTab === "desc") {
+        return;
+      }
+      syncActiveInputState();
+      activeTab = "desc";
+      renderActiveTab();
+    });
+
+    renderActiveTab();
+
+    const showInlineError = (message) => {
+      const text = String(message || "").trim();
+      if (!text) {
+        errorEl.textContent = "";
+        errorEl.style.display = "none";
+        return;
+      }
+      errorEl.textContent = text;
+      errorEl.style.display = "block";
+    };
+
+    const normalizeSaveResult = (result, fallbackError) => {
+      if (result === false || result === null || result === undefined) {
+        return { ok: false, error: fallbackError || "Save failed." };
+      }
+      if (typeof result === "object") {
+        const ok = result.ok !== false;
+        return { ok, error: ok ? "" : String(result.error || fallbackError || "Save failed.") };
+      }
+      return { ok: true, error: "" };
+    };
+
+    const cloneModalStateValue = (value) => {
+      if (typeof cloneJsonValue === "function") {
+        try {
+          return cloneJsonValue(value);
+        } catch {
+          // fallback below
+        }
+      }
+      try {
+        return JSON.parse(JSON.stringify(value));
+      } catch {
+        return value;
+      }
+    };
+
+    const rerenderAfterDescOverrideChange = () => {
+      state.templatePreviewCache = null;
+      renderActiveRightPanel();
+    };
+
+    const restoreModalSnapshots = (snapshots) => {
+      const original = snapshots && typeof snapshots === "object" ? snapshots : null;
+      if (!original) {
+        return true;
+      }
+
+      let restored = true;
+
+      if (Object.prototype.hasOwnProperty.call(original, "templateConfig")) {
+        const nextConfig = cloneModalStateValue(original.templateConfig);
+        if (normalizeTemplateConfigLegacyFieldsInPlace(nextConfig) && typeof localStorage !== "undefined") {
+          try {
+            localStorage.setItem(
+              TEMPLATE_CONFIG_STORAGE_KEY_V1,
+              JSON.stringify(nextConfig && typeof nextConfig === "object" ? nextConfig : getDefaultTemplateConfig())
+            );
+          } catch {
+            restored = false;
+          }
+        }
+        if (typeof applyTemplateConfigObject === "function") {
+          const applied = applyTemplateConfigObject(nextConfig, { save: true });
+          if (!applied) {
+            restored = false;
+          }
+        } else {
+          state.templateConfig = nextConfig;
+          try {
+            localStorage.setItem(
+              TEMPLATE_CONFIG_STORAGE_KEY_V1,
+              JSON.stringify(nextConfig && typeof nextConfig === "object" ? nextConfig : getDefaultTemplateConfig())
+            );
+          } catch {
+            restored = false;
+          }
+          if (typeof syncTemplateEditorFromState === "function") {
+            syncTemplateEditorFromState();
+          }
+          if (typeof renderTemplatePreview === "function") {
+            renderTemplatePreview();
+          }
+        }
+      }
+
+      if (Object.prototype.hasOwnProperty.call(original, "descOverrides")) {
+        state.descOverrides = cloneModalStateValue(original.descOverrides) || {};
+        if (typeof saveDescOverrides === "function") {
+          try {
+            saveDescOverrides();
+          } catch {
+            restored = false;
+          }
+        } else {
+          try {
+            localStorage.setItem(DESC_STORAGE_KEY_V2, JSON.stringify(state.descOverrides || {}));
+          } catch {
+            restored = false;
+          }
+        }
+        rerenderAfterDescOverrideChange();
+      }
+
+      return restored;
+    };
+
+    const submit = () => {
+      showInlineError("");
+      if (!templateKey || !rangeKey || !onSaveText) {
+        showInlineError("Cannot edit this template cell: missing template key/range.");
+        return;
+      }
+      syncActiveInputState();
+
+      const operations = [];
+      const nextTemplateText = String(textValue || "");
+      if (nextTemplateText !== currentText) {
+        operations.push({
+          label: "template text",
+          run: () => onSaveText({ text: nextTemplateText }),
+          fallbackError: "Save template text failed.",
+          getError: (result) => {
+            const fallback = String((els.templateConfigError && els.templateConfigError.textContent) || "").trim();
+            return result.error || fallback || "Save template text failed.";
+          }
+        });
+      }
+
+      if (hasDecl) {
+        const selected = getSelectedDeclCandidate();
+        const draft = getDescDraft();
+        if (draft.mode === "structField") {
+          const structChanged = String(draft.structText || "") !== String(draft.initialStructText || "");
+          if (structChanged) {
+            operations.push({
+              label: "struct description",
+              run: () => onSaveDesc({
+                decl: draft.structDecl || null,
+                declKey: String(draft.structKey || ""),
+                text: String(draft.structText || ""),
+                skipNormalize: false
+              }),
+              fallbackError: "Save struct description failed.",
+              getError: (result) => result.error || "Save struct description failed."
+            });
+          }
+
+          const itemChanged = (
+            String(draft.itemText || "") !== String(draft.initialItemText || "")
+            || Boolean(draft.skipNormalize) !== Boolean(draft.initialSkipNormalize)
+          );
+          if (itemChanged) {
+            operations.push({
+              label: "item description",
+              run: () => onSaveDesc({
+                decl: selected ? selected.decl : (draft.itemDecl || null),
+                declKey: selected ? selected.declKey : String(draft.itemKey || ""),
+                text: String(draft.itemText || ""),
+                skipNormalize: Boolean(draft.skipNormalize)
+              }),
+              fallbackError: "Save item description failed.",
+              getError: (result) => result.error || "Save item description failed."
+            });
+          }
+        } else {
+          const descChanged = (
+            String(draft.text || "") !== String(draft.initialText || "")
+            || Boolean(draft.skipNormalize) !== Boolean(draft.initialSkipNormalize)
+          );
+          if (descChanged) {
+            const saveDecl = selected ? selected.decl : null;
+            operations.push({
+              label: "description",
+              run: () => onSaveDesc({
+                decl: saveDecl,
+                declKey: saveDecl && typeof getDeclOverrideStorageKey === "function"
+                  ? String(getDeclOverrideStorageKey(saveDecl) || "")
+                  : (selected ? selected.declKey : ""),
+                text: String(draft.text || ""),
+                skipNormalize: Boolean(draft.skipNormalize)
+              }),
+              fallbackError: "Save description failed.",
+              getError: (result) => result.error || "Save description failed."
+            });
+          }
+        }
+      }
+
+      if (!operations.length) {
+        closeTemplateDynamicModal();
+        return;
+      }
+
+      const snapshots = {
+        templateConfig: cloneModalStateValue(state.templateConfig && typeof state.templateConfig === "object"
+          ? state.templateConfig
+          : getDefaultTemplateConfig()),
+        descOverrides: cloneModalStateValue(state.descOverrides && typeof state.descOverrides === "object"
+          ? state.descOverrides
+          : {})
+      };
+
+      for (const operation of operations) {
+        let opResult = null;
+        try {
+          opResult = normalizeSaveResult(operation.run(), operation.fallbackError);
+        } catch (err) {
+          const restored = restoreModalSnapshots(snapshots);
+          const message = err && err.message ? err.message : String(err);
+          showInlineError(restored ? message : `${message}\nRollback failed. Reload the viewer before saving again.`);
+          return;
+        }
+        if (!opResult.ok) {
+          const restored = restoreModalSnapshots(snapshots);
+          const message = typeof operation.getError === "function"
+            ? operation.getError(opResult)
+            : (opResult.error || operation.fallbackError || `Save ${operation.label || "change"} failed.`);
+          showInlineError(restored ? message : `${message}\nRollback failed. Reload the viewer before saving again.`);
+          return;
+        }
+      }
+
+      closeTemplateDynamicModal();
+    };
+
+    saveBtn.addEventListener("click", submit);
+  }
+  runtime.registerService("template", {
+    attachTemplateSyntheticDeclAliases,
+    syncTemplateEditorFromState,
+    applyTemplateConfigFromEditor,
+    resetTemplateConfig,
+    buildTemplateCollectionCopyPayload,
+    ensureTemplateWindowContainsIndex,
+    scheduleTemplateVirtualScroll,
+    handleTemplateVirtualScroll,
+    handleTemplateVirtualUserIntent,
+    resetTemplateVirtualState,
+    captureTemplateViewportAnchor,
+    renderTemplatePreview,
+    copyAllTemplateBlocks,
+    isTemplateDynamicModalOpen,
+    closeTemplateDynamicModal,
+    refreshTemplateGuiFilterTypes,
+    resetTemplateSelectionStateMain,
+    initTemplateGuiFilterControls,
+    openTemplateFilterModal,
+    buildViewerConfigBundle,
+    getViewerConfigExportFileName,
+    openViewerConfigExportModal,
+    importViewerConfigObject,
+    importViewerConfigFromFile,
+    getRenderableObjectListForTemplate,
+    isTemplateValueEntryLikeObject,
+    buildTemplateContextObject,
+    collectTemplateDumpPaths,
+    resolveTemplateMapForObject,
+    applyTemplateConfigObject,
+    buildTemplateBlockElement,
+    openTemplateDynamicPage,
+    copySelectedTemplateBlocks,
+    interceptTemplateCodeButtonClick,
+    normalizeTemplateConfigLegacyFieldsInPlace,
+    openTemplateConfigModal,
+  });
+})(window);
+</script>
+  <script>
+// inlined from: ./app/template/02-form-editor.js
+"use strict";
+
+(function registerTemplateFormEditor(global) {
+  const runtime = global.AbapViewerRuntime;
+  if (!runtime || typeof runtime.registerService !== "function") {
+    throw new Error("ABAP Viewer service registry missing before template form editor loads.");
+  }
+
+  const state = runtime.state;
+  const els = runtime.els;
+  const { TEMPLATE_FORM_EDITOR_PCT_STORAGE_KEY_V1 } = runtime.constants;
+  let activeTemplateFormSplitController = null;
+
+  const setTemplateConfigError = runtime.requireServiceMethod("runtimeState", "setTemplateConfigError");
+  const setError = runtime.requireServiceMethod("runtimeState", "setError");
+  const getDefaultTemplateConfig = runtime.requireServiceMethod("runtimeState", "getDefaultTemplateConfig");
+  const cloneJsonValue = runtime.requireServiceMethod("runtimeState", "cloneJsonValue");
+  const isTemplateOptionConfigKey = runtime.requireServiceMethod("runtimeState", "isTemplateOptionConfigKey");
+  const parseRangeKey = runtime.requireServiceMethod("runtimeState", "parseRangeKey");
+  const validateTemplateConfig = runtime.requireServiceMethod("runtimeState", "validateTemplateConfig");
+  const isDeclLikeObject = runtime.requireServiceMethod("descriptions", "isDeclLikeObject");
+  const openTemplateDynamicPage = runtime.requireServiceMethod("template", "openTemplateDynamicPage");
+  const closeTemplateDynamicModal = runtime.requireServiceMethod("template", "closeTemplateDynamicModal");
+  const applyTemplateConfigObject = runtime.requireServiceMethod("template", "applyTemplateConfigObject");
+  const resolveTemplateMapForObject = runtime.requireServiceMethod("template", "resolveTemplateMapForObject");
+  const buildTemplateBlockElement = runtime.requireServiceMethod("template", "buildTemplateBlockElement");
+  const getRenderableObjectListForTemplate = runtime.requireServiceMethod("template", "getRenderableObjectListForTemplate");
+  const isTemplateValueEntryLikeObject = runtime.requireServiceMethod("template", "isTemplateValueEntryLikeObject");
+  const buildTemplateContextObject = runtime.requireServiceMethod("template", "buildTemplateContextObject");
+  const collectTemplateDumpPaths = runtime.requireServiceMethod("template", "collectTemplateDumpPaths");
+
+  function normalizeTemplateFormEditorPct(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric) || numeric < 22 || numeric > 78) {
+      return 58;
+    }
+    return Math.round(numeric);
+  }
+
+  function loadTemplateFormEditorPct() {
+    const current = Number(state.templateFormEditorPct);
+    if (Number.isFinite(current) && current >= 22 && current <= 78) {
+      return Math.round(current);
+    }
+
+    let saved = null;
+    try {
+      saved = localStorage.getItem(TEMPLATE_FORM_EDITOR_PCT_STORAGE_KEY_V1);
+    } catch {
+      saved = null;
+    }
+    const normalized = normalizeTemplateFormEditorPct(saved);
+    state.templateFormEditorPct = normalized;
+    return normalized;
+  }
+
+  function applyTemplateFormEditorPct(value, options) {
+    const opts = options && typeof options === "object" ? options : {};
+    const normalized = normalizeTemplateFormEditorPct(value);
+    state.templateFormEditorPct = normalized;
+
+    if (activeTemplateFormSplitController && typeof activeTemplateFormSplitController.apply === "function") {
+      activeTemplateFormSplitController.apply(normalized);
+    }
+
+    if (opts.save === false) {
+      return normalized;
+    }
+    localStorage.setItem(TEMPLATE_FORM_EDITOR_PCT_STORAGE_KEY_V1, String(normalized));
+    return normalized;
+  }
 
   function openTemplateConfigModal() {
     const modal = openTemplateDynamicPage("Template Form", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
@@ -28022,1034 +29092,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
 
 
-  function openTemplateCellUnifiedEditModal(options) {
-    const opts = options && typeof options === "object" ? options : {};
-    const metadata = opts.metadata && typeof opts.metadata === "object" ? opts.metadata : {};
-    const textPart = opts.textPart && typeof opts.textPart === "object" ? opts.textPart : {};
-    const descPart = opts.descPart && typeof opts.descPart === "object" ? opts.descPart : {};
-    const provenance = descPart.provenance && typeof descPart.provenance === "object"
-      ? descPart.provenance
-      : {};
 
-    const templateKey = String(textPart.templateKey || "").trim();
-    const rangeKey = String(textPart.rangeKey || "").trim();
-    const objectType = String(textPart.objectType || metadata.objectType || "").trim();
-    const currentText = String(textPart.currentText === undefined || textPart.currentText === null ? "" : textPart.currentText);
-    const onSaveText = typeof textPart.onSaveText === "function" ? textPart.onSaveText : null;
-
-    const legacyDecl = descPart.decl && typeof descPart.decl === "object" ? descPart.decl : null;
-    const token = String(descPart.token || "").trim();
-    const currentDesc = String(descPart.currentDesc === undefined || descPart.currentDesc === null ? "" : descPart.currentDesc);
-    const skipNormalize = Boolean(descPart.skipNormalize);
-    const onSaveDesc = typeof descPart.onSaveDesc === "function" ? descPart.onSaveDesc : null;
-    const normalizeEnabled = Boolean(state && state.settings && state.settings.normalizeDeclDesc);
-    const descResolutionStatus = String(
-      descPart.status || provenance.status || metadata.status || ""
-    ).trim();
-    const descReasonCode = String(
-      descPart.reasonCode || provenance.reasonCode || metadata.reasonCode || ""
-    ).trim().toUpperCase().replace(/[\s-]+/g, "_");
-    const descSourcePath = String(
-      descPart.sourcePath || provenance.sourcePath || metadata.sourcePath || ""
-    ).trim();
-
-    const getUnavailableDescriptionMessage = () => {
-      const reasonCode = descReasonCode || (
-        descResolutionStatus.toUpperCase() === "ERROR" ? "RESOLUTION_ERROR" : "MISSING_PROVENANCE"
-      );
-      const messages = {
-        STATIC_TEXT: "Description không áp dụng cho static text.",
-        LITERAL_NO_DECL: "Literal, số hoặc wildcard không có declaration.",
-        NON_DECL_SCHEMA_VALUE: "Schema, type hoặc routine name không phải data operand.",
-        UNRESOLVED_TEMPLATE_PATH: "Template path không resolve được.",
-        UNBOUND_IDENTIFIER: "Data operand chưa được bind với declaration.",
-        MISSING_PROVENANCE: "Cell có giá trị nhưng thiếu provenance.",
-        RESOLUTION_ERROR: "Resolver phát sinh lỗi khi xác định declaration."
-      };
-      if (Object.prototype.hasOwnProperty.call(messages, reasonCode)) {
-        return messages[reasonCode];
-      }
-      if (rawDeclCandidates.length && !onSaveDesc) {
-        return "Không thể lưu Description vì chức năng lưu declaration không khả dụng.";
-      }
-      return messages.MISSING_PROVENANCE;
-    };
-
-    const normalizeDescValueForModal = (decl, value, noNormalize) => {
-      const raw = String(value === undefined || value === null ? "" : value);
-      if (!raw) {
-        return "";
-      }
-      if (!normalizeEnabled || noNormalize) {
-        return raw;
-      }
-      if (typeof normalizeDeclDescText === "function") {
-        const normalized = String(normalizeDeclDescText(decl, raw) || "");
-        return normalized || raw;
-      }
-      return raw;
-    };
-
-    const getDeclOverrideEntrySafeByDecl = (decl) => {
-      if (!decl || typeof decl !== "object") {
-        return { text: "", noNormalize: false };
-      }
-      if (typeof getDeclOverrideEntry === "function") {
-        try {
-          const entry = getDeclOverrideEntry(decl);
-          if (entry && typeof entry === "object") {
-            return { text: String(entry.text || ""), noNormalize: Boolean(entry.noNormalize) };
-          }
-        } catch {
-          // fallback below
-        }
-      }
-      let key = "";
-      if (typeof getDeclOverrideStorageKey === "function") {
-        try {
-          key = String(getDeclOverrideStorageKey(decl) || "").trim();
-        } catch {
-          key = "";
-        }
-      }
-      if (!key || !state || !state.descOverrides || !Object.prototype.hasOwnProperty.call(state.descOverrides, key)) {
-        return { text: "", noNormalize: false };
-      }
-      const raw = state.descOverrides[key];
-      if (typeof raw === "string") {
-        return { text: raw, noNormalize: false };
-      }
-      if (raw && typeof raw === "object") {
-        return { text: String(raw.text || ""), noNormalize: Boolean(raw.noNormalize) };
-      }
-      return { text: "", noNormalize: false };
-    };
-
-    const isStructFieldDeclForModal = (decl) => {
-      if (!decl || typeof decl !== "object") {
-        return false;
-      }
-      if (typeof isStructFieldDecl === "function") {
-        try {
-          return Boolean(isStructFieldDecl(decl));
-        } catch {
-          // fallback below
-        }
-      }
-      return String(decl.objectType || "").trim().toUpperCase() === "STRUCT_FIELD";
-    };
-
-    const buildStructDeclFromFieldDeclSafe = (decl) => {
-      if (!decl || typeof decl !== "object") {
-        return null;
-      }
-      if (typeof buildStructDeclFromFieldDecl === "function") {
-        try {
-          const resolved = buildStructDeclFromFieldDecl(decl);
-          if (resolved && typeof resolved === "object") {
-            return resolved;
-          }
-        } catch {
-          // fallback below
-        }
-      }
-      if (!decl.scopeLabel || !decl.structName) {
-        return null;
-      }
-      return {
-        id: decl.structId || null,
-        objectType: decl.structObjectType || decl.objectType || "STRUCT",
-        name: String(decl.structName || ""),
-        file: decl.file || "",
-        lineStart: decl.structLineStart || null,
-        raw: decl.structRaw || "",
-        comment: decl.structComment || decl.structTypeComment || "",
-        scopeId: decl.scopeId || 0,
-        scopeLabel: decl.scopeLabel || "",
-        scopeType: decl.scopeType || "",
-        scopeName: decl.scopeName || ""
-      };
-    };
-
-    const getEffectiveDescSafe = (decl) => {
-      if (!decl || typeof decl !== "object") {
-        return "";
-      }
-      if (typeof getEffectiveDeclDesc === "function") {
-        try {
-          return String(getEffectiveDeclDesc(decl) || "");
-        } catch {
-          return "";
-        }
-      }
-      return "";
-    };
-
-    const getAtomicEffectiveDescSafe = (decl) => {
-      if (!decl || typeof decl !== "object") {
-        return "";
-      }
-      if (typeof getEffectiveDeclAtomicDescNormalized === "function") {
-        try {
-          return String(getEffectiveDeclAtomicDescNormalized(decl) || "");
-        } catch {
-          // fallback below
-        }
-      }
-      return getEffectiveDescSafe(decl);
-    };
-
-    const stripStructPrefixForModalItemText = (itemText, structName) => {
-      const raw = String(itemText || "").trim();
-      if (!raw) {
-        return "";
-      }
-      const struct = String(structName || "").trim();
-      if (!struct) {
-        return raw;
-      }
-      const prefix = `${struct.toUpperCase()}-`;
-      if (raw.toUpperCase().startsWith(prefix)) {
-        return raw.slice(struct.length + 1).trim();
-      }
-      return raw;
-    };
-
-    const isPerformTraceableDeclForModal = (decl) => {
-      if (!decl || typeof decl !== "object") {
-        return false;
-      }
-      const objectType = String(decl.objectType || "").toUpperCase();
-      if (objectType === "FORM_PARAM") {
-        return true;
-      }
-      return objectType === "STRUCT_FIELD"
-        && String(decl.structObjectType || "").toUpperCase() === "FORM_PARAM"
-        && String(decl.structName || "").trim() !== ""
-        && String(decl.fieldPath || "").trim() !== "";
-    };
-
-    // One PERFORM param chain (root + FORM_PARAM[+nested]) — not unrelated left/right operands.
-    const isSinglePerformTraceFamilyCandidates = (candidates) => {
-      const decls = (Array.isArray(candidates) ? candidates : [])
-        .map((candidate) => (candidate && candidate.decl && typeof candidate.decl === "object" ? candidate.decl : null))
-        .filter(Boolean);
-      if (decls.length < 2) {
-        return false;
-      }
-      const formParams = decls.filter(isPerformTraceableDeclForModal);
-      if (!formParams.length) {
-        return false;
-      }
-      const roots = decls.filter((decl) => !isPerformTraceableDeclForModal(decl));
-      if (roots.length > 1) {
-        return false;
-      }
-      return formParams.length + roots.length === decls.length;
-    };
-
-    // Never persist shared FORM_PARAM keys — they collide across multiple PERFORM sources.
-    const getPerformTraceChainSaveDecls = (candidates) => {
-      return (Array.isArray(candidates) ? candidates : [])
-        .map((candidate) => (candidate && candidate.decl && typeof candidate.decl === "object" ? candidate.decl : null))
-        .filter((decl) => decl && !isPerformTraceableDeclForModal(decl));
-    };
-
-    const normalizeDeclCandidate = (candidate, index) => {
-      if (!candidate || typeof candidate !== "object") {
-        return null;
-      }
-      const decl = candidate.decl && typeof candidate.decl === "object"
-        ? candidate.decl
-        : (candidate.objectType && candidate.name ? candidate : null);
-      if (!decl) {
-        return null;
-      }
-      let declKey = String(candidate.declKey || "").trim();
-      if (typeof getDeclOverrideStorageKey === "function") {
-        const storageKey = String(getDeclOverrideStorageKey(decl) || "").trim();
-        declKey = storageKey || declKey;
-      }
-      const techName = typeof getDeclTechName === "function"
-        ? getDeclTechName(decl)
-        : String(decl.name || "");
-      const scopeLabel = String(decl.scopeLabel || "").trim();
-      const fallbackLabel = scopeLabel
-        ? `${techName || "(unknown)"} @ ${scopeLabel}`
-        : `${techName || "(unknown)"}`;
-      return {
-        decl,
-        declKey: declKey || `idx:${index}`,
-        label: String(candidate.label || fallbackLabel),
-        currentDesc: String(candidate.currentDesc === undefined || candidate.currentDesc === null ? "" : candidate.currentDesc),
-        skipNormalize: Boolean(candidate.skipNormalize),
-        selected: candidate.selected === true
-      };
-    };
-
-    const buildDescDraftForCandidate = (candidate) => {
-      const decl = candidate && candidate.decl && typeof candidate.decl === "object" ? candidate.decl : null;
-      if (!decl) {
-        return {
-          mode: "single",
-          text: String(candidate && candidate.currentDesc ? candidate.currentDesc : ""),
-          skipNormalize: Boolean(candidate && candidate.skipNormalize),
-          initialText: String(candidate && candidate.currentDesc ? candidate.currentDesc : ""),
-          initialSkipNormalize: Boolean(candidate && candidate.skipNormalize)
-        };
-      }
-
-      const itemEntry = getDeclOverrideEntrySafeByDecl(decl);
-      const itemDisplayRaw = itemEntry.text
-        ? normalizeDescValueForModal(decl, itemEntry.text, itemEntry.noNormalize)
-        : (String(candidate && candidate.currentDesc ? candidate.currentDesc : "") || getAtomicEffectiveDescSafe(decl));
-      const itemDisplay = stripStructPrefixForModalItemText(itemDisplayRaw, String(decl.structName || ""));
-
-      if (String(candidate && candidate.declKey || "").startsWith("PERFORM_CHAIN:")) {
-        return {
-          mode: "single",
-          text: itemDisplay,
-          skipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize)),
-          initialText: String(itemDisplay || ""),
-          initialSkipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize))
-        };
-      }
-
-      if (!isStructFieldDeclForModal(decl)) {
-        return {
-          mode: "single",
-          text: itemDisplay,
-          skipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize)),
-          initialText: String(itemDisplay || ""),
-          initialSkipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize))
-        };
-      }
-
-      const structDecl = buildStructDeclFromFieldDeclSafe(decl);
-      const structKey = structDecl && typeof getDeclOverrideStorageKey === "function"
-        ? String(getDeclOverrideStorageKey(structDecl) || "")
-        : "";
-      const itemKey = typeof getDeclOverrideStorageKey === "function"
-        ? String(getDeclOverrideStorageKey(decl) || "")
-        : String(candidate && candidate.declKey ? candidate.declKey : "");
-      if (!structDecl || !structKey || !itemKey) {
-        return {
-          mode: "single",
-          text: itemDisplay,
-          skipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize)),
-          initialText: String(itemDisplay || ""),
-          initialSkipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize))
-        };
-      }
-
-      const structEntry = getDeclOverrideEntrySafeByDecl(structDecl);
-      const structDisplay = structEntry.text
-        ? normalizeDescValueForModal(structDecl, structEntry.text, false)
-        : getEffectiveDescSafe(structDecl);
-
-      return {
-        mode: "structField",
-        structDecl,
-        itemDecl: decl,
-        structKey,
-        itemKey,
-        structText: String(structDisplay || ""),
-        itemText: String(itemDisplay || ""),
-        skipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize)),
-        initialStructText: String(structDisplay || ""),
-        initialItemText: String(itemDisplay || ""),
-        initialSkipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize))
-      };
-    };
-
-    const rawDeclCandidates = Array.isArray(descPart.declCandidates)
-      ? descPart.declCandidates
-      : [];
-    let declCandidates = rawDeclCandidates
-      .map((candidate, index) => normalizeDeclCandidate(candidate, index))
-      .filter(Boolean);
-
-    const uniqueDeclCandidates = [];
-    const seenDeclCandidateKeys = new Set();
-    for (const candidate of declCandidates) {
-      const groupKey = String(candidate && candidate.declKey || "").trim();
-      if (groupKey && seenDeclCandidateKeys.has(groupKey)) {
-        continue;
-      }
-      if (groupKey) {
-        seenDeclCandidateKeys.add(groupKey);
-      }
-      uniqueDeclCandidates.push(candidate);
-    }
-    declCandidates = uniqueDeclCandidates;
-
-    if (!declCandidates.length && legacyDecl) {
-      declCandidates = [{
-        decl: legacyDecl,
-        declKey: (typeof getDeclOverrideStorageKey === "function" ? String(getDeclOverrideStorageKey(legacyDecl) || "") : "") || "idx:0",
-        label: (() => {
-          const name = typeof getDeclTechName === "function" ? getDeclTechName(legacyDecl) : String(legacyDecl.name || "");
-          const scope = String(legacyDecl.scopeLabel || "").trim();
-          return scope ? `${name || "(unknown)"} @ ${scope}` : `${name || "(unknown)"}`;
-        })(),
-        currentDesc,
-        skipNormalize,
-        selected: true
-      }];
-    }
-
-    const hasDecl = Boolean(declCandidates.length && onSaveDesc);
-    const showDeclTargetSelect = hasDecl && declCandidates.length > 1;
-    const modal = openTemplateDynamicModal("Edit Template Cell", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
-
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
-    saveBtn.className = "secondary";
-    saveBtn.textContent = "Save";
-    modal.actions.prepend(saveBtn);
-
-    const hint = document.createElement("div");
-    hint.className = "muted";
-    hint.style.marginBottom = "8px";
-    hint.textContent = [
-      objectType ? `Object: ${objectType}` : "",
-      templateKey ? `Template: ${templateKey}` : "",
-      rangeKey ? `Range: ${rangeKey}` : "",
-      token ? `Token: ${token}` : "",
-      descResolutionStatus ? `Status: ${descResolutionStatus}` : "",
-      descSourcePath ? `Source path: ${descSourcePath}` : ""
-    ].filter(Boolean).join(" • ");
-    modal.body.appendChild(hint);
-
-    const errorEl = document.createElement("div");
-    errorEl.className = "template-error";
-    errorEl.style.display = "none";
-    modal.body.appendChild(errorEl);
-
-    const tabBar = document.createElement("div");
-    tabBar.className = "modal-actions";
-    tabBar.style.marginBottom = "8px";
-    modal.body.appendChild(tabBar);
-
-    const descTabBtn = document.createElement("button");
-    descTabBtn.type = "button";
-    descTabBtn.className = "secondary";
-    descTabBtn.textContent = "Description";
-    tabBar.appendChild(descTabBtn);
-
-    const textTabBtn = document.createElement("button");
-    textTabBtn.type = "button";
-    textTabBtn.className = "secondary";
-    textTabBtn.textContent = "Template Text";
-    tabBar.appendChild(textTabBtn);
-
-    const tabContent = document.createElement("div");
-    modal.body.appendChild(tabContent);
-
-    let activeTab = "desc";
-    let textValue = currentText;
-    let activeTextarea = null;
-    let activeStructTextarea = null;
-    let activeItemTextarea = null;
-    let activeSkipCheckbox = null;
-    const descDraftByKey = new Map();
-    for (const candidate of declCandidates) {
-      descDraftByKey.set(candidate.declKey, buildDescDraftForCandidate(candidate));
-    }
-
-    let selectedDeclIndex = declCandidates.findIndex((candidate) => candidate.selected === true);
-    if (selectedDeclIndex < 0) {
-      selectedDeclIndex = 0;
-    }
-
-    const getSelectedDeclCandidate = () => {
-      if (!declCandidates.length) {
-        return null;
-      }
-      const safeIndex = Math.max(0, Math.min(declCandidates.length - 1, selectedDeclIndex));
-      return declCandidates[safeIndex] || null;
-    };
-
-    const getDescDraft = () => {
-      const selected = getSelectedDeclCandidate();
-      if (!selected) {
-        return {
-          mode: "single",
-          text: "",
-          skipNormalize: false,
-          initialText: "",
-          initialSkipNormalize: false
-        };
-      }
-      const existing = descDraftByKey.get(selected.declKey);
-      if (existing && typeof existing === "object") {
-        if (existing.mode === "structField") {
-          return {
-            mode: "structField",
-            structDecl: existing.structDecl || null,
-            itemDecl: existing.itemDecl || selected.decl,
-            structKey: String(existing.structKey || ""),
-            itemKey: String(existing.itemKey || selected.declKey || ""),
-            structText: String(existing.structText || ""),
-            itemText: String(existing.itemText || ""),
-            skipNormalize: Boolean(existing.skipNormalize),
-            initialStructText: String(existing.initialStructText || ""),
-            initialItemText: String(existing.initialItemText || ""),
-            initialSkipNormalize: Boolean(existing.initialSkipNormalize)
-          };
-        }
-        return {
-          mode: "single",
-          text: String(existing.text || ""),
-          skipNormalize: Boolean(existing.skipNormalize),
-          initialText: String(existing.initialText || ""),
-          initialSkipNormalize: Boolean(existing.initialSkipNormalize)
-        };
-      }
-      const draft = buildDescDraftForCandidate(selected);
-      descDraftByKey.set(selected.declKey, draft);
-      return draft;
-    };
-
-    const setDescDraft = (patch) => {
-      const selected = getSelectedDeclCandidate();
-      if (!selected) {
-        return;
-      }
-      const current = getDescDraft();
-      if (current.mode === "structField") {
-        descDraftByKey.set(selected.declKey, {
-          ...current,
-          structText: patch && Object.prototype.hasOwnProperty.call(patch, "structText")
-            ? String(patch.structText || "")
-            : String(current.structText || ""),
-          itemText: patch && Object.prototype.hasOwnProperty.call(patch, "itemText")
-            ? String(patch.itemText || "")
-            : String(current.itemText || ""),
-          skipNormalize: patch && Object.prototype.hasOwnProperty.call(patch, "skipNormalize")
-            ? Boolean(patch.skipNormalize)
-            : Boolean(current.skipNormalize)
-        });
-        return;
-      }
-      descDraftByKey.set(selected.declKey, {
-        mode: "single",
-        text: patch && Object.prototype.hasOwnProperty.call(patch, "text") ? String(patch.text || "") : String(current.text || ""),
-        skipNormalize: patch && Object.prototype.hasOwnProperty.call(patch, "skipNormalize") ? Boolean(patch.skipNormalize) : Boolean(current.skipNormalize),
-        initialText: String(current.initialText || ""),
-        initialSkipNormalize: Boolean(current.initialSkipNormalize)
-      });
-    };
-
-    const syncActiveInputState = () => {
-      if (activeTab === "text" && activeTextarea) {
-        textValue = String(activeTextarea.value || "");
-      }
-      if (activeTab !== "desc") {
-        return;
-      }
-      const draft = getDescDraft();
-      if (draft.mode === "structField") {
-        setDescDraft({
-          structText: activeStructTextarea ? String(activeStructTextarea.value || "") : String(draft.structText || ""),
-          itemText: activeItemTextarea ? String(activeItemTextarea.value || "") : String(draft.itemText || ""),
-          skipNormalize: activeSkipCheckbox ? Boolean(activeSkipCheckbox.checked) : Boolean(draft.skipNormalize)
-        });
-        return;
-      }
-      if (activeTextarea) {
-        setDescDraft({ text: String(activeTextarea.value || "") });
-      }
-    };
-
-    const bindEditorHotkeys = (textarea, onEscape) => {
-      textarea.addEventListener("keydown", (ev) => {
-        if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
-          ev.preventDefault();
-          submit();
-        }
-        if (ev.key === "Escape") {
-          ev.preventDefault();
-          onEscape();
-        }
-      });
-    };
-
-    const setActiveTabStyles = () => {
-      textTabBtn.style.fontWeight = activeTab === "text" ? "700" : "400";
-      descTabBtn.style.fontWeight = activeTab === "desc" ? "700" : "400";
-    };
-
-    const renderActiveTab = () => {
-      tabContent.replaceChildren();
-      setActiveTabStyles();
-      activeTextarea = null;
-      activeStructTextarea = null;
-      activeItemTextarea = null;
-      activeSkipCheckbox = null;
-
-      if (activeTab === "text") {
-        const textLabel = document.createElement("div");
-        textLabel.className = "muted";
-        textLabel.style.marginBottom = "6px";
-        textLabel.textContent = "Template Text";
-        tabContent.appendChild(textLabel);
-
-        const textArea = document.createElement("textarea");
-        textArea.className = "template-config-json";
-        textArea.spellcheck = false;
-        textArea.placeholder = "Cell text...";
-        textArea.value = textValue;
-        tabContent.appendChild(textArea);
-        activeTextarea = textArea;
-        bindEditorHotkeys(textArea, closeTemplateDynamicModal);
-        setTimeout(() => {
-          textArea.focus();
-          textArea.setSelectionRange(0, textArea.value.length);
-        }, 0);
-        return;
-      }
-
-      const descLabel = document.createElement("div");
-      descLabel.className = "muted";
-      descLabel.style.marginBottom = "6px";
-      descLabel.textContent = "Description";
-      tabContent.appendChild(descLabel);
-
-      const descInfo = document.createElement("div");
-      descInfo.className = "muted";
-      descInfo.style.marginBottom = "6px";
-      tabContent.appendChild(descInfo);
-
-      if (showDeclTargetSelect) {
-        const selectorLabel = document.createElement("div");
-        selectorLabel.className = "muted";
-        selectorLabel.style.marginBottom = "4px";
-        selectorLabel.textContent = "Target";
-        tabContent.appendChild(selectorLabel);
-
-        const selector = document.createElement("select");
-        selector.className = "template-config-json";
-        selector.style.height = "32px";
-        selector.style.marginBottom = "8px";
-        for (let i = 0; i < declCandidates.length; i += 1) {
-          const candidate = declCandidates[i];
-          const option = document.createElement("option");
-          option.value = String(i);
-          option.textContent = candidate.label;
-          if (i === selectedDeclIndex) {
-            option.selected = true;
-          }
-          selector.appendChild(option);
-        }
-        selector.addEventListener("change", () => {
-          syncActiveInputState();
-          const nextIndex = Number(selector.value);
-          if (Number.isFinite(nextIndex)) {
-            selectedDeclIndex = Math.max(0, Math.min(declCandidates.length - 1, nextIndex));
-          }
-          renderActiveTab();
-        });
-        tabContent.appendChild(selector);
-      }
-
-      if (!hasDecl) {
-        descInfo.textContent = getUnavailableDescriptionMessage();
-        if (descReasonCode) {
-          descInfo.dataset.reasonCode = descReasonCode;
-        }
-        if (descSourcePath) {
-          descInfo.title = `Source path: ${descSourcePath}`;
-        }
-        const descArea = document.createElement("textarea");
-        descArea.className = "template-config-json";
-        descArea.spellcheck = false;
-        descArea.placeholder = "Description override...";
-        descArea.disabled = true;
-        descArea.value = "";
-        tabContent.appendChild(descArea);
-        activeTextarea = descArea;
-        bindEditorHotkeys(descArea, closeTemplateDynamicModal);
-        setTimeout(() => {
-          descArea.focus();
-          descArea.setSelectionRange(0, descArea.value.length);
-        }, 0);
-        return;
-      }
-
-      const selected = getSelectedDeclCandidate();
-      const draft = getDescDraft();
-
-      if (draft.mode === "structField") {
-        descInfo.textContent = selected ? `Decl: ${selected.label} (Struct + Item)` : "Decl: (unknown)";
-
-        const structLabel = document.createElement("div");
-        structLabel.className = "muted";
-        structLabel.style.marginBottom = "4px";
-        structLabel.textContent = "Struct";
-        tabContent.appendChild(structLabel);
-
-        const structArea = document.createElement("textarea");
-        structArea.className = "template-config-json";
-        structArea.spellcheck = false;
-        structArea.placeholder = "Struct description override...";
-        structArea.value = String(draft.structText || "");
-        structArea.addEventListener("input", () => {
-          setDescDraft({ structText: String(structArea.value || "") });
-        });
-        tabContent.appendChild(structArea);
-
-        const itemLabel = document.createElement("div");
-        itemLabel.className = "muted";
-        itemLabel.style.marginTop = "8px";
-        itemLabel.style.marginBottom = "4px";
-        itemLabel.textContent = "Item";
-        tabContent.appendChild(itemLabel);
-
-        const itemArea = document.createElement("textarea");
-        itemArea.className = "template-config-json";
-        itemArea.spellcheck = false;
-        itemArea.placeholder = "Item description override...";
-        itemArea.value = String(draft.itemText || "");
-        itemArea.addEventListener("input", () => {
-          setDescDraft({ itemText: String(itemArea.value || "") });
-        });
-        tabContent.appendChild(itemArea);
-
-        const skipWrap = document.createElement("label");
-        skipWrap.className = "toggle";
-        const skipInput = document.createElement("input");
-        skipInput.type = "checkbox";
-        skipInput.checked = Boolean(draft.skipNormalize);
-        skipInput.addEventListener("change", () => {
-          setDescDraft({ skipNormalize: Boolean(skipInput.checked) });
-        });
-        skipWrap.appendChild(skipInput);
-        skipWrap.appendChild(document.createTextNode("Skip normalize (Item)"));
-        tabContent.appendChild(skipWrap);
-
-        activeStructTextarea = structArea;
-        activeItemTextarea = itemArea;
-        activeSkipCheckbox = skipInput;
-        bindEditorHotkeys(structArea, closeTemplateDynamicModal);
-        bindEditorHotkeys(itemArea, closeTemplateDynamicModal);
-        setTimeout(() => {
-          structArea.focus();
-          structArea.setSelectionRange(0, structArea.value.length);
-        }, 0);
-        return;
-      }
-
-      descInfo.textContent = selected ? `Decl: ${selected.label}` : "Decl: (unknown)";
-      const descArea = document.createElement("textarea");
-      descArea.className = "template-config-json";
-      descArea.spellcheck = false;
-      descArea.placeholder = "Description override...";
-      descArea.value = String(draft.text || "");
-      descArea.addEventListener("input", () => {
-        setDescDraft({ text: String(descArea.value || "") });
-      });
-
-      const skipWrap = document.createElement("label");
-      skipWrap.className = "toggle";
-      const skipInput = document.createElement("input");
-      skipInput.type = "checkbox";
-      skipInput.checked = Boolean(draft.skipNormalize);
-      skipInput.addEventListener("change", () => {
-        setDescDraft({ skipNormalize: Boolean(skipInput.checked) });
-      });
-      skipWrap.appendChild(skipInput);
-      skipWrap.appendChild(document.createTextNode("Skip normalize"));
-
-      tabContent.appendChild(descArea);
-      tabContent.appendChild(skipWrap);
-      activeTextarea = descArea;
-      activeSkipCheckbox = skipInput;
-      bindEditorHotkeys(descArea, closeTemplateDynamicModal);
-      setTimeout(() => {
-        descArea.focus();
-        descArea.setSelectionRange(0, descArea.value.length);
-      }, 0);
-    };
-
-    textTabBtn.addEventListener("click", () => {
-      if (activeTab === "text") {
-        return;
-      }
-      syncActiveInputState();
-      activeTab = "text";
-      renderActiveTab();
-    });
-
-    descTabBtn.addEventListener("click", () => {
-      if (activeTab === "desc") {
-        return;
-      }
-      syncActiveInputState();
-      activeTab = "desc";
-      renderActiveTab();
-    });
-
-    renderActiveTab();
-
-    const showInlineError = (message) => {
-      const text = String(message || "").trim();
-      if (!text) {
-        errorEl.textContent = "";
-        errorEl.style.display = "none";
-        return;
-      }
-      errorEl.textContent = text;
-      errorEl.style.display = "block";
-    };
-
-    const normalizeSaveResult = (result, fallbackError) => {
-      if (result === false || result === null || result === undefined) {
-        return { ok: false, error: fallbackError || "Save failed." };
-      }
-      if (typeof result === "object") {
-        const ok = result.ok !== false;
-        return { ok, error: ok ? "" : String(result.error || fallbackError || "Save failed.") };
-      }
-      return { ok: true, error: "" };
-    };
-
-    const cloneModalStateValue = (value) => {
-      if (typeof cloneJsonValue === "function") {
-        try {
-          return cloneJsonValue(value);
-        } catch {
-          // fallback below
-        }
-      }
-      try {
-        return JSON.parse(JSON.stringify(value));
-      } catch {
-        return value;
-      }
-    };
-
-    const rerenderAfterDescOverrideChange = () => {
-      state.templatePreviewCache = null;
-      renderActiveRightPanel();
-    };
-
-    const restoreModalSnapshots = (snapshots) => {
-      const original = snapshots && typeof snapshots === "object" ? snapshots : null;
-      if (!original) {
-        return true;
-      }
-
-      let restored = true;
-
-      if (Object.prototype.hasOwnProperty.call(original, "templateConfig")) {
-        const nextConfig = cloneModalStateValue(original.templateConfig);
-        if (normalizeTemplateConfigLegacyFieldsInPlace(nextConfig) && typeof localStorage !== "undefined") {
-          try {
-            localStorage.setItem(
-              TEMPLATE_CONFIG_STORAGE_KEY_V1,
-              JSON.stringify(nextConfig && typeof nextConfig === "object" ? nextConfig : getDefaultTemplateConfig())
-            );
-          } catch {
-            restored = false;
-          }
-        }
-        if (typeof applyTemplateConfigObject === "function") {
-          const applied = applyTemplateConfigObject(nextConfig, { save: true });
-          if (!applied) {
-            restored = false;
-          }
-        } else {
-          state.templateConfig = nextConfig;
-          try {
-            localStorage.setItem(
-              TEMPLATE_CONFIG_STORAGE_KEY_V1,
-              JSON.stringify(nextConfig && typeof nextConfig === "object" ? nextConfig : getDefaultTemplateConfig())
-            );
-          } catch {
-            restored = false;
-          }
-          if (typeof syncTemplateEditorFromState === "function") {
-            syncTemplateEditorFromState();
-          }
-          if (typeof renderTemplatePreview === "function") {
-            renderTemplatePreview();
-          }
-        }
-      }
-
-      if (Object.prototype.hasOwnProperty.call(original, "descOverrides")) {
-        state.descOverrides = cloneModalStateValue(original.descOverrides) || {};
-        if (typeof saveDescOverrides === "function") {
-          try {
-            saveDescOverrides();
-          } catch {
-            restored = false;
-          }
-        } else {
-          try {
-            localStorage.setItem(DESC_STORAGE_KEY_V2, JSON.stringify(state.descOverrides || {}));
-          } catch {
-            restored = false;
-          }
-        }
-        rerenderAfterDescOverrideChange();
-      }
-
-      return restored;
-    };
-
-    const submit = () => {
-      showInlineError("");
-      if (!templateKey || !rangeKey || !onSaveText) {
-        showInlineError("Cannot edit this template cell: missing template key/range.");
-        return;
-      }
-      syncActiveInputState();
-
-      const operations = [];
-      const nextTemplateText = String(textValue || "");
-      if (nextTemplateText !== currentText) {
-        operations.push({
-          label: "template text",
-          run: () => onSaveText({ text: nextTemplateText }),
-          fallbackError: "Save template text failed.",
-          getError: (result) => {
-            const fallback = String((els.templateConfigError && els.templateConfigError.textContent) || "").trim();
-            return result.error || fallback || "Save template text failed.";
-          }
-        });
-      }
-
-      if (hasDecl) {
-        const selected = getSelectedDeclCandidate();
-        const draft = getDescDraft();
-        if (draft.mode === "structField") {
-          const structChanged = String(draft.structText || "") !== String(draft.initialStructText || "");
-          if (structChanged) {
-            operations.push({
-              label: "struct description",
-              run: () => onSaveDesc({
-                decl: draft.structDecl || null,
-                declKey: String(draft.structKey || ""),
-                text: String(draft.structText || ""),
-                skipNormalize: false
-              }),
-              fallbackError: "Save struct description failed.",
-              getError: (result) => result.error || "Save struct description failed."
-            });
-          }
-
-          const itemChanged = (
-            String(draft.itemText || "") !== String(draft.initialItemText || "")
-            || Boolean(draft.skipNormalize) !== Boolean(draft.initialSkipNormalize)
-          );
-          if (itemChanged) {
-            operations.push({
-              label: "item description",
-              run: () => onSaveDesc({
-                decl: selected ? selected.decl : (draft.itemDecl || null),
-                declKey: selected ? selected.declKey : String(draft.itemKey || ""),
-                text: String(draft.itemText || ""),
-                skipNormalize: Boolean(draft.skipNormalize)
-              }),
-              fallbackError: "Save item description failed.",
-              getError: (result) => result.error || "Save item description failed."
-            });
-          }
-        } else {
-          const descChanged = (
-            String(draft.text || "") !== String(draft.initialText || "")
-            || Boolean(draft.skipNormalize) !== Boolean(draft.initialSkipNormalize)
-          );
-          if (descChanged) {
-            const saveDecl = selected ? selected.decl : null;
-            operations.push({
-              label: "description",
-              run: () => onSaveDesc({
-                decl: saveDecl,
-                declKey: saveDecl && typeof getDeclOverrideStorageKey === "function"
-                  ? String(getDeclOverrideStorageKey(saveDecl) || "")
-                  : (selected ? selected.declKey : ""),
-                text: String(draft.text || ""),
-                skipNormalize: Boolean(draft.skipNormalize)
-              }),
-              fallbackError: "Save description failed.",
-              getError: (result) => result.error || "Save description failed."
-            });
-          }
-        }
-      }
-
-      if (!operations.length) {
-        closeTemplateDynamicModal();
-        return;
-      }
-
-      const snapshots = {
-        templateConfig: cloneModalStateValue(state.templateConfig && typeof state.templateConfig === "object"
-          ? state.templateConfig
-          : getDefaultTemplateConfig()),
-        descOverrides: cloneModalStateValue(state.descOverrides && typeof state.descOverrides === "object"
-          ? state.descOverrides
-          : {})
-      };
-
-      for (const operation of operations) {
-        let opResult = null;
-        try {
-          opResult = normalizeSaveResult(operation.run(), operation.fallbackError);
-        } catch (err) {
-          const restored = restoreModalSnapshots(snapshots);
-          const message = err && err.message ? err.message : String(err);
-          showInlineError(restored ? message : `${message}\nRollback failed. Reload the viewer before saving again.`);
-          return;
-        }
-        if (!opResult.ok) {
-          const restored = restoreModalSnapshots(snapshots);
-          const message = typeof operation.getError === "function"
-            ? operation.getError(opResult)
-            : (opResult.error || operation.fallbackError || `Save ${operation.label || "change"} failed.`);
-          showInlineError(restored ? message : `${message}\nRollback failed. Reload the viewer before saving again.`);
-          return;
-        }
-      }
-
-      closeTemplateDynamicModal();
-    };
-
-    saveBtn.addEventListener("click", submit);
-  }
-  runtime.registerService("template", {
-    attachTemplateSyntheticDeclAliases,
-    syncTemplateEditorFromState,
-    applyTemplateConfigFromEditor,
-    resetTemplateConfig,
-    buildTemplateCollectionCopyPayload,
-    ensureTemplateWindowContainsIndex,
-    scheduleTemplateVirtualScroll,
-    handleTemplateVirtualScroll,
-    handleTemplateVirtualUserIntent,
-    resetTemplateVirtualState,
-    captureTemplateViewportAnchor,
-    renderTemplatePreview,
-    copyAllTemplateBlocks,
-    isTemplateDynamicModalOpen,
-    closeTemplateDynamicModal,
-    refreshTemplateGuiFilterTypes,
-    resetTemplateSelectionStateMain,
-    initTemplateGuiFilterControls,
-    openTemplateFilterModal,
-    buildViewerConfigBundle,
-    getViewerConfigExportFileName,
-    openViewerConfigExportModal,
-    importViewerConfigObject,
-    importViewerConfigFromFile,
-    getRenderableObjectListForTemplate,
-    copySelectedTemplateBlocks,
-    interceptTemplateCodeButtonClick,
-    normalizeTemplateConfigLegacyFieldsInPlace,
-    openTemplateConfigModal,
+  runtime.registerService("templateFormEditor", {
+    applyTemplateFormEditorPct,
+    loadTemplateFormEditorPct,
+    normalizeTemplateFormEditorPct,
+    openTemplateConfigModal
   });
 })(window);
 </script>
@@ -29087,6 +29135,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (typeof renderTemplatePreview === "function") {
       renderTemplatePreview();
     }
+  }
+
+  function refreshRightPanelAfterStateChange() {
+    state.templatePreviewCache = null;
+    renderActiveRightPanel();
   }
 
 
@@ -29175,8 +29228,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
     state.settings = normalizeSettings(next);
     saveSettings(state.settings);
-    state.templatePreviewCache = null;
-    renderActiveRightPanel();
+    refreshRightPanelAfterStateChange();
   }
 
 
@@ -29185,8 +29237,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     state.settings = normalizeSettings(DEFAULT_SETTINGS);
     saveSettings(state.settings);
     renderSettingsModalUi();
-    state.templatePreviewCache = null;
-    renderActiveRightPanel();
+    refreshRightPanelAfterStateChange();
   }
 
 
@@ -29485,6 +29536,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   }
   runtime.registerService("uiNavigation", {
     renderActiveRightPanel,
+    refreshRightPanelAfterStateChange,
     setRightTab,
     applySettingsFromModal,
     resetSettingsToDefault,
@@ -30247,7 +30299,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const copySelectedTemplateBlocks = runtime.requireServiceMethod("template", "copySelectedTemplateBlocks");
   const interceptTemplateCodeButtonClick = runtime.requireServiceMethod("template", "interceptTemplateCodeButtonClick");
   const normalizeTemplateConfigLegacyFieldsInPlace = runtime.requireServiceMethod("template", "normalizeTemplateConfigLegacyFieldsInPlace");
-  const openTemplateConfigModal = runtime.requireServiceMethod("template", "openTemplateConfigModal");
+  const openTemplateConfigModal = runtime.requireServiceMethod("templateFormEditor", "openTemplateConfigModal");
   const setRightTab = runtime.requireServiceMethod("uiNavigation", "setRightTab");
   const applySettingsFromModal = runtime.requireServiceMethod("uiNavigation", "applySettingsFromModal");
   const resetSettingsToDefault = runtime.requireServiceMethod("uiNavigation", "resetSettingsToDefault");
@@ -30655,7 +30707,7 @@ function start() {
 (function startAbapViewerApp(global) {
   const runtime = global.AbapViewerRuntime = global.AbapViewerRuntime || {};
   runtime.api = runtime.api || {};
-  const requiredServices = ["runtimeState", "output", "descriptions", "performSources", "templateExcel", "template", "uiNavigation", "parserController", "bootstrap"];
+  const requiredServices = ["runtimeState", "output", "descriptions", "performSources", "templateExcel", "template", "templateFormEditor", "uiNavigation", "parserController", "bootstrap"];
   const missing = requiredServices.filter((name) => !runtime.services || !runtime.services[name]);
   if (missing.length) {
     const message = "Viewer services missing: " + missing.join(", ") + ". Check script order in viewer/index.html.";
