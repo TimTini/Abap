@@ -146,11 +146,75 @@ async function assertOutputFeatureRemoved() {
   dom.window.close();
 }
 
+async function assertSyntheticStructFieldScopeAndUnknownFallback() {
+  const source = [
+    'DATA amount TYPE i. "Amount',
+    "TYPES: BEGIN OF ty_inner,",
+    '         zip TYPE i, "Postcode',
+    "       END OF ty_inner.",
+    "TYPES: BEGIN OF ty_address,",
+    "         inner TYPE ty_inner,",
+    "       END OF ty_address.",
+    "DATA addr TYPE ty_address.",
+    "DATA out TYPE i.",
+    "out = addr-inner-zip + amount.",
+    "out = addr-typo.",
+    "FORM f.",
+    "  DATA: BEGIN OF addr, local TYPE i, END OF addr.",
+    "  out = addr-inner-zip.",
+    "ENDFORM.",
+    "out = addr-inner-zip."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  const { window } = dom;
+  const { els, state } = window.AbapViewerRuntime;
+  const assignments = [];
+  const walk = (objects) => {
+    for (const object of Array.isArray(objects) ? objects : []) {
+      if (String(object.objectType || "").toUpperCase() === "ASSIGNMENT") {
+        assignments.push(object);
+      }
+      walk(object.children);
+    }
+  };
+  walk(state.data.objects);
+  const localAssignment = assignments.find((object) => Number(object.lineStart) === 14);
+  assert(localAssignment, "Expected the local assignment to remain in the FORM subtree.");
+  assert.strictEqual(localAssignment.values.expr.decl.scopeLabel, "FORM:F");
+  assert.strictEqual(localAssignment.values.expr.decl.structLineStart, 13);
+
+  els.rightTabDescBtn.click();
+  await waitForViewerUi(window);
+  const globalFieldRow = els.declDescTable.querySelector('tr[data-decl-name="addr-inner-zip"][data-line-start="3"]');
+  assert(globalFieldRow, "Expected the global field row to jump to the type field declaration.");
+  const unknownFieldRow = els.declDescTable.querySelector('tr[data-decl-name="addr-typo"]');
+  assert(unknownFieldRow, "Expected the synthetic unresolved field row in Data.");
+  assert.notStrictEqual(unknownFieldRow.getAttribute("data-line-start"), "11");
+  assert.strictEqual(unknownFieldRow.querySelector("td:nth-child(2) > div > div").style.cursor, "pointer");
+  dom.window.close();
+
+  const unknownDom = await renderFixture("IF gs_unknown-field = 1.\nENDIF.");
+  const unknownRuntime = unknownDom.window.AbapViewerRuntime;
+  const unknownDecl = unknownRuntime.state.data.decls.find((decl) => decl.sourceUnknown === true);
+  assert(unknownDecl, "Expected an editable synthetic field when the source root is unknown.");
+  assert(unknownRuntime.services.descriptions.getDeclOverrideStorageKey(unknownDecl));
+  unknownRuntime.els.rightTabDescBtn.click();
+  await waitForViewerUi(unknownDom.window);
+  const unresolvedRow = unknownRuntime.els.declDescTable.querySelector('tr[data-decl-name="gs_unknown-field"]');
+  assert(unresolvedRow, "Expected the unknown synthetic field in Data.");
+  assert.strictEqual(unresolvedRow.hasAttribute("data-line-start"), false);
+  assert.strictEqual(unresolvedRow.querySelector("td:nth-child(2) > div > div").style.cursor, "");
+  unknownDom.window.close();
+}
+
 defineFocusedTest(test, "viewer data catalog contract", ["data-catalog"], async (t) => {
 assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("data catalog groups every source declaration", async () => {
     await assertDataCatalogGroupsEverySourceDeclaration();
+  });
+  await t.test("synthetic struct fields keep scope and unknown-source fallback", async () => {
+    await assertSyntheticStructFieldScopeAndUnknownFallback();
   });
 });
 

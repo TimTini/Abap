@@ -410,6 +410,20 @@ function testAssignmentKeepsFullExpression() {
   assert.strictEqual(exporting[0].value, "VALUE string( 'A' )");
 }
 
+function testAssignmentExpressionBindsAllDecls() {
+  const result = parse([
+    "DATA lv_left TYPE i.",
+    "DATA lv_right TYPE i.",
+    "DATA lv_total TYPE i.",
+    "lv_total = lv_left + lv_right."
+  ].join("\n"));
+  const assignment = findObject(flattenObjects(result.objects), "ASSIGNMENT");
+  const expr = assignment && assignment.values && assignment.values.expr;
+  assert(expr, "Expected assignment expression value.");
+  assert.strictEqual(expr.decl && expr.decl.name, "lv_left", "Legacy primary decl must remain the first expression binding.");
+  assert.deepStrictEqual((expr.decls || []).map((decl) => decl.name), ["lv_left", "lv_right"]);
+}
+
 function testInlineDataReferenceInAssignment() {
   const code = [
     "CALL METHOD lo->m",
@@ -1651,6 +1665,10 @@ defineFocusedTest(test, "parser statements regression", ["statements"], async (t
 
   await t.test("assignment keeps full expression", () => {
     testAssignmentKeepsFullExpression();
+  });
+
+  await t.test("assignment expression binds all declaration operands", () => {
+    testAssignmentExpressionBindsAllDecls();
   });
 
   await t.test("inline data reference in assignment", () => {

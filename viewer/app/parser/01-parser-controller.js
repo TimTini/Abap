@@ -84,6 +84,15 @@
       return null;
     }
 
+    // `FIELD-SYMBOL(...)` is an inline declaration spelling, not a
+    // `FIELD-SYMBOL` structure reference. Treat malformed non-angle syntax
+    // as an ordinary unresolved value so it does not become a fake field.
+    if (normalizeDeclKeyTokenForSynthetic(structName) === "FIELD"
+      && normalizeDeclKeyTokenForSynthetic(fieldPath) === "SYMBOL"
+      && /\bFIELD-SYMBOL\s*\(/i.test(text)) {
+      return null;
+    }
+
     const structUpper = normalizeDeclKeyTokenForSynthetic(structName);
     // System fields are not structure declarations in the Viewer catalog.
     if (structUpper === "SY") {
@@ -227,9 +236,33 @@
       return null;
     }
 
-    const preferredScopes = context && context.scopeHints instanceof Set
-      ? Array.from(context.scopeHints.values()).map((value) => String(value || "").trim()).filter(Boolean)
-      : [];
+    const activeScopeIds = context && context.scopeIds instanceof Set
+      ? context.scopeIds
+      : new Set();
+    const contextScopeLabel = normalizeDeclKeyTokenForSynthetic(context && context.scopeLabel);
+    const preferredScopes = contextScopeLabel && contextScopeLabel !== "UNKNOWN"
+      ? [
+        String(context.scopeLabel || "").trim(),
+        String(context.classScopeLabel || "").trim()
+      ].filter(Boolean)
+      : context && context.scopeHints instanceof Set
+        ? Array.from(context.scopeHints.values()).map((value) => String(value || "").trim()).filter(Boolean)
+        : [];
+    const hasKnownScope = Array.from(activeScopeIds).some((scopeId) => Number(scopeId) > 0)
+      || preferredScopes.length > 0
+      || (contextScopeLabel && contextScopeLabel !== "UNKNOWN");
+    const hasNonGlobalCandidate = usableCandidates.some((decl) => {
+      const scopeId = Number(decl && decl.scopeId) || 0;
+      const scopeLabel = normalizeDeclKeyTokenForSynthetic(decl && decl.scopeLabel);
+      return scopeId > 0 || (scopeLabel && scopeLabel !== "GLOBAL");
+    });
+    // A legacy JSON object can omit parent/scope metadata. If the same root
+    // name exists in a local scope and globally, do not silently bind the use
+    // to the global declaration; retain it as an unknown-source use instead.
+    if (!hasKnownScope && hasNonGlobalCandidate) {
+      return null;
+    }
+
     const preferredScopeSet = new Set(preferredScopes.map((value) => normalizeDeclKeyTokenForSynthetic(value)));
     const usageFile = context ? String(context.file || "").trim() : "";
     const usageLine = context ? (Number(context.lineStart) || 0) : 0;
@@ -314,6 +347,61 @@
       traceFile: usageFile || "",
       traceLineStart: usageLine || null,
       fieldPath,
+      syntheticUse: true,
+      sourceUnknown: false,
+      synthetic: true
+    };
+  }
+
+
+
+  function getSyntheticContextScope(context) {
+    const scopeLabel = String(context && context.scopeLabel || "").trim();
+    if (scopeLabel) {
+      return {
+        scopeLabel,
+        scopeType: String(context && context.scopeType || "").trim() || (scopeLabel.toUpperCase() === "GLOBAL" ? "GLOBAL" : "UNKNOWN"),
+        scopeName: String(context && context.scopeName || "").trim()
+      };
+    }
+    return { scopeLabel: "GLOBAL", scopeType: "GLOBAL", scopeName: "" };
+  }
+
+
+
+  function createSyntheticStructFieldUseDecl(candidate, context) {
+    if (!candidate || !candidate.fullRef || !candidate.fieldPath) {
+      return null;
+    }
+    const scope = getSyntheticContextScope(context);
+    const idScope = sanitizeDeclSyntheticIdToken(scope.scopeLabel) || "UNKNOWN";
+    const idStruct = sanitizeDeclSyntheticIdToken(candidate.structName) || "STRUCT";
+    const idField = sanitizeDeclSyntheticIdToken(candidate.fieldPath) || "FIELD";
+    const usageFile = String(context && context.file || "").trim();
+    const usageLine = Number(context && context.lineStart || 0) || null;
+    return {
+      id: `SYNTH:STRUCT_FIELD:USE:${idScope}:${idStruct}:${idField}`,
+      objectType: "STRUCT_FIELD",
+      name: String(candidate.fullRef),
+      file: usageFile,
+      lineStart: usageLine,
+      raw: String(context && context.raw || ""),
+      comment: "",
+      scopeId: 0,
+      scopeLabel: scope.scopeLabel,
+      scopeType: scope.scopeType,
+      scopeName: scope.scopeName,
+      structId: null,
+      structName: String(candidate.structName),
+      structObjectType: "UNKNOWN",
+      structLineStart: null,
+      structRaw: "",
+      structComment: "",
+      traceFile: usageFile,
+      traceLineStart: usageLine,
+      fieldPath: String(candidate.fieldPath),
+      syntheticUse: true,
+      sourceUnknown: true,
       synthetic: true
     };
   }
@@ -397,7 +485,7 @@
       (targetProp === "leftOperandDecl" || targetProp === "rightOperandDecl")
       && currentDeclType === "CONDITION_VALUE"
     );
-    if (isDeclLikeRecordForSynthetic(currentDecl) && !replaceableConditionPlaceholder) {
+    if (isDeclLikeRecordForSynthetic(currentDecl) && !replaceableConditionPlaceholder && currentDeclType !== "STRUCT_FIELD") {
       return false;
     }
 
@@ -416,18 +504,27 @@
     }
 
     const baseDecl = pickStructBaseDeclForSynthetic(candidate, options.context, index);
-    if (!baseDecl) {
-      return false;
-    }
-
-    const scopeNameKey = makeDeclScopeNameKeyForSynthetic(baseDecl.scopeLabel, candidate.fullRef);
+    const unknownScope = getSyntheticContextScope(options.context);
+    const scopeNameKey = makeDeclScopeNameKeyForSynthetic(
+      baseDecl ? baseDecl.scopeLabel : unknownScope.scopeLabel,
+      candidate.fullRef
+    );
     if (!scopeNameKey) {
       return false;
     }
 
     let fieldDecl = index.byScopeName.get(scopeNameKey) || null;
+    // A pre-existing STRUCT_FIELD can be the parser's global guess for a
+    // scoped use. Only reuse it when the resolved scope agrees; otherwise
+    // create a scope-specific synthetic use below.
+    if (fieldDecl && baseDecl && normalizeDeclKeyTokenForSynthetic(fieldDecl.scopeLabel)
+      !== normalizeDeclKeyTokenForSynthetic(baseDecl.scopeLabel)) {
+      fieldDecl = null;
+    }
     if (!fieldDecl) {
-      fieldDecl = createSyntheticStructFieldDecl(baseDecl, candidate, options.context);
+      fieldDecl = baseDecl
+        ? createSyntheticStructFieldDecl(baseDecl, candidate, options.context)
+        : createSyntheticStructFieldUseDecl(candidate, options.context);
       if (!fieldDecl) {
         return false;
       }
@@ -473,9 +570,23 @@
     const index = buildSyntheticDeclIndex(data);
     const createdDecls = [];
     const objectsById = new Map();
+    const classIdsByName = new Map();
     walkObjects(data.objects, (obj) => {
       if (obj && obj.id) {
-        objectsById.set(obj.id, obj);
+        objectsById.set(String(obj.id), obj);
+      }
+      if (obj && String(obj.objectType || "").trim().toUpperCase() === "CLASS") {
+        const className = String(
+          obj.values && obj.values.name && obj.values.name.value
+            || obj.name
+            || ""
+        ).trim().toUpperCase();
+        if (className) {
+          if (!classIdsByName.has(className)) {
+            classIdsByName.set(className, new Set());
+          }
+          classIdsByName.get(className).add(Number(obj.id) || 0);
+        }
       }
     });
     const collectScopeIds = (obj) => {
@@ -484,10 +595,70 @@
       while (current) {
         if (["FORM", "METHOD", "CLASS"].includes(String(current.objectType || "").toUpperCase()) && current.id) {
           scopeIds.add(Number(current.id));
+          if (String(current.objectType || "").trim().toUpperCase() === "CLASS") {
+            const className = String(
+              current.values && current.values.name && current.values.name.value
+                || current.name
+                || ""
+            ).trim().toUpperCase();
+            for (const classId of classIdsByName.get(className) || []) {
+              if (classId) {
+                scopeIds.add(classId);
+              }
+            }
+          }
         }
-        current = current.parent ? objectsById.get(current.parent) : null;
+        current = current.parent !== null && current.parent !== undefined
+          ? objectsById.get(String(current.parent))
+          : null;
       }
       return scopeIds;
+    };
+    const collectScopeMeta = (obj) => {
+      let current = obj;
+      let classScopeLabel = "";
+      while (current) {
+        const objectType = String(current.objectType || "").trim().toUpperCase();
+        if (["FORM", "METHOD", "CLASS"].includes(objectType)) {
+          const scopeName = String(
+            current.scopeName
+              || (current.extras && current.extras.form && current.extras.form.name)
+              || (current.extras && current.extras.methodSignature && current.extras.methodSignature.name)
+              || ""
+          ).trim();
+          const scopeLabel = String(current.scopeLabel || (
+            objectType === "FORM" && scopeName ? `FORM:${scopeName}` : `${objectType}:${scopeName}`
+          ) || "").trim();
+          if (objectType === "CLASS") {
+            classScopeLabel = scopeLabel;
+            return { scopeLabel, scopeType: objectType, scopeName, classScopeLabel };
+          }
+          if (!classScopeLabel && objectType === "METHOD") {
+            let ancestor = current.parent !== null && current.parent !== undefined
+              ? objectsById.get(String(current.parent))
+              : null;
+            while (ancestor) {
+              if (String(ancestor.objectType || "").trim().toUpperCase() === "CLASS") {
+                const ancestorName = String(
+                  ancestor.values && ancestor.values.name && ancestor.values.name.value
+                    || ancestor.name
+                    || ""
+                ).trim();
+                classScopeLabel = `CLASS:${ancestorName}`;
+                break;
+              }
+              ancestor = ancestor.parent !== null && ancestor.parent !== undefined
+                ? objectsById.get(String(ancestor.parent))
+                : null;
+            }
+          }
+          return { scopeLabel, scopeType: objectType, scopeName, classScopeLabel };
+        }
+        current = current.parent !== null && current.parent !== undefined
+          ? objectsById.get(String(current.parent))
+          : null;
+      }
+      return { scopeLabel: "GLOBAL", scopeType: "GLOBAL", scopeName: "", classScopeLabel: "" };
     };
 
     const processAssignSections = (container, sections, context) => {
@@ -538,11 +709,16 @@
           return;
         }
 
+        const scopeMeta = collectScopeMeta(obj);
         const context = {
           file: String(obj.file || ""),
           lineStart: Number(obj.lineStart || 0) || 0,
           scopeHints: collectScopeHintsFromObjectForSynthetic(obj),
-          scopeIds: collectScopeIds(obj)
+          scopeIds: collectScopeIds(obj),
+          scopeLabel: scopeMeta.scopeLabel,
+          scopeType: scopeMeta.scopeType,
+          scopeName: scopeMeta.scopeName,
+          classScopeLabel: scopeMeta.classScopeLabel
         };
 
         const values = obj.values && typeof obj.values === "object" ? obj.values : null;

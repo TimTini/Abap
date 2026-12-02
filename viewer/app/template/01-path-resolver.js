@@ -1464,7 +1464,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const declCandidates = valueEntry
       ? getTemplateEditableDeclCandidatesFromResolvedValue(valueEntry)
       : [];
-    if (valueEntry && valueEntry.decl) {
+    if (valueEntry && (valueEntry.decl || (Array.isArray(valueEntry.decls) && valueEntry.decls.length))) {
       const resolved = resolveTemplateValueRowFinalDesc(valueEntry);
       if (resolved) {
         return createTemplateExpandedRow(resolved, declCandidates, {
@@ -2390,6 +2390,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         || Object.prototype.hasOwnProperty.call(candidate, "lowerOperand")
         || Object.prototype.hasOwnProperty.call(candidate, "upperOperand")
         || Object.prototype.hasOwnProperty.call(candidate, "decl")
+        || Object.prototype.hasOwnProperty.call(candidate, "decls")
         || Object.prototype.hasOwnProperty.call(candidate, "valueDecl")
       ) {
         return candidate;
@@ -2462,6 +2463,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     } else if (source) {
       add(source.valueDecl);
       add(source.decl);
+      for (const decl of Array.isArray(source.decls) ? source.decls : []) {
+        add(decl);
+      }
       for (const originDecl of Array.isArray(source.originDecls) ? source.originDecls : []) {
         add(originDecl);
       }

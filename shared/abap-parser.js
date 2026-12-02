@@ -3449,6 +3449,8 @@
       procedureBlocks,
       classBlocks,
       scopeInfoById,
+      idToObject,
+      declByScope,
       fileName: fileName || ""
     });
 
@@ -3487,7 +3489,7 @@
     }
   }
 
-  function buildStructDefsFromStatements({ statements, procedureBlocks, classBlocks, scopeInfoById, fileName }) {
+  function buildStructDefsFromStatements({ statements, procedureBlocks, classBlocks, scopeInfoById, idToObject, declByScope, fileName }) {
     const dataByScope = new Map();
     const typeByScope = new Map();
 
@@ -3541,6 +3543,7 @@
       }
     }
 
+    expandNamedStructFields(dataByScope, typeByScope, { idToObject, classBlocks, declByScope });
     return { dataByScope, typeByScope };
   }
 
@@ -3575,9 +3578,12 @@
 
       const pathUpper = normalized.toUpperCase();
       if (!current.fields.has(pathUpper)) {
+        const typeName = normalizeIdentifierCandidate(info && info.typeName);
         current.fields.set(pathUpper, {
           path: normalized,
           pathUpper,
+          typeName,
+          typeNameUpper: typeName ? typeName.toUpperCase() : "",
           file: fileName || "",
           lineStart: info && info.lineStart ? info.lineStart : null,
           raw: info && info.raw ? info.raw : "",
@@ -3628,7 +3634,12 @@
 
           const prefix = currentNestedPrefix();
           const path = prefix ? `${prefix}-${name}` : name;
-          addField(path, { lineStart, raw: segment, comment: String(comment || "").trim() });
+          addField(path, {
+            lineStart,
+            raw: segment,
+            comment: String(comment || "").trim(),
+            typeName: extractStructFieldTypeName(segment)
+          });
           stack.push({ name, nameUpper });
           continue;
         }
@@ -3665,11 +3676,121 @@
 
         const prefix = currentNestedPrefix();
         const path = prefix ? `${prefix}-${fieldName}` : fieldName;
-        addField(path, { lineStart, raw: segment, comment: String(comment || "").trim() });
+        addField(path, {
+          lineStart,
+          raw: segment,
+          comment: String(comment || "").trim(),
+          typeName: extractStructFieldTypeName(segment)
+        });
       }
     }
 
     return defs;
+  }
+
+  function resolveStructDefByScope(typeUpper, scopeId, typeStructDefsByScope) {
+    if (!typeUpper || !typeStructDefsByScope) {
+      return null;
+    }
+
+    const scopeMap = typeStructDefsByScope.get(Number(scopeId || 0) || 0);
+    return scopeMap && scopeMap.get(typeUpper) || null;
+  }
+
+  function resolveStructDefByScopeChain(typeUpper, def, typeStructDefsByScope, context) {
+    if (!typeUpper || !def) {
+      return null;
+    }
+
+    const scopeIds = [Number(def.scopeId || 0) || 0];
+    const scopeObject = context && context.idToObject && context.idToObject.get(def.scopeId);
+    const classObject = scopeObject && scopeObject.objectType === "CLASS"
+      ? scopeObject
+      : findAncestor(scopeObject, context.idToObject, "CLASS");
+    if (classObject) {
+      const classNameUpper = String(getFirstValue(classObject.values, "name") || "").toUpperCase();
+      const classDefinition = (context.classBlocks || []).find((candidate) => (
+        candidate && candidate.objectType === "CLASS"
+        && classifyClassBlock(candidate.raw || "") === "DEFINITION"
+        && String(getFirstValue(candidate.values, "name") || "").toUpperCase() === classNameUpper
+      ));
+      if (classDefinition && classDefinition.id && !scopeIds.includes(classDefinition.id)) {
+        scopeIds.push(classDefinition.id);
+      }
+    }
+    if (!scopeIds.includes(0)) {
+      scopeIds.push(0);
+    }
+
+    for (const scopeId of scopeIds) {
+      const resolved = resolveStructDefByScope(typeUpper, scopeId, typeStructDefsByScope);
+      if (resolved) {
+        return resolved;
+      }
+      const declarations = context.declByScope && context.declByScope.get(scopeId);
+      if (hasNamedTypeDeclaration(declarations, typeUpper)) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function expandNamedStructFields(dataStructDefsByScope, typeStructDefsByScope, context) {
+    const expandedByDef = new Map();
+
+    function expand(def, activeTypes) {
+      if (!def || !def.nameUpper) {
+        return [];
+      }
+
+      const key = `${Number(def.scopeId || 0) || 0}:${def.nameUpper}`;
+      if (activeTypes.has(key)) {
+        return [];
+      }
+      if (expandedByDef.has(def)) {
+        return expandedByDef.get(def);
+      }
+
+      const nextActiveTypes = new Set(activeTypes);
+      nextActiveTypes.add(key);
+      const fieldsByPath = new Map();
+      for (const field of def.fields.values()) {
+        if (!field || !field.path) {
+          continue;
+        }
+        if (!fieldsByPath.has(field.pathUpper)) {
+          fieldsByPath.set(field.pathUpper, field);
+        }
+
+        const nestedDef = resolveStructDefByScopeChain(field.typeNameUpper, def, typeStructDefsByScope, context);
+        if (!nestedDef) {
+          continue;
+        }
+
+        for (const nestedField of expand(nestedDef, nextActiveTypes)) {
+          const path = `${field.path}-${nestedField.path}`;
+          const pathUpper = path.toUpperCase();
+          if (!fieldsByPath.has(pathUpper)) {
+            fieldsByPath.set(pathUpper, {
+              ...nestedField,
+              path,
+              pathUpper
+            });
+          }
+        }
+      }
+
+      const fields = Array.from(fieldsByPath.values());
+      expandedByDef.set(def, fields);
+      return fields;
+    }
+
+    for (const scopeMap of [...dataStructDefsByScope.values(), ...typeStructDefsByScope.values()]) {
+      for (const def of scopeMap.values()) {
+        const fields = expand(def, new Set());
+        def.fields = new Map(fields.map((field) => [field.pathUpper, field]));
+      }
+    }
   }
 
   function parseStructMarker(segment) {
@@ -3707,27 +3828,43 @@
     return normalizeIdentifierCandidate(candidate) || "";
   }
 
+  function extractStructFieldTypeName(segment) {
+    const text = String(segment || "");
+    const match = text.match(/\b(?:TYPE|LIKE|STRUCTURE)\s+(?!REF\b)([A-Za-z_][A-Za-z0-9_]*)/i);
+    return match ? normalizeIdentifierCandidate(match[1]) || "" : "";
+  }
+
   function resolveStructDefByContext(typeUpper, context, typeStructDefsByScope) {
     if (!typeUpper || !typeStructDefsByScope) {
       return null;
     }
 
-    const procMap = context && context.procId ? typeStructDefsByScope.get(context.procId) : null;
-    if (procMap && procMap.has(typeUpper)) {
-      return procMap.get(typeUpper);
+    const scopeIds = [];
+    for (const scopeId of [context && context.procId, context && context.classDefId]) {
+      const normalizedScopeId = Number(scopeId || 0) || 0;
+      if (normalizedScopeId && !scopeIds.includes(normalizedScopeId)) {
+        scopeIds.push(normalizedScopeId);
+      }
     }
+    scopeIds.push(0);
+    for (const scopeId of scopeIds) {
+      const structMap = typeStructDefsByScope.get(scopeId);
+      if (structMap && structMap.has(typeUpper)) {
+        return structMap.get(typeUpper);
+      }
 
-    const classMap = context && context.classDefId ? typeStructDefsByScope.get(context.classDefId) : null;
-    if (classMap && classMap.has(typeUpper)) {
-      return classMap.get(typeUpper);
-    }
-
-    const globalMap = typeStructDefsByScope.get(0);
-    if (globalMap && globalMap.has(typeUpper)) {
-      return globalMap.get(typeUpper);
+      const declarations = context && context.declByScope && context.declByScope.get(scopeId);
+      if (hasNamedTypeDeclaration(declarations, typeUpper)) {
+        return null;
+      }
     }
 
     return null;
+  }
+
+  function hasNamedTypeDeclaration(declarations, typeUpper) {
+    const declaration = declarations && declarations.get(typeUpper);
+    return Boolean(declaration && declaration.objectType === "TYPES");
   }
 
   function getStructTypeCandidateFromDeclObject(obj) {
@@ -4542,15 +4679,35 @@
         return;
       }
       const ref = extractFirstIdentifierFromExpression(entry.value);
-      if (!ref) {
+      const decl = ref ? resolveDecl(ref, context) : null;
+      if (decl) {
+        entry.declRef = ref;
+        entry.decl = decl;
+      }
+
+      // Keep the legacy primary binding above, but expose every resolvable
+      // identifier in assignment expressions for additive Template editing.
+      if (objectType !== "ASSIGNMENT" || entryName !== "expr") {
         return;
       }
-      const decl = resolveDecl(ref, context);
-      if (!decl) {
-        return;
+      const refs = extractIdentifierCandidatesFromExpression(entry.value);
+      const decls = [];
+      const seenDecls = new Set();
+      for (const candidateRef of refs) {
+        const candidateDecl = resolveDecl(candidateRef, context);
+        if (!candidateDecl) {
+          continue;
+        }
+        const key = `${String(candidateDecl.scopeId ?? "")}:${String(candidateDecl.objectType || "")}:${String(candidateDecl.name || candidateRef).toUpperCase()}`;
+        if (seenDecls.has(key)) {
+          continue;
+        }
+        seenDecls.add(key);
+        decls.push(candidateDecl);
       }
-      entry.declRef = ref;
-      entry.decl = decl;
+      if (decls.length > 1 || (!decl && decls.length)) {
+        entry.decls = decls;
+      }
     };
 
     if (Array.isArray(values)) {
@@ -4976,32 +5133,20 @@
     }
     const upper = normalized.toUpperCase();
 
-    const procMap = context.procId ? context.declByScope.get(context.procId) : null;
-    if (procMap && procMap.has(upper)) {
-      return procMap.get(upper);
+    const separator = upper.indexOf("-");
+    const base = separator > 0 ? upper.slice(0, separator) : "";
+    for (const declarations of [
+      context.procId && context.declByScope.get(context.procId),
+      context.methodParamsByNameUpper,
+      context.classDefId && context.declByScope.get(context.classDefId),
+      context.declByScope.get(0)
+    ]) {
+      if (!declarations) continue;
+      if (declarations.has(upper)) return declarations.get(upper);
+      // The nearest declaration owns every component of its structure.
+      if (base && declarations.has(base)) return null;
     }
-
-    const methodParams = context.methodParamsByNameUpper;
-    if (methodParams && methodParams.has(upper)) {
-      return methodParams.get(upper);
-    }
-
-    const classMap = context.classDefId ? context.declByScope.get(context.classDefId) : null;
-    if (classMap && classMap.has(upper)) {
-      return classMap.get(upper);
-    }
-
-    const globalMap = context.declByScope.get(0);
-    if (globalMap && globalMap.has(upper)) {
-      return globalMap.get(upper);
-    }
-
-    const systemDecl = buildSystemDeclInfo(normalized);
-    if (systemDecl) {
-      return systemDecl;
-    }
-
-    return null;
+    return buildSystemDeclInfo(normalized);
   }
 
   function buildSystemDeclInfo(identifier) {
@@ -5086,6 +5231,36 @@
     }
 
     return "";
+  }
+
+  function extractIdentifierCandidatesFromExpression(expression) {
+    const tokens = lexAbapSource(String(expression || "")).tokens;
+    const candidates = [];
+    const seen = new Set();
+    for (let index = 0; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (!token || token.kind !== "identifier") {
+        continue;
+      }
+      const previous = tokens[index - 1] && tokens[index - 1].raw;
+      const next = tokens[index + 1] && tokens[index + 1].raw;
+      const previousPrevious = tokens[index - 2] && tokens[index - 2].raw;
+      if (["->", "=>", "~"].includes(previous)
+        || (previous === ">" && String(previousPrevious || "").endsWith("-"))) {
+        continue;
+      }
+      if (next === "=" && ["(", ",", ":"].includes(previous)) {
+        continue;
+      }
+      const candidate = normalizeIdentifierCandidate(token.raw);
+      const key = String(candidate || "").toUpperCase();
+      if (!candidate || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      candidates.push(candidate);
+    }
+    return candidates;
   }
 
   function extractFirstFieldPathFromExpression(text) {

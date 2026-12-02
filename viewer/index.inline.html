@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.02-r101">
-  <meta name="abap-viewer-updated-at" content="2026-12-02T18:54:16+07:00">
-  <meta name="abap-viewer-updated-note" content="Preserve ABAP table, string, SQL, macro and call variants in Excel templates.">
+  <meta name="abap-viewer-version" content="v2026.12.02-r102">
+  <meta name="abap-viewer-updated-at" content="2026-12-02T19:59:02+07:00">
+  <meta name="abap-viewer-updated-note" content="Trace nested structure fields and assignment operands to declarations in scope.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -6356,6 +6356,8 @@
       procedureBlocks,
       classBlocks,
       scopeInfoById,
+      idToObject,
+      declByScope,
       fileName: fileName || ""
     });
 
@@ -6394,7 +6396,7 @@
     }
   }
 
-  function buildStructDefsFromStatements({ statements, procedureBlocks, classBlocks, scopeInfoById, fileName }) {
+  function buildStructDefsFromStatements({ statements, procedureBlocks, classBlocks, scopeInfoById, idToObject, declByScope, fileName }) {
     const dataByScope = new Map();
     const typeByScope = new Map();
 
@@ -6448,6 +6450,7 @@
       }
     }
 
+    expandNamedStructFields(dataByScope, typeByScope, { idToObject, classBlocks, declByScope });
     return { dataByScope, typeByScope };
   }
 
@@ -6482,9 +6485,12 @@
 
       const pathUpper = normalized.toUpperCase();
       if (!current.fields.has(pathUpper)) {
+        const typeName = normalizeIdentifierCandidate(info && info.typeName);
         current.fields.set(pathUpper, {
           path: normalized,
           pathUpper,
+          typeName,
+          typeNameUpper: typeName ? typeName.toUpperCase() : "",
           file: fileName || "",
           lineStart: info && info.lineStart ? info.lineStart : null,
           raw: info && info.raw ? info.raw : "",
@@ -6535,7 +6541,12 @@
 
           const prefix = currentNestedPrefix();
           const path = prefix ? `${prefix}-${name}` : name;
-          addField(path, { lineStart, raw: segment, comment: String(comment || "").trim() });
+          addField(path, {
+            lineStart,
+            raw: segment,
+            comment: String(comment || "").trim(),
+            typeName: extractStructFieldTypeName(segment)
+          });
           stack.push({ name, nameUpper });
           continue;
         }
@@ -6572,11 +6583,121 @@
 
         const prefix = currentNestedPrefix();
         const path = prefix ? `${prefix}-${fieldName}` : fieldName;
-        addField(path, { lineStart, raw: segment, comment: String(comment || "").trim() });
+        addField(path, {
+          lineStart,
+          raw: segment,
+          comment: String(comment || "").trim(),
+          typeName: extractStructFieldTypeName(segment)
+        });
       }
     }
 
     return defs;
+  }
+
+  function resolveStructDefByScope(typeUpper, scopeId, typeStructDefsByScope) {
+    if (!typeUpper || !typeStructDefsByScope) {
+      return null;
+    }
+
+    const scopeMap = typeStructDefsByScope.get(Number(scopeId || 0) || 0);
+    return scopeMap && scopeMap.get(typeUpper) || null;
+  }
+
+  function resolveStructDefByScopeChain(typeUpper, def, typeStructDefsByScope, context) {
+    if (!typeUpper || !def) {
+      return null;
+    }
+
+    const scopeIds = [Number(def.scopeId || 0) || 0];
+    const scopeObject = context && context.idToObject && context.idToObject.get(def.scopeId);
+    const classObject = scopeObject && scopeObject.objectType === "CLASS"
+      ? scopeObject
+      : findAncestor(scopeObject, context.idToObject, "CLASS");
+    if (classObject) {
+      const classNameUpper = String(getFirstValue(classObject.values, "name") || "").toUpperCase();
+      const classDefinition = (context.classBlocks || []).find((candidate) => (
+        candidate && candidate.objectType === "CLASS"
+        && classifyClassBlock(candidate.raw || "") === "DEFINITION"
+        && String(getFirstValue(candidate.values, "name") || "").toUpperCase() === classNameUpper
+      ));
+      if (classDefinition && classDefinition.id && !scopeIds.includes(classDefinition.id)) {
+        scopeIds.push(classDefinition.id);
+      }
+    }
+    if (!scopeIds.includes(0)) {
+      scopeIds.push(0);
+    }
+
+    for (const scopeId of scopeIds) {
+      const resolved = resolveStructDefByScope(typeUpper, scopeId, typeStructDefsByScope);
+      if (resolved) {
+        return resolved;
+      }
+      const declarations = context.declByScope && context.declByScope.get(scopeId);
+      if (hasNamedTypeDeclaration(declarations, typeUpper)) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function expandNamedStructFields(dataStructDefsByScope, typeStructDefsByScope, context) {
+    const expandedByDef = new Map();
+
+    function expand(def, activeTypes) {
+      if (!def || !def.nameUpper) {
+        return [];
+      }
+
+      const key = `${Number(def.scopeId || 0) || 0}:${def.nameUpper}`;
+      if (activeTypes.has(key)) {
+        return [];
+      }
+      if (expandedByDef.has(def)) {
+        return expandedByDef.get(def);
+      }
+
+      const nextActiveTypes = new Set(activeTypes);
+      nextActiveTypes.add(key);
+      const fieldsByPath = new Map();
+      for (const field of def.fields.values()) {
+        if (!field || !field.path) {
+          continue;
+        }
+        if (!fieldsByPath.has(field.pathUpper)) {
+          fieldsByPath.set(field.pathUpper, field);
+        }
+
+        const nestedDef = resolveStructDefByScopeChain(field.typeNameUpper, def, typeStructDefsByScope, context);
+        if (!nestedDef) {
+          continue;
+        }
+
+        for (const nestedField of expand(nestedDef, nextActiveTypes)) {
+          const path = `${field.path}-${nestedField.path}`;
+          const pathUpper = path.toUpperCase();
+          if (!fieldsByPath.has(pathUpper)) {
+            fieldsByPath.set(pathUpper, {
+              ...nestedField,
+              path,
+              pathUpper
+            });
+          }
+        }
+      }
+
+      const fields = Array.from(fieldsByPath.values());
+      expandedByDef.set(def, fields);
+      return fields;
+    }
+
+    for (const scopeMap of [...dataStructDefsByScope.values(), ...typeStructDefsByScope.values()]) {
+      for (const def of scopeMap.values()) {
+        const fields = expand(def, new Set());
+        def.fields = new Map(fields.map((field) => [field.pathUpper, field]));
+      }
+    }
   }
 
   function parseStructMarker(segment) {
@@ -6614,27 +6735,43 @@
     return normalizeIdentifierCandidate(candidate) || "";
   }
 
+  function extractStructFieldTypeName(segment) {
+    const text = String(segment || "");
+    const match = text.match(/\b(?:TYPE|LIKE|STRUCTURE)\s+(?!REF\b)([A-Za-z_][A-Za-z0-9_]*)/i);
+    return match ? normalizeIdentifierCandidate(match[1]) || "" : "";
+  }
+
   function resolveStructDefByContext(typeUpper, context, typeStructDefsByScope) {
     if (!typeUpper || !typeStructDefsByScope) {
       return null;
     }
 
-    const procMap = context && context.procId ? typeStructDefsByScope.get(context.procId) : null;
-    if (procMap && procMap.has(typeUpper)) {
-      return procMap.get(typeUpper);
+    const scopeIds = [];
+    for (const scopeId of [context && context.procId, context && context.classDefId]) {
+      const normalizedScopeId = Number(scopeId || 0) || 0;
+      if (normalizedScopeId && !scopeIds.includes(normalizedScopeId)) {
+        scopeIds.push(normalizedScopeId);
+      }
     }
+    scopeIds.push(0);
+    for (const scopeId of scopeIds) {
+      const structMap = typeStructDefsByScope.get(scopeId);
+      if (structMap && structMap.has(typeUpper)) {
+        return structMap.get(typeUpper);
+      }
 
-    const classMap = context && context.classDefId ? typeStructDefsByScope.get(context.classDefId) : null;
-    if (classMap && classMap.has(typeUpper)) {
-      return classMap.get(typeUpper);
-    }
-
-    const globalMap = typeStructDefsByScope.get(0);
-    if (globalMap && globalMap.has(typeUpper)) {
-      return globalMap.get(typeUpper);
+      const declarations = context && context.declByScope && context.declByScope.get(scopeId);
+      if (hasNamedTypeDeclaration(declarations, typeUpper)) {
+        return null;
+      }
     }
 
     return null;
+  }
+
+  function hasNamedTypeDeclaration(declarations, typeUpper) {
+    const declaration = declarations && declarations.get(typeUpper);
+    return Boolean(declaration && declaration.objectType === "TYPES");
   }
 
   function getStructTypeCandidateFromDeclObject(obj) {
@@ -7449,15 +7586,35 @@
         return;
       }
       const ref = extractFirstIdentifierFromExpression(entry.value);
-      if (!ref) {
+      const decl = ref ? resolveDecl(ref, context) : null;
+      if (decl) {
+        entry.declRef = ref;
+        entry.decl = decl;
+      }
+
+      // Keep the legacy primary binding above, but expose every resolvable
+      // identifier in assignment expressions for additive Template editing.
+      if (objectType !== "ASSIGNMENT" || entryName !== "expr") {
         return;
       }
-      const decl = resolveDecl(ref, context);
-      if (!decl) {
-        return;
+      const refs = extractIdentifierCandidatesFromExpression(entry.value);
+      const decls = [];
+      const seenDecls = new Set();
+      for (const candidateRef of refs) {
+        const candidateDecl = resolveDecl(candidateRef, context);
+        if (!candidateDecl) {
+          continue;
+        }
+        const key = `${String(candidateDecl.scopeId ?? "")}:${String(candidateDecl.objectType || "")}:${String(candidateDecl.name || candidateRef).toUpperCase()}`;
+        if (seenDecls.has(key)) {
+          continue;
+        }
+        seenDecls.add(key);
+        decls.push(candidateDecl);
       }
-      entry.declRef = ref;
-      entry.decl = decl;
+      if (decls.length > 1 || (!decl && decls.length)) {
+        entry.decls = decls;
+      }
     };
 
     if (Array.isArray(values)) {
@@ -7883,32 +8040,20 @@
     }
     const upper = normalized.toUpperCase();
 
-    const procMap = context.procId ? context.declByScope.get(context.procId) : null;
-    if (procMap && procMap.has(upper)) {
-      return procMap.get(upper);
+    const separator = upper.indexOf("-");
+    const base = separator > 0 ? upper.slice(0, separator) : "";
+    for (const declarations of [
+      context.procId && context.declByScope.get(context.procId),
+      context.methodParamsByNameUpper,
+      context.classDefId && context.declByScope.get(context.classDefId),
+      context.declByScope.get(0)
+    ]) {
+      if (!declarations) continue;
+      if (declarations.has(upper)) return declarations.get(upper);
+      // The nearest declaration owns every component of its structure.
+      if (base && declarations.has(base)) return null;
     }
-
-    const methodParams = context.methodParamsByNameUpper;
-    if (methodParams && methodParams.has(upper)) {
-      return methodParams.get(upper);
-    }
-
-    const classMap = context.classDefId ? context.declByScope.get(context.classDefId) : null;
-    if (classMap && classMap.has(upper)) {
-      return classMap.get(upper);
-    }
-
-    const globalMap = context.declByScope.get(0);
-    if (globalMap && globalMap.has(upper)) {
-      return globalMap.get(upper);
-    }
-
-    const systemDecl = buildSystemDeclInfo(normalized);
-    if (systemDecl) {
-      return systemDecl;
-    }
-
-    return null;
+    return buildSystemDeclInfo(normalized);
   }
 
   function buildSystemDeclInfo(identifier) {
@@ -7993,6 +8138,36 @@
     }
 
     return "";
+  }
+
+  function extractIdentifierCandidatesFromExpression(expression) {
+    const tokens = lexAbapSource(String(expression || "")).tokens;
+    const candidates = [];
+    const seen = new Set();
+    for (let index = 0; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (!token || token.kind !== "identifier") {
+        continue;
+      }
+      const previous = tokens[index - 1] && tokens[index - 1].raw;
+      const next = tokens[index + 1] && tokens[index + 1].raw;
+      const previousPrevious = tokens[index - 2] && tokens[index - 2].raw;
+      if (["->", "=>", "~"].includes(previous)
+        || (previous === ">" && String(previousPrevious || "").endsWith("-"))) {
+        continue;
+      }
+      if (next === "=" && ["(", ",", ":"].includes(previous)) {
+        continue;
+      }
+      const candidate = normalizeIdentifierCandidate(token.raw);
+      const key = String(candidate || "").toUpperCase();
+      if (!candidate || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      candidates.push(candidate);
+    }
+    return candidates;
   }
 
   function extractFirstFieldPathFromExpression(text) {
@@ -17835,6 +18010,34 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     };
   }
 
+  function getDataCatalogJumpLine(decl) {
+    if (!decl || typeof decl !== "object") {
+      return 0;
+    }
+    const objectType = String(decl.objectType || "").trim().toUpperCase();
+    if (objectType === "STRUCT_FIELD") {
+      if (decl.sourceUnknown === true || (decl.syntheticUse === true && !Number(decl.structLineStart))) {
+        return 0;
+      }
+      if (decl.synthetic === true && Number(decl.structLineStart) > 0) {
+        return Number(decl.structLineStart);
+      }
+    }
+    return Number(decl.lineStart) > 0 ? Number(decl.lineStart) : 0;
+  }
+
+  function getDataCatalogJumpEndLine(decl, jumpLine) {
+    if (!decl || typeof decl !== "object" || !jumpLine) {
+      return jumpLine;
+    }
+    if (String(decl.objectType || "").trim().toUpperCase() === "STRUCT_FIELD"
+      && decl.synthetic === true
+      && Number(decl.structLineStart) > 0) {
+      return Number(decl.structLineStart);
+    }
+    return decl.block && Number(decl.block.lineEnd) > 0 ? Number(decl.block.lineEnd) : jumpLine;
+  }
+
   function buildDataCatalogRowModel(decl, settings) {
     const traceModel = buildDataCatalogTraceModel(decl);
     const descriptionModel = buildDataCatalogDescriptionModel(traceModel.editDecl, settings);
@@ -17842,6 +18045,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     const objectType = String(decl.objectType || "").trim().toUpperCase();
     const scopeLabel = String(decl.scopeLabel || "").trim();
     const traceText = traceModel.traceText || (getDataCatalogPerformParamUpper(decl) ? "No root binding" : "");
+    const jumpLine = getDataCatalogJumpLine(decl);
     return {
       decl,
       editDecl: traceModel.editDecl,
@@ -17853,6 +18057,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       scopeName: String(decl.scopeName || "").trim(),
       techName,
       traceText,
+      jumpLine,
+      jumpEndLine: getDataCatalogJumpEndLine(decl, jumpLine),
       descriptionModel,
       searchText: [
         objectType,
@@ -18066,8 +18272,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
           tr.setAttribute("data-source-decl-key", sourceDeclKey);
         }
         tr.setAttribute("data-decl-name", row.techName);
-        if (row.decl && row.decl.lineStart) {
-          tr.setAttribute("data-line-start", String(row.decl.lineStart));
+        if (row.jumpLine > 0) {
+          tr.setAttribute("data-line-start", String(row.jumpLine));
         }
 
         const typeCell = document.createElement("td");
@@ -18082,7 +18288,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         if (title) {
           idLine.title = title;
         }
-        if (row.decl && row.decl.lineStart) {
+        if (row.jumpLine > 0) {
           idLine.style.cursor = "pointer";
           idLine.addEventListener("click", (ev) => {
             ev.stopPropagation();
@@ -18093,12 +18299,12 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
                 : null);
             if (typeof jumpInputToCodeRange === "function") {
               jumpInputToCodeRange(
-                row.decl.lineStart,
-                row.decl.block && row.decl.block.lineEnd ? row.decl.block.lineEnd : row.decl.lineStart,
+                row.jumpLine,
+                row.jumpEndLine,
                 segmentIndex
               );
             } else {
-              selectCodeLines(row.decl.lineStart, row.decl.lineStart);
+              selectCodeLines(row.jumpLine, row.jumpEndLine);
             }
           });
         }
@@ -19698,17 +19904,20 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   }
 
   function buildValueLevelDeclReplacementMap(value, rawValueText) {
-    if (!value || typeof value !== "object" || !isDeclLikeObject(value.decl)) {
+    if (!value || typeof value !== "object") {
       return null;
     }
 
-    const replacement = String(getFinalDeclDesc(value.decl) || getDeclTechName(value.decl) || "").trim();
-    if (!replacement) {
+    const valueDecls = [
+      ...(Array.isArray(value.decls) ? value.decls : []),
+      value.decl
+    ].filter((decl) => isDeclLikeObject(decl));
+    if (!valueDecls.length) {
       return null;
     }
 
     const map = Object.create(null);
-    const register = (token) => {
+    const register = (token, replacement) => {
       const key = normalizeValueIdentifierKey(token);
       if (!key) {
         return;
@@ -19716,15 +19925,24 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       map[key] = replacement;
     };
 
-    register(value.declRef);
-    register(value.decl && value.decl.name);
+    for (const decl of valueDecls) {
+      const replacement = String(getFinalDeclDesc(decl) || getDeclTechName(decl) || "").trim();
+      if (!replacement) {
+        continue;
+      }
+      register(decl.name, replacement);
+      if (decl === value.decl) {
+        register(value.declRef, replacement);
+      }
+    }
     const rawIdentifier = extractIdentifierCandidate(rawValueText);
-    if (!value.declRef || normalizeValueIdentifierKey(rawIdentifier) === normalizeValueIdentifierKey(value.declRef)) {
-      register(rawIdentifier);
+    if (value.decl && (!value.declRef || normalizeValueIdentifierKey(rawIdentifier) === normalizeValueIdentifierKey(value.declRef))) {
+      const primaryReplacement = String(getFinalDeclDesc(value.decl) || getDeclTechName(value.decl) || "").trim();
+      register(rawIdentifier, primaryReplacement);
     }
 
     const decl = value.decl;
-    const structName = decl.synthetic && String(decl.objectType || "").toUpperCase() === "STRUCT_FIELD"
+    const structName = decl && decl.synthetic && String(decl.objectType || "").toUpperCase() === "STRUCT_FIELD"
       ? String(decl.structName || "")
       : "";
     if (structName) {
@@ -23396,7 +23614,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const declCandidates = valueEntry
       ? getTemplateEditableDeclCandidatesFromResolvedValue(valueEntry)
       : [];
-    if (valueEntry && valueEntry.decl) {
+    if (valueEntry && (valueEntry.decl || (Array.isArray(valueEntry.decls) && valueEntry.decls.length))) {
       const resolved = resolveTemplateValueRowFinalDesc(valueEntry);
       if (resolved) {
         return createTemplateExpandedRow(resolved, declCandidates, {
@@ -24322,6 +24540,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         || Object.prototype.hasOwnProperty.call(candidate, "lowerOperand")
         || Object.prototype.hasOwnProperty.call(candidate, "upperOperand")
         || Object.prototype.hasOwnProperty.call(candidate, "decl")
+        || Object.prototype.hasOwnProperty.call(candidate, "decls")
         || Object.prototype.hasOwnProperty.call(candidate, "valueDecl")
       ) {
         return candidate;
@@ -24394,6 +24613,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     } else if (source) {
       add(source.valueDecl);
       add(source.decl);
+      for (const decl of Array.isArray(source.decls) ? source.decls : []) {
+        add(decl);
+      }
       for (const originDecl of Array.isArray(source.originDecls) ? source.originDecls : []) {
         add(originDecl);
       }
@@ -32469,6 +32691,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return null;
     }
 
+    // `FIELD-SYMBOL(...)` is an inline declaration spelling, not a
+    // `FIELD-SYMBOL` structure reference. Treat malformed non-angle syntax
+    // as an ordinary unresolved value so it does not become a fake field.
+    if (normalizeDeclKeyTokenForSynthetic(structName) === "FIELD"
+      && normalizeDeclKeyTokenForSynthetic(fieldPath) === "SYMBOL"
+      && /\bFIELD-SYMBOL\s*\(/i.test(text)) {
+      return null;
+    }
+
     const structUpper = normalizeDeclKeyTokenForSynthetic(structName);
     // System fields are not structure declarations in the Viewer catalog.
     if (structUpper === "SY") {
@@ -32612,9 +32843,33 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return null;
     }
 
-    const preferredScopes = context && context.scopeHints instanceof Set
-      ? Array.from(context.scopeHints.values()).map((value) => String(value || "").trim()).filter(Boolean)
-      : [];
+    const activeScopeIds = context && context.scopeIds instanceof Set
+      ? context.scopeIds
+      : new Set();
+    const contextScopeLabel = normalizeDeclKeyTokenForSynthetic(context && context.scopeLabel);
+    const preferredScopes = contextScopeLabel && contextScopeLabel !== "UNKNOWN"
+      ? [
+        String(context.scopeLabel || "").trim(),
+        String(context.classScopeLabel || "").trim()
+      ].filter(Boolean)
+      : context && context.scopeHints instanceof Set
+        ? Array.from(context.scopeHints.values()).map((value) => String(value || "").trim()).filter(Boolean)
+        : [];
+    const hasKnownScope = Array.from(activeScopeIds).some((scopeId) => Number(scopeId) > 0)
+      || preferredScopes.length > 0
+      || (contextScopeLabel && contextScopeLabel !== "UNKNOWN");
+    const hasNonGlobalCandidate = usableCandidates.some((decl) => {
+      const scopeId = Number(decl && decl.scopeId) || 0;
+      const scopeLabel = normalizeDeclKeyTokenForSynthetic(decl && decl.scopeLabel);
+      return scopeId > 0 || (scopeLabel && scopeLabel !== "GLOBAL");
+    });
+    // A legacy JSON object can omit parent/scope metadata. If the same root
+    // name exists in a local scope and globally, do not silently bind the use
+    // to the global declaration; retain it as an unknown-source use instead.
+    if (!hasKnownScope && hasNonGlobalCandidate) {
+      return null;
+    }
+
     const preferredScopeSet = new Set(preferredScopes.map((value) => normalizeDeclKeyTokenForSynthetic(value)));
     const usageFile = context ? String(context.file || "").trim() : "";
     const usageLine = context ? (Number(context.lineStart) || 0) : 0;
@@ -32699,6 +32954,61 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       traceFile: usageFile || "",
       traceLineStart: usageLine || null,
       fieldPath,
+      syntheticUse: true,
+      sourceUnknown: false,
+      synthetic: true
+    };
+  }
+
+
+
+  function getSyntheticContextScope(context) {
+    const scopeLabel = String(context && context.scopeLabel || "").trim();
+    if (scopeLabel) {
+      return {
+        scopeLabel,
+        scopeType: String(context && context.scopeType || "").trim() || (scopeLabel.toUpperCase() === "GLOBAL" ? "GLOBAL" : "UNKNOWN"),
+        scopeName: String(context && context.scopeName || "").trim()
+      };
+    }
+    return { scopeLabel: "GLOBAL", scopeType: "GLOBAL", scopeName: "" };
+  }
+
+
+
+  function createSyntheticStructFieldUseDecl(candidate, context) {
+    if (!candidate || !candidate.fullRef || !candidate.fieldPath) {
+      return null;
+    }
+    const scope = getSyntheticContextScope(context);
+    const idScope = sanitizeDeclSyntheticIdToken(scope.scopeLabel) || "UNKNOWN";
+    const idStruct = sanitizeDeclSyntheticIdToken(candidate.structName) || "STRUCT";
+    const idField = sanitizeDeclSyntheticIdToken(candidate.fieldPath) || "FIELD";
+    const usageFile = String(context && context.file || "").trim();
+    const usageLine = Number(context && context.lineStart || 0) || null;
+    return {
+      id: `SYNTH:STRUCT_FIELD:USE:${idScope}:${idStruct}:${idField}`,
+      objectType: "STRUCT_FIELD",
+      name: String(candidate.fullRef),
+      file: usageFile,
+      lineStart: usageLine,
+      raw: String(context && context.raw || ""),
+      comment: "",
+      scopeId: 0,
+      scopeLabel: scope.scopeLabel,
+      scopeType: scope.scopeType,
+      scopeName: scope.scopeName,
+      structId: null,
+      structName: String(candidate.structName),
+      structObjectType: "UNKNOWN",
+      structLineStart: null,
+      structRaw: "",
+      structComment: "",
+      traceFile: usageFile,
+      traceLineStart: usageLine,
+      fieldPath: String(candidate.fieldPath),
+      syntheticUse: true,
+      sourceUnknown: true,
       synthetic: true
     };
   }
@@ -32782,7 +33092,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       (targetProp === "leftOperandDecl" || targetProp === "rightOperandDecl")
       && currentDeclType === "CONDITION_VALUE"
     );
-    if (isDeclLikeRecordForSynthetic(currentDecl) && !replaceableConditionPlaceholder) {
+    if (isDeclLikeRecordForSynthetic(currentDecl) && !replaceableConditionPlaceholder && currentDeclType !== "STRUCT_FIELD") {
       return false;
     }
 
@@ -32801,18 +33111,27 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
 
     const baseDecl = pickStructBaseDeclForSynthetic(candidate, options.context, index);
-    if (!baseDecl) {
-      return false;
-    }
-
-    const scopeNameKey = makeDeclScopeNameKeyForSynthetic(baseDecl.scopeLabel, candidate.fullRef);
+    const unknownScope = getSyntheticContextScope(options.context);
+    const scopeNameKey = makeDeclScopeNameKeyForSynthetic(
+      baseDecl ? baseDecl.scopeLabel : unknownScope.scopeLabel,
+      candidate.fullRef
+    );
     if (!scopeNameKey) {
       return false;
     }
 
     let fieldDecl = index.byScopeName.get(scopeNameKey) || null;
+    // A pre-existing STRUCT_FIELD can be the parser's global guess for a
+    // scoped use. Only reuse it when the resolved scope agrees; otherwise
+    // create a scope-specific synthetic use below.
+    if (fieldDecl && baseDecl && normalizeDeclKeyTokenForSynthetic(fieldDecl.scopeLabel)
+      !== normalizeDeclKeyTokenForSynthetic(baseDecl.scopeLabel)) {
+      fieldDecl = null;
+    }
     if (!fieldDecl) {
-      fieldDecl = createSyntheticStructFieldDecl(baseDecl, candidate, options.context);
+      fieldDecl = baseDecl
+        ? createSyntheticStructFieldDecl(baseDecl, candidate, options.context)
+        : createSyntheticStructFieldUseDecl(candidate, options.context);
       if (!fieldDecl) {
         return false;
       }
@@ -32858,9 +33177,23 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const index = buildSyntheticDeclIndex(data);
     const createdDecls = [];
     const objectsById = new Map();
+    const classIdsByName = new Map();
     walkObjects(data.objects, (obj) => {
       if (obj && obj.id) {
-        objectsById.set(obj.id, obj);
+        objectsById.set(String(obj.id), obj);
+      }
+      if (obj && String(obj.objectType || "").trim().toUpperCase() === "CLASS") {
+        const className = String(
+          obj.values && obj.values.name && obj.values.name.value
+            || obj.name
+            || ""
+        ).trim().toUpperCase();
+        if (className) {
+          if (!classIdsByName.has(className)) {
+            classIdsByName.set(className, new Set());
+          }
+          classIdsByName.get(className).add(Number(obj.id) || 0);
+        }
       }
     });
     const collectScopeIds = (obj) => {
@@ -32869,10 +33202,70 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       while (current) {
         if (["FORM", "METHOD", "CLASS"].includes(String(current.objectType || "").toUpperCase()) && current.id) {
           scopeIds.add(Number(current.id));
+          if (String(current.objectType || "").trim().toUpperCase() === "CLASS") {
+            const className = String(
+              current.values && current.values.name && current.values.name.value
+                || current.name
+                || ""
+            ).trim().toUpperCase();
+            for (const classId of classIdsByName.get(className) || []) {
+              if (classId) {
+                scopeIds.add(classId);
+              }
+            }
+          }
         }
-        current = current.parent ? objectsById.get(current.parent) : null;
+        current = current.parent !== null && current.parent !== undefined
+          ? objectsById.get(String(current.parent))
+          : null;
       }
       return scopeIds;
+    };
+    const collectScopeMeta = (obj) => {
+      let current = obj;
+      let classScopeLabel = "";
+      while (current) {
+        const objectType = String(current.objectType || "").trim().toUpperCase();
+        if (["FORM", "METHOD", "CLASS"].includes(objectType)) {
+          const scopeName = String(
+            current.scopeName
+              || (current.extras && current.extras.form && current.extras.form.name)
+              || (current.extras && current.extras.methodSignature && current.extras.methodSignature.name)
+              || ""
+          ).trim();
+          const scopeLabel = String(current.scopeLabel || (
+            objectType === "FORM" && scopeName ? `FORM:${scopeName}` : `${objectType}:${scopeName}`
+          ) || "").trim();
+          if (objectType === "CLASS") {
+            classScopeLabel = scopeLabel;
+            return { scopeLabel, scopeType: objectType, scopeName, classScopeLabel };
+          }
+          if (!classScopeLabel && objectType === "METHOD") {
+            let ancestor = current.parent !== null && current.parent !== undefined
+              ? objectsById.get(String(current.parent))
+              : null;
+            while (ancestor) {
+              if (String(ancestor.objectType || "").trim().toUpperCase() === "CLASS") {
+                const ancestorName = String(
+                  ancestor.values && ancestor.values.name && ancestor.values.name.value
+                    || ancestor.name
+                    || ""
+                ).trim();
+                classScopeLabel = `CLASS:${ancestorName}`;
+                break;
+              }
+              ancestor = ancestor.parent !== null && ancestor.parent !== undefined
+                ? objectsById.get(String(ancestor.parent))
+                : null;
+            }
+          }
+          return { scopeLabel, scopeType: objectType, scopeName, classScopeLabel };
+        }
+        current = current.parent !== null && current.parent !== undefined
+          ? objectsById.get(String(current.parent))
+          : null;
+      }
+      return { scopeLabel: "GLOBAL", scopeType: "GLOBAL", scopeName: "", classScopeLabel: "" };
     };
 
     const processAssignSections = (container, sections, context) => {
@@ -32923,11 +33316,16 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           return;
         }
 
+        const scopeMeta = collectScopeMeta(obj);
         const context = {
           file: String(obj.file || ""),
           lineStart: Number(obj.lineStart || 0) || 0,
           scopeHints: collectScopeHintsFromObjectForSynthetic(obj),
-          scopeIds: collectScopeIds(obj)
+          scopeIds: collectScopeIds(obj),
+          scopeLabel: scopeMeta.scopeLabel,
+          scopeType: scopeMeta.scopeType,
+          scopeName: scopeMeta.scopeName,
+          classScopeLabel: scopeMeta.classScopeLabel
         };
 
         const values = obj.values && typeof obj.values === "object" ? obj.values : null;

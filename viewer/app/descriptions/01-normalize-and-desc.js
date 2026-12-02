@@ -263,6 +263,34 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     };
   }
 
+  function getDataCatalogJumpLine(decl) {
+    if (!decl || typeof decl !== "object") {
+      return 0;
+    }
+    const objectType = String(decl.objectType || "").trim().toUpperCase();
+    if (objectType === "STRUCT_FIELD") {
+      if (decl.sourceUnknown === true || (decl.syntheticUse === true && !Number(decl.structLineStart))) {
+        return 0;
+      }
+      if (decl.synthetic === true && Number(decl.structLineStart) > 0) {
+        return Number(decl.structLineStart);
+      }
+    }
+    return Number(decl.lineStart) > 0 ? Number(decl.lineStart) : 0;
+  }
+
+  function getDataCatalogJumpEndLine(decl, jumpLine) {
+    if (!decl || typeof decl !== "object" || !jumpLine) {
+      return jumpLine;
+    }
+    if (String(decl.objectType || "").trim().toUpperCase() === "STRUCT_FIELD"
+      && decl.synthetic === true
+      && Number(decl.structLineStart) > 0) {
+      return Number(decl.structLineStart);
+    }
+    return decl.block && Number(decl.block.lineEnd) > 0 ? Number(decl.block.lineEnd) : jumpLine;
+  }
+
   function buildDataCatalogRowModel(decl, settings) {
     const traceModel = buildDataCatalogTraceModel(decl);
     const descriptionModel = buildDataCatalogDescriptionModel(traceModel.editDecl, settings);
@@ -270,6 +298,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     const objectType = String(decl.objectType || "").trim().toUpperCase();
     const scopeLabel = String(decl.scopeLabel || "").trim();
     const traceText = traceModel.traceText || (getDataCatalogPerformParamUpper(decl) ? "No root binding" : "");
+    const jumpLine = getDataCatalogJumpLine(decl);
     return {
       decl,
       editDecl: traceModel.editDecl,
@@ -281,6 +310,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       scopeName: String(decl.scopeName || "").trim(),
       techName,
       traceText,
+      jumpLine,
+      jumpEndLine: getDataCatalogJumpEndLine(decl, jumpLine),
       descriptionModel,
       searchText: [
         objectType,
@@ -494,8 +525,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
           tr.setAttribute("data-source-decl-key", sourceDeclKey);
         }
         tr.setAttribute("data-decl-name", row.techName);
-        if (row.decl && row.decl.lineStart) {
-          tr.setAttribute("data-line-start", String(row.decl.lineStart));
+        if (row.jumpLine > 0) {
+          tr.setAttribute("data-line-start", String(row.jumpLine));
         }
 
         const typeCell = document.createElement("td");
@@ -510,7 +541,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         if (title) {
           idLine.title = title;
         }
-        if (row.decl && row.decl.lineStart) {
+        if (row.jumpLine > 0) {
           idLine.style.cursor = "pointer";
           idLine.addEventListener("click", (ev) => {
             ev.stopPropagation();
@@ -521,12 +552,12 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
                 : null);
             if (typeof jumpInputToCodeRange === "function") {
               jumpInputToCodeRange(
-                row.decl.lineStart,
-                row.decl.block && row.decl.block.lineEnd ? row.decl.block.lineEnd : row.decl.lineStart,
+                row.jumpLine,
+                row.jumpEndLine,
                 segmentIndex
               );
             } else {
-              selectCodeLines(row.decl.lineStart, row.decl.lineStart);
+              selectCodeLines(row.jumpLine, row.jumpEndLine);
             }
           });
         }
@@ -2126,17 +2157,20 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   }
 
   function buildValueLevelDeclReplacementMap(value, rawValueText) {
-    if (!value || typeof value !== "object" || !isDeclLikeObject(value.decl)) {
+    if (!value || typeof value !== "object") {
       return null;
     }
 
-    const replacement = String(getFinalDeclDesc(value.decl) || getDeclTechName(value.decl) || "").trim();
-    if (!replacement) {
+    const valueDecls = [
+      ...(Array.isArray(value.decls) ? value.decls : []),
+      value.decl
+    ].filter((decl) => isDeclLikeObject(decl));
+    if (!valueDecls.length) {
       return null;
     }
 
     const map = Object.create(null);
-    const register = (token) => {
+    const register = (token, replacement) => {
       const key = normalizeValueIdentifierKey(token);
       if (!key) {
         return;
@@ -2144,15 +2178,24 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       map[key] = replacement;
     };
 
-    register(value.declRef);
-    register(value.decl && value.decl.name);
+    for (const decl of valueDecls) {
+      const replacement = String(getFinalDeclDesc(decl) || getDeclTechName(decl) || "").trim();
+      if (!replacement) {
+        continue;
+      }
+      register(decl.name, replacement);
+      if (decl === value.decl) {
+        register(value.declRef, replacement);
+      }
+    }
     const rawIdentifier = extractIdentifierCandidate(rawValueText);
-    if (!value.declRef || normalizeValueIdentifierKey(rawIdentifier) === normalizeValueIdentifierKey(value.declRef)) {
-      register(rawIdentifier);
+    if (value.decl && (!value.declRef || normalizeValueIdentifierKey(rawIdentifier) === normalizeValueIdentifierKey(value.declRef))) {
+      const primaryReplacement = String(getFinalDeclDesc(value.decl) || getDeclTechName(value.decl) || "").trim();
+      register(rawIdentifier, primaryReplacement);
     }
 
     const decl = value.decl;
-    const structName = decl.synthetic && String(decl.objectType || "").toUpperCase() === "STRUCT_FIELD"
+    const structName = decl && decl.synthetic && String(decl.objectType || "").toUpperCase() === "STRUCT_FIELD"
       ? String(decl.structName || "")
       : "";
     if (structName) {

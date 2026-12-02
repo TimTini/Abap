@@ -701,3 +701,20 @@ defineFocusedTest(test, "parser condition regression", ["conditions"], async (t)
     testConditionOperandsAlwaysHaveDecl();
   });
 });
+
+defineFocusedTest(test, "a local structure shadows the entire global field path", ["conditions"], () => {
+  const result = parse([
+    "DATA: BEGIN OF row, id TYPE i, END OF row.",
+    "FORM f.",
+    "  DATA: BEGIN OF row, code TYPE i, END OF row.",
+    "  IF row-code = row-id. ENDIF.",
+    "ENDFORM.",
+    "IF row-id = 1. ENDIF."
+  ].join("\n"));
+  const conditions = flattenObjects(result.objects).filter(node => node.objectType === "IF")
+    .map(node => node.extras.ifCondition.conditions[0]);
+  assert.equal(conditions[0].leftOperandDecl.scopeLabel, "FORM:F");
+  assert.equal(conditions[0].rightOperandDecl.objectType, "CONDITION_VALUE");
+  assert.equal(conditions[1].leftOperandDecl.scopeLabel, "GLOBAL");
+  assert.equal(conditions[1].leftOperandDecl.lineStart, 1);
+});

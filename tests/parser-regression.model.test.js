@@ -251,6 +251,66 @@ function testWriteStatementModel() {
   assert.strictEqual(atNewLineOnly.outputDecl.name, "lv_output");
 }
 
+function testNamedNestedTypeStructFields() {
+  const code = [
+    "TYPES: BEGIN OF ty_global_child,",
+    "         zip TYPE string,",
+    "       END OF ty_global_child.",
+    "TYPES: BEGIN OF ty_address,",
+    "         zip TYPE string,",
+    "       END OF ty_address.",
+    "CLASS lcl_address DEFINITION.",
+    "  PUBLIC SECTION.",
+    "    TYPES: BEGIN OF ty_address,",
+    "             inner TYPE ty_global_child,",
+    "           END OF ty_address.",
+    "    DATA addr TYPE ty_address.",
+    "    METHODS read.",
+    "ENDCLASS.",
+    "CLASS lcl_address IMPLEMENTATION.",
+    "  METHOD read.",
+    "    TYPES: BEGIN OF ty_local_address,",
+    "             inner TYPE ty_global_child,",
+    "           END OF ty_local_address.",
+    "    DATA ls_address TYPE ty_local_address.",
+    "    DATA: BEGIN OF parent,",
+    "            inner TYPE ty_global_child,",
+    "          END OF parent.",
+    "  ENDMETHOD.",
+    "ENDCLASS.",
+    "TYPES: BEGIN OF ty_cycle_a,",
+    "         nested TYPE ty_cycle_b,",
+    "       END OF ty_cycle_a.",
+    "TYPES: BEGIN OF ty_cycle_b,",
+    "         nested TYPE ty_cycle_a,",
+    "       END OF ty_cycle_b.",
+    "DATA ls_cycle TYPE ty_cycle_a.",
+    "TYPES: BEGIN OF ty_shadow,",
+    "         zip TYPE string,",
+    "       END OF ty_shadow.",
+    "FORM shadow.",
+    "  TYPES ty_shadow TYPE i.",
+    "  DATA ls_typed TYPE ty_shadow.",
+    "  DATA: BEGIN OF ls_shadow,",
+    "          inner TYPE ty_shadow,",
+    "        END OF ls_shadow.",
+    "ENDFORM.",
+    ""
+  ].join("\n");
+
+  const result = parse(code);
+  const names = new Set(result.decls.map((decl) => String(decl.name || "").toUpperCase()));
+
+  assert(names.has("ADDR-INNER-ZIP"), "Expected named nested TYPE fields to resolve through the defining scope chain.");
+  assert(!names.has("ADDR-ZIP"), "A class-local structure TYPE must win over a global TYPE with the same name.");
+  assert(names.has("PARENT-INNER-ZIP"), "Expected direct DATA BEGIN OF structs to expand named TYPE fields.");
+  assert(names.has("LS_CYCLE-NESTED"), "Expected the first cyclic named TYPE field.");
+  assert(!Array.from(names).some((name) => name.startsWith("LS_CYCLE-") && name.split("-").length > 4), "Cyclic named TYPE expansion must stop at a finite depth.");
+  assert(names.has("LS_SHADOW-INNER"), "Expected the shadowed direct field itself.");
+  assert(!names.has("LS_SHADOW-INNER-ZIP"), "A local scalar TYPE must shadow a global structure TYPE during expansion.");
+  assert(!names.has("LS_TYPED-ZIP"), "A local scalar TYPE must also shadow a global structure TYPE for typed declarations.");
+}
+
 defineFocusedTest(test, "parser statement model regression", ["model"], async (t) => {
   await t.test("message statement model", () => {
     testMessageStatementModel();
@@ -262,5 +322,9 @@ defineFocusedTest(test, "parser statement model regression", ["model"], async (t
 
   await t.test("write statement model", () => {
     testWriteStatementModel();
+  });
+
+  await t.test("named nested TYPE struct fields", () => {
+    testNamedNestedTypeStructFields();
   });
 });

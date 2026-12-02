@@ -329,6 +329,21 @@ async function assertTemplatePathsFinalDescMatchPlaceholderValues() {
 
   const assignmentTables = Array.from(els.templatePreviewOutput.querySelectorAll('.template-preview-table[data-object-type="ASSIGNMENT"]'));
   assert.strictEqual(assignmentTables.length, 2, "Expected expression and structure-field assignments.");
+  const expressionCell = assignmentTables[0].querySelector('td[data-template-range-key="A1"]');
+  assert.strictEqual(
+    String(expressionCell && expressionCell.textContent || "").trim(),
+    "Left value + Right value",
+    "Expected assignment expression Template text to resolve every bound operand while preserving the operator."
+  );
+  assert.strictEqual(
+    (expressionCell && expressionCell.__templateCellMeta && expressionCell.__templateCellMeta.declCandidates || [])
+      .map((decl) => decl.name)
+      .filter((name) => ["lv_left", "lv_right"].includes(name))
+      .sort()
+      .join("|"),
+    "lv_left|lv_right",
+    "Expected assignment expression Template editing to expose both declaration operands."
+  );
   await assertPathMatchesCell(assignmentTables[0], "A1", "values.expr.decl.finalDesc");
   await assertPathMatchesCell(assignmentTables[1], "A2", "values.target.decl.finalDesc");
 
