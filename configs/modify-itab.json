@@ -7,18 +7,30 @@
     "TABLE": "table",
     "FROM": "from",
     "INDEX": "index",
+    "USING": "using",
+    "KEY": "key",
+    "CASTING": "casting",
+    "ELSE": "else",
+    "UNASSIGN": "unassign",
     "TRANSPORTING": "transporting",
     "WHERE": "where"
   },
   "keywordPhrases": {
-    "MODIFY TABLE": "modify-table"
+    "MODIFY TABLE": "modify-table",
+    "USING KEY": "using-key",
+    "REFERENCE INTO": "reference-into",
+    "CASTING": "casting",
+    "ELSE UNASSIGN": "else-unassign"
   },
   "captureRules": [
     { "after": "MODIFY TABLE", "name": "itab", "label": "itab" },
     { "after": "MODIFY", "name": "itabOrDbtab", "label": "target" },
-    { "after": "FROM", "name": "from", "label": "from", "capture": "rest", "stopTokens": ["INDEX", "TRANSPORTING", "WHERE"] },
+    { "after": "FROM", "name": "from", "label": "from", "capture": "rest", "stopTokens": ["INDEX", "TRANSPORTING", "WHERE", "ASSIGNING", "REFERENCE"] },
     { "after": "INDEX", "name": "index", "label": "index" },
+    { "after": "USING KEY", "name": "usingKey", "label": "using-key" },
     { "after": "TRANSPORTING", "name": "transporting", "label": "transporting", "capture": "rest", "stopTokens": ["WHERE"] },
-    { "after": "WHERE", "name": "where", "label": "where", "capture": "rest" }
+    { "after": "WHERE", "name": "where", "label": "where", "capture": "rest" },
+    { "after": "ASSIGNING", "name": "assigning", "label": "assigning" },
+    { "after": "REFERENCE INTO", "name": "refInto", "label": "reference-into" }
   ]
 }

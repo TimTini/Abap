@@ -1,0 +1,17 @@
+{
+  "object": "TRANSLATE",
+  "match": { "startKeyword": "TRANSLATE" },
+  "extras": { "type": "stringProcessing", "statement": "TRANSLATE" },
+  "keywordLabels": {
+    "TRANSLATE": "stmt",
+    "TO": "to",
+    "UPPER": "upper",
+    "LOWER": "lower",
+    "CASE": "case",
+    "USING": "using"
+  },
+  "keywordPhrases": {
+    "TO UPPER CASE": "to-upper-case",
+    "TO LOWER CASE": "to-lower-case"
+  }
+}

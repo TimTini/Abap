@@ -3,11 +3,14 @@
   "match": { "startKeyword": "MOVE" },
   "keywordLabels": {
     "MOVE": "stmt",
-    "TO": "to"
+    "TO": "to",
+    "?TO": "to"
   },
-  "keywordPhrases": {},
+  "keywordPhrases": { "MOVE EXACT": "stmt" },
   "captureRules": [
-    { "after": "MOVE", "name": "source", "label": "source", "capture": "rest", "stopTokens": ["TO"] },
+    { "after": "MOVE EXACT", "name": "source", "label": "source", "capture": "rest", "stopTokens": ["TO"] },
+    { "after": "MOVE", "name": "source", "label": "source", "capture": "rest", "stopTokens": ["TO", "?TO"] },
+    { "after": "?TO", "name": "target", "label": "target", "capture": "rest" },
     { "after": "TO", "name": "target", "label": "target", "capture": "rest" }
   ]
 }

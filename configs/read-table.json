@@ -11,6 +11,9 @@
     "INTO": "into",
     "ASSIGNING": "assigning",
     "REFERENCE": "reference",
+    "CASTING": "casting",
+    "ELSE": "else",
+    "UNASSIGN": "unassign",
     "WHERE": "where",
     "USING": "using",
     "KEY": "key",
@@ -27,7 +30,8 @@
     "USING KEY": "using-key",
     "TRANSPORTING NO FIELDS": "transporting-no-fields",
     "BINARY SEARCH": "binary-search",
-    "REFERENCE INTO": "reference-into"
+    "REFERENCE INTO": "reference-into",
+    "ELSE UNASSIGN": "else-unassign"
   },
   "captureRules": [
     { "after": "READ TABLE", "name": "itab", "label": "itab" },

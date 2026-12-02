@@ -8,8 +8,6 @@
     "SKIP": "skip",
     "FIRST": "first",
     "SCREEN": "screen",
-    "AND": "and",
-    "RETURN": "return",
     "MODE": "mode",
     "UPDATE": "update",
     "MESSAGES": "messages",
@@ -23,8 +21,8 @@
   "keywordPhrases": {
     "CALL TRANSACTION": "call-transaction",
     "SKIP FIRST SCREEN": "skip-first-screen",
-    "AND RETURN": "and-return",
     "MESSAGES INTO": "messages-into",
+    "OPTIONS FROM": "options",
     "WITH AUTHORITY-CHECK": "with-authority-check",
     "WITHOUT AUTHORITY-CHECK": "without-authority-check"
   },

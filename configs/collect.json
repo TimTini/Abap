@@ -1,0 +1,21 @@
+{
+  "object": "COLLECT",
+  "match": { "startKeyword": "COLLECT" },
+  "keywordLabels": {
+    "COLLECT": "stmt",
+    "INTO": "into",
+    "ASSIGNING": "assigning",
+    "REFERENCE": "reference",
+    "CASTING": "casting"
+  },
+  "keywordPhrases": {
+    "REFERENCE INTO": "reference-into",
+    "CASTING": "casting"
+  },
+  "captureRules": [
+    { "after": "COLLECT", "name": "what", "label": "what" },
+    { "after": "INTO", "name": "into", "label": "into" },
+    { "after": "ASSIGNING", "name": "assigning", "label": "assigning" },
+    { "after": "REFERENCE INTO", "name": "refInto", "label": "reference-into" }
+  ]
+}

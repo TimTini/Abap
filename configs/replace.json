@@ -1,0 +1,43 @@
+{
+  "object": "REPLACE",
+  "match": { "startKeyword": "REPLACE" },
+  "extras": { "type": "stringProcessing", "statement": "REPLACE" },
+  "keywordLabels": {
+    "REPLACE": "stmt",
+    "FIRST": "first",
+    "ALL": "all",
+    "OCCURRENCE": "occurrence",
+    "OCCURRENCES": "occurrences",
+    "OF": "of",
+    "IN": "in",
+    "TABLE": "table",
+    "SECTION": "section",
+    "OFFSET": "offset",
+    "LENGTH": "length",
+    "WITH": "with",
+    "CHARACTER": "character",
+    "BYTE": "byte",
+    "MODE": "mode",
+    "REPLACEMENT": "replacement",
+    "COUNT": "count",
+    "LINE": "line",
+    "RESULTS": "results",
+    "SUBMATCHES": "submatches"
+  },
+  "keywordPhrases": {
+    "FIRST OCCURRENCE OF": "first-occurrence-of",
+    "FIRST OCCURRENCES OF": "first-occurrences-of",
+    "ALL OCCURRENCES OF": "all-occurrences-of",
+    "IN CHARACTER MODE": "in-character-mode",
+    "IN BYTE MODE": "in-byte-mode",
+    "REPLACEMENT COUNT": "replacement-count",
+    "REPLACEMENT LINE": "replacement-line",
+    "REPLACEMENT OFFSET": "replacement-offset",
+    "REPLACEMENT LENGTH": "replacement-length"
+    ,"IN TABLE": "in-table"
+    ,"IN BYTE MODE": "in-byte-mode"
+    ,"IN CHARACTER MODE": "in-character-mode"
+    ,"RESPECTING CASE": "respecting-case"
+    ,"IGNORING CASE": "ignoring-case"
+  }
+}

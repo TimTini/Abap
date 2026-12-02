@@ -14,8 +14,8 @@
   },
   "captureRules": [
     { "after": "UPDATE", "name": "target", "label": "target" },
-    { "after": "SET", "name": "set", "label": "set", "capture": "rest", "stopTokens": ["WHERE"] },
-    { "after": "FROM", "name": "source", "label": "source", "capture": "rest" },
-    { "after": "WHERE", "name": "where", "label": "where", "capture": "rest" }
+    { "after": "SET", "name": "set", "label": "set", "capture": "source", "stopTokens": ["WHERE"] },
+    { "after": "FROM", "name": "source", "label": "source", "capture": "source" },
+    { "after": "WHERE", "name": "where", "label": "where", "capture": "source" }
   ]
 }

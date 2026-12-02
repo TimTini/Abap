@@ -11,6 +11,7 @@ const entries = [
   { file: "tests/parser-grammar-inventory.test.js", suites: ["parser", "fast", "full"], labels: ["grammar-inventory"] },
   { file: "tests/parser-lexer.test.js", suites: ["parser", "fast", "full"], labels: [] },
   { file: "tests/parser-grammar.test.js", suites: ["parser", "fast", "full"], labels: [] },
+  { file: "tests/parser-calls.test.js", suites: ["parser", "fast", "full"], labels: [] },
   { file: "tests/parser-contracts.test.js", suites: ["parser", "contracts", "fast", "full"], labels: ["parser-contracts"] },
   { file: "tests/runtime-contracts.loader.test.js", suites: ["runtime", "contracts", "fast", "full"], labels: ["loader"] },
   { file: "tests/runtime-contracts.offline.test.js", suites: ["runtime", "contracts", "fast", "full"], labels: ["offline"] },
@@ -20,6 +21,7 @@ const entries = [
   { file: "tests/viewer-contracts.template.test.js", suites: ["viewer", "contracts", "fast", "full"], labels: ["inline-field-symbol-assignment", "struct-field-finaldesc", "template-inline-declarations", "template-decl-paths", "constant-finaldesc", "template-multi-value-conditions", "template-multi-value-safe-lists", "template-row-description-loop", "template-row-description-perform", "template-row-description-condition", "template-provenance", "append-variants", "template-multi-select", "message-write", "template-excel-roundtrip"] },
   { file: "tests/viewer-contracts.data.test.js", suites: ["viewer", "contracts", "fast", "full"], labels: ["data-catalog", "output-removal"] },
   { file: "tests/viewer-contracts.sap-coverage.test.js", suites: ["viewer", "contracts", "fast", "full"], labels: ["sap-viewer-coverage"] },
+  { file: "tests/viewer-contracts.calls.test.js", suites: ["viewer", "contracts", "fast", "full"], labels: ["call-method-template"] },
   { file: "tests/viewer-contracts.navigation.test.js", suites: ["viewer", "contracts", "full"], labels: ["scroll-navigation", "scroll-manual-takeover", "scroll-range-coverage", "scroll-geometry"] },
   { file: "tests/run.contracts.test.js", suites: ["contracts", "fast", "full"], labels: ["runner"] }
 ];

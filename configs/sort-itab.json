@@ -6,14 +6,16 @@
     "BY": "by",
     "ASCENDING": "ascending",
     "DESCENDING": "descending",
+    "STABLE": "stable",
     "AS": "as",
     "TEXT": "text"
   },
   "keywordPhrases": {
-    "AS TEXT": "as-text"
+    "AS TEXT": "as-text",
+    "STABLE": "stable"
   },
   "captureRules": [
     { "after": "SORT", "name": "itab", "label": "itab" },
-    { "after": "BY", "name": "by", "label": "by", "capture": "rest", "stopTokens": ["ASCENDING", "DESCENDING", "USING"] }
+    { "after": "BY", "name": "by", "label": "by", "capture": "rest" }
   ]
 }

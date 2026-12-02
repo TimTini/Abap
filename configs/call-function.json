@@ -6,9 +6,8 @@
     "CALL": "stmt",
     "FUNCTION": "function",
     "DESTINATION": "destination",
-    "IN": "in",
-    "BACKGROUND": "background",
-    "TASK": "task",
+    "CALLING": "calling",
+    "PERFORMING": "performing",
     "EXPORTING": "exporting",
     "IMPORTING": "importing",
     "CHANGING": "changing",
@@ -17,15 +16,22 @@
   },
   "keywordPhrases": {
     "CALL FUNCTION": "call-function",
-    "IN BACKGROUND TASK": "in-background-task"
+    "IN BACKGROUND TASK": "in-background-task",
+    "IN UPDATE TASK": "in-update-task",
+    "STARTING NEW TASK": "starting-new-task",
+    "ON END OF TASK": "on-end-of-task",
+    "AS SEPARATE UNIT": "as-separate-unit"
   },
   "captureRules": [
     { "after": "CALL FUNCTION", "name": "name", "label": "function-name", "descKey": "name" },
-    { "after": "DESTINATION", "name": "destination", "label": "destination" },
-    { "after": "EXPORTING", "name": "exportingRaw", "label": "exporting", "capture": "rest", "stopTokens": ["IMPORTING", "CHANGING", "TABLES", "EXCEPTIONS"] },
-    { "after": "IMPORTING", "name": "importingRaw", "label": "importing", "capture": "rest", "stopTokens": ["EXPORTING", "CHANGING", "TABLES", "EXCEPTIONS"] },
-    { "after": "CHANGING", "name": "changingRaw", "label": "changing", "capture": "rest", "stopTokens": ["EXPORTING", "IMPORTING", "TABLES", "EXCEPTIONS"] },
-    { "after": "TABLES", "name": "tablesRaw", "label": "tables", "capture": "rest", "stopTokens": ["EXPORTING", "IMPORTING", "CHANGING", "EXCEPTIONS"] },
-    { "after": "EXCEPTIONS", "name": "exceptionsRaw", "label": "exceptions", "capture": "rest" }
+    { "after": "STARTING NEW TASK", "name": "task", "label": "task" },
+    { "after": "DESTINATION", "name": "destination", "label": "destination", "capture": "rest", "stopTokens": ["STARTING", "CALLING", "PERFORMING", "EXPORTING", "IMPORTING", "CHANGING", "TABLES", "EXCEPTIONS", "AS"] },
+    { "after": "CALLING", "name": "callbackMethod", "label": "calling" },
+    { "after": "PERFORMING", "name": "callbackForm", "label": "performing" },
+    { "after": "EXPORTING", "name": "exportingRaw", "label": "exporting", "capture": "rest", "stopTokens": ["IMPORTING", "CHANGING", "TABLES", "EXCEPTIONS", "AS"] },
+    { "after": "IMPORTING", "name": "importingRaw", "label": "importing", "capture": "rest", "stopTokens": ["EXPORTING", "CHANGING", "TABLES", "EXCEPTIONS", "AS"] },
+    { "after": "CHANGING", "name": "changingRaw", "label": "changing", "capture": "rest", "stopTokens": ["EXPORTING", "IMPORTING", "TABLES", "EXCEPTIONS", "AS"] },
+    { "after": "TABLES", "name": "tablesRaw", "label": "tables", "capture": "rest", "stopTokens": ["EXPORTING", "IMPORTING", "CHANGING", "EXCEPTIONS", "AS"] },
+    { "after": "EXCEPTIONS", "name": "exceptionsRaw", "label": "exceptions", "capture": "rest", "stopTokens": ["AS"] }
   ]
 }

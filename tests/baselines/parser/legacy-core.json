@@ -1076,7 +1076,7 @@
                   "synthetic": false
                 }
               ],
-              "value": "lv_result )",
+              "value": "lv_result",
               "valueDecl": {
                 "objectType": "DATA",
                 "name": "lv_result",
@@ -1098,7 +1098,7 @@
               "valueRef": "lv_result"
             }
           ],
-          "target": "lcl_demo=>get_default("
+          "target": "lcl_demo=>get_default"
         }
       },
       "file": "legacy-core.abap",
@@ -1133,14 +1133,14 @@
           "label": "receiving",
           "name": "receivingRaw",
           "userDesc": "",
-          "value": "result = lv_result )"
+          "value": "result = lv_result"
         },
         "target": {
           "codeDesc": "",
           "label": "target",
           "name": "target",
           "userDesc": "",
-          "value": "lcl_demo=>get_default("
+          "value": "lcl_demo=>get_default"
         }
       }
     },

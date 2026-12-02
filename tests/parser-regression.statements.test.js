@@ -799,6 +799,42 @@ function testSupportedStatementSmokeMatrix() {
       code: "CONCATENATE lv_left lv_right INTO lv_result SEPARATED BY space.\n"
     },
     {
+      name: "condense",
+      covers: ["condense.json"],
+      expectedTypes: ["CONDENSE"],
+      code: "CONDENSE lv_text NO-GAPS.\n"
+    },
+    {
+      name: "find",
+      covers: ["find.json"],
+      expectedTypes: ["FIND"],
+      code: "FIND FIRST OCCURRENCE OF 'x' IN lv_text MATCH OFFSET lv_offset.\n"
+    },
+    {
+      name: "replace",
+      covers: ["replace.json"],
+      expectedTypes: ["REPLACE"],
+      code: "REPLACE FIRST OCCURRENCE OF 'x' IN lv_text WITH 'y'.\n"
+    },
+    {
+      name: "shift",
+      covers: ["shift.json"],
+      expectedTypes: ["SHIFT"],
+      code: "SHIFT lv_text BY 2 PLACES LEFT.\n"
+    },
+    {
+      name: "split",
+      covers: ["split.json"],
+      expectedTypes: ["SPLIT"],
+      code: "SPLIT lv_text AT ',' INTO lv_left lv_right.\n"
+    },
+    {
+      name: "translate",
+      covers: ["translate.json"],
+      expectedTypes: ["TRANSLATE"],
+      code: "TRANSLATE lv_text TO UPPER CASE.\n"
+    },
+    {
       name: "append",
       covers: ["append.json"],
       expectedTypes: ["APPEND"],
@@ -869,6 +905,12 @@ function testSupportedStatementSmokeMatrix() {
       covers: ["clear.json"],
       expectedTypes: ["CLEAR"],
       code: "CLEAR lv_text.\n"
+    },
+    {
+      name: "collect",
+      covers: ["collect.json"],
+      expectedTypes: ["COLLECT"],
+      code: "COLLECT ls_row INTO lt_rows.\n"
     },
     {
       name: "constants",
@@ -1007,6 +1049,12 @@ function testSupportedStatementSmokeMatrix() {
       covers: ["perform.json"],
       expectedTypes: ["PERFORM"],
       code: "PERFORM main USING p_user CHANGING lv_text.\n"
+    },
+    {
+      name: "submit",
+      covers: ["submit.json"],
+      expectedTypes: ["SUBMIT"],
+      code: "SUBMIT z_report VIA SELECTION-SCREEN AND RETURN.\n"
     },
     {
       name: "ranges",
@@ -1257,6 +1305,134 @@ function testConcatenateWithoutRegisteredConfigs() {
   assert.strictEqual(concatenates.length, 1);
   assert.strictEqual(concatenates[0].raw, "CONCATENATE lv_left lv_right INTO lv_result.");
   assert(!result.diagnostics.some((diagnostic) => diagnostic.code === "UNSUPPORTED_SYNTAX"));
+}
+
+function testStringProcessingStatementModels() {
+  const code = [
+    "DATA lv_text TYPE string.",
+    "DATA lv_left TYPE string.",
+    "DATA lv_right TYPE string.",
+    "DATA lv_offset TYPE i.",
+    "DATA lv_length TYPE i.",
+    "DATA lv_count TYPE i.",
+    "CONDENSE lv_text NO-GAPS.",
+    "SHIFT lv_text BY 2 PLACES LEFT.",
+    "TRANSLATE lv_text TO UPPER CASE.",
+    "TRANSLATE lv_text USING 'aA'.",
+    "SPLIT lv_text AT ',' INTO lv_left lv_right IN CHARACTER MODE.",
+    "FIND FIRST OCCURRENCE OF 'x' IN lv_text MATCH OFFSET lv_offset MATCH LENGTH lv_length.",
+    "FIND ALL OCCURRENCES OF 'x' IN lv_text MATCH COUNT lv_count.",
+    "REPLACE FIRST OCCURRENCE OF 'x' IN lv_text WITH 'y' REPLACEMENT COUNT lv_count."
+  ].join("\n");
+  const objects = flattenObjects(parse(code).objects);
+  const condense = findObject(objects, "CONDENSE");
+  const shift = findObject(objects, "SHIFT");
+  const translates = findObjects(objects, "TRANSLATE");
+  const split = findObject(objects, "SPLIT");
+  const finds = findObjects(objects, "FIND");
+  const replace = findObject(objects, "REPLACE");
+
+  assert.strictEqual(getValue(condense.values, "text"), "lv_text");
+  assert.strictEqual(getValue(condense.values, "noGaps"), "NO-GAPS");
+  assert.strictEqual(getValue(shift.values, "places"), "2");
+  assert.strictEqual(getValue(shift.values, "direction"), "LEFT");
+  assert.strictEqual(getValue(translates[0].values, "case"), "UPPER CASE");
+  assert.strictEqual(getValue(translates[1].values, "mask"), "'aA'");
+  assert.deepStrictEqual(
+    (split.values.target || []).map((entry) => entry.value),
+    ["lv_left", "lv_right"]
+  );
+  assert.strictEqual(getValue(split.values, "mode"), "CHARACTER MODE");
+  assert.strictEqual(getValue(finds[0].values, "pattern"), "'x'");
+  assert.strictEqual(getValue(finds[0].values, "matchOffset"), "lv_offset");
+  assert.strictEqual(getValue(finds[1].values, "matchCount"), "lv_count");
+  assert.strictEqual(getValue(replace.values, "pattern"), "'x'");
+  assert.strictEqual(getValue(replace.values, "replacement"), "'y'");
+  assert.strictEqual(getValue(replace.values, "replacementCount"), "lv_count");
+  assert.strictEqual(replace.extras.stringProcessing.rows[0].entry.value, "'x'");
+}
+
+function testStringProcessingExtendedVariants() {
+  const code = [
+    "SHIFT get_text( lv_left + lv_right ) UP TO lv_marker CIRCULAR IN BYTE MODE.",
+    "SHIFT lv_text LEFT DELETING LEADING lv_trim IN CHARACTER MODE.",
+    "TRANSLATE get_text( lv_left + lv_right ) USING get_mask( lv_mask ).",
+    "SPLIT get_text( lv_left + lv_right ) AT get_separator( ) INTO TABLE lt_parts IN BYTE MODE.",
+    "FIND ALL OCCURRENCES OF find_pattern( lv_pattern ) IN TABLE lt_parts IN CHARACTER MODE RESULTS lt_results.",
+    "REPLACE ALL OCCURRENCES OF find_pattern( lv_pattern ) IN TABLE lt_parts WITH make_replacement( lv_value ) IN CHARACTER MODE REPLACEMENT COUNT lv_count."
+  ].join("\n");
+  const objects = flattenObjects(parse(code).objects);
+  const shiftUpTo = objects.find((object) => object.objectType === "SHIFT" && /UP TO/.test(object.raw));
+  const shiftDeleting = objects.find((object) => object.objectType === "SHIFT" && /DELETING/.test(object.raw));
+  const translate = findObject(objects, "TRANSLATE");
+  const split = findObject(objects, "SPLIT");
+  const find = findObject(objects, "FIND");
+  const replace = findObject(objects, "REPLACE");
+
+  assert.strictEqual(getValue(shiftUpTo.values, "text"), "get_text( lv_left + lv_right )");
+  assert.strictEqual(getValue(shiftUpTo.values, "upTo"), "lv_marker");
+  assert.strictEqual(getValue(shiftUpTo.values, "direction"), "CIRCULAR");
+  assert.strictEqual(getValue(shiftUpTo.values, "mode"), "BYTE MODE");
+  assert.strictEqual(getValue(shiftDeleting.values, "deleting"), "LEADING lv_trim");
+  assert.strictEqual(getValue(shiftDeleting.values, "mode"), "CHARACTER MODE");
+  assert.strictEqual(getValue(translate.values, "text"), "get_text( lv_left + lv_right )");
+  assert.strictEqual(getValue(translate.values, "mask"), "get_mask( lv_mask )");
+  assert.strictEqual(getValue(split.values, "source"), "get_text( lv_left + lv_right )");
+  assert.strictEqual(getValue(split.values, "separator"), "get_separator( )");
+  assert.strictEqual(getValue(split.values, "targetTable"), "lt_parts");
+  assert.strictEqual(getValue(split.values, "mode"), "BYTE MODE");
+  assert.strictEqual(getValue(find.values, "table"), "lt_parts");
+  assert.strictEqual(getValue(find.values, "results"), "lt_results");
+  assert.strictEqual(getValue(find.values, "mode"), "CHARACTER MODE");
+  assert.strictEqual(getValue(replace.values, "table"), "lt_parts");
+  assert.strictEqual(getValue(replace.values, "replacement"), "make_replacement( lv_value )");
+  assert.strictEqual(getValue(replace.values, "mode"), "CHARACTER MODE");
+  assert.strictEqual(getValue(replace.values, "replacementCount"), "lv_count");
+}
+
+function testStringProcessingTableRangesAndShiftCircular() {
+  const code = [
+    "SHIFT lv_text LEFT CIRCULAR IN BYTE MODE.",
+    "FIND ALL OCCURRENCES OF 'x' IN TABLE lt_parts FROM 2 OFFSET 5 TO 4 OFFSET 5 MATCH LINE lv_line.",
+    "REPLACE FIRST OCCURRENCE OF 'x' IN TABLE lt_parts FROM lv_from TO lv_to WITH 'y' REPLACEMENT LINE lv_line."
+  ].join("\n");
+  const objects = flattenObjects(parse(code).objects);
+  const shift = findObject(objects, "SHIFT");
+  const find = findObject(objects, "FIND");
+  const replace = findObject(objects, "REPLACE");
+
+  assert.strictEqual(getValue(shift.values, "direction"), "LEFT CIRCULAR");
+  assert.strictEqual(getValue(shift.values, "mode"), "BYTE MODE");
+  assert.strictEqual(getValue(find.values, "table"), "lt_parts");
+  assert.strictEqual(getValue(find.values, "from"), "2");
+  assert.strictEqual(getValue(find.values, "fromOffset"), "5");
+  assert.strictEqual(getValue(find.values, "to"), "4");
+  assert.strictEqual(getValue(find.values, "toOffset"), "5");
+  assert.strictEqual(find.extras.stringProcessing.rows[0].keywordText, "ALL OCCURRENCES OF");
+  assert.strictEqual(getValue(replace.values, "from"), "lv_from");
+  assert.strictEqual(getValue(replace.values, "to"), "lv_to");
+  assert.strictEqual(replace.extras.stringProcessing.rows[0].keywordText, "FIRST OCCURRENCE OF");
+}
+
+function testShiftVariantsKeepOperandReferences() {
+  const code = [
+    'DATA lv_text TYPE string. "Text description',
+    'DATA lv_marker TYPE string. "Marker description',
+    'DATA lv_trim TYPE string. "Trim description',
+    "SHIFT lv_text UP TO lv_marker CIRCULAR IN BYTE MODE.",
+    "SHIFT lv_text LEFT DELETING LEADING lv_trim IN CHARACTER MODE."
+  ].join("\n");
+  const shifts = findObjects(flattenObjects(parse(code).objects), "SHIFT");
+  const upTo = shifts[0];
+  const deleting = shifts[1];
+
+  assert.strictEqual(getValue(upTo.values, "upTo"), "lv_marker");
+  assert.strictEqual(getValue(upTo.values, "direction"), "CIRCULAR");
+  assert.strictEqual(getValue(upTo.values, "mode"), "BYTE MODE");
+  assert.strictEqual(upTo.values.upTo.decl.name, "lv_marker");
+  assert.strictEqual(getValue(deleting.values, "deleting"), "LEADING lv_trim");
+  assert.strictEqual(deleting.values.deleting.declRef, "lv_trim");
+  assert.strictEqual(deleting.values.deleting.decl.name, "lv_trim");
 }
 
 function testSelectOpenSqlFieldsWhereIntoFromDeepSample() {
@@ -1551,6 +1727,22 @@ defineFocusedTest(test, "parser statements regression", ["statements"], async (t
 
   await t.test("concatenate remains recognized without registered configs", () => {
     testConcatenateWithoutRegisteredConfigs();
+  });
+
+  await t.test("string processing statements retain semantic operands", () => {
+    testStringProcessingStatementModels();
+  });
+
+  await t.test("string processing variants retain modes and rich operands", () => {
+    testStringProcessingExtendedVariants();
+  });
+
+  await t.test("SHIFT variants retain operand references", () => {
+    testShiftVariantsKeepOperandReferences();
+  });
+
+  await t.test("string processing table ranges and circular mode remain visible", () => {
+    testStringProcessingTableRangesAndShiftCircular();
   });
 
   await t.test("supported statement smoke matrix", () => {

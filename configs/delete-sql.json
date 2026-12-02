@@ -20,6 +20,9 @@
     { "after": "DELETE FROM", "name": "target", "label": "target" },
     { "after": "DELETE", "name": "target", "label": "target" },
     { "after": "FROM", "name": "source", "label": "source", "capture": "rest", "stopTokens": ["WHERE", "ORDER", "UP"] },
-    { "after": "WHERE", "name": "where", "label": "where", "capture": "rest", "stopTokens": ["ORDER", "UP"] }
+    { "after": "WHERE", "name": "where", "label": "where", "capture": "source", "stopTokens": ["ORDER", "UP", "%_HINTS"] },
+    { "after": "ORDER BY", "name": "orderBy", "label": "order-by", "capture": "source", "stopTokens": ["OFFSET", "UP"] },
+    { "after": "OFFSET", "name": "offset", "label": "offset" },
+    { "after": "UP TO", "name": "upTo", "label": "up-to" }
   ]
 }

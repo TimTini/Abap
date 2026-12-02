@@ -13,6 +13,176 @@ const {
   waitForViewerUi
 } = require("./helpers/viewer-contract-test-helpers");
 
+defineFocusedTest(test, "Viewer renders string processing operands in the default Excel Template", ["sap-viewer-coverage"], async () => {
+  const source = [
+    'DATA lv_text TYPE string. "Text description',
+    'DATA lv_left TYPE string. "Left description',
+    'DATA lv_right TYPE string. "Right description',
+    'DATA lv_offset TYPE i. "Offset description',
+    'DATA lv_length TYPE i. "Length description',
+    'DATA lv_count TYPE i. "Count description',
+    "CONDENSE lv_text NO-GAPS.",
+    "SHIFT lv_text BY 2 PLACES LEFT.",
+    "TRANSLATE lv_text TO UPPER CASE.",
+    "SPLIT lv_text AT ',' INTO lv_left lv_right IN CHARACTER MODE.",
+    "FIND FIRST OCCURRENCE OF 'x' IN lv_text MATCH OFFSET lv_offset MATCH LENGTH lv_length.",
+    "REPLACE FIRST OCCURRENCE OF 'x' IN lv_text WITH 'y' REPLACEMENT COUNT lv_count."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  try {
+    const { window } = dom;
+    const { els, state } = window.AbapViewerRuntime;
+    assert.deepEqual(
+      state.data.objects.map((object) => object.objectType).filter((type) => ["CONDENSE", "SHIFT", "TRANSLATE", "SPLIT", "FIND", "REPLACE"].includes(type)),
+      ["CONDENSE", "SHIFT", "TRANSLATE", "SPLIT", "FIND", "REPLACE"]
+    );
+    els.rightTabTemplateBtn.click();
+    await waitForViewerUi(window);
+
+    const tables = Array.from(els.templatePreviewOutput.querySelectorAll(".template-preview-table"));
+    const rowsByType = new Map(tables.map((table) => [table.dataset.objectType, getTemplateTableRows(table)]));
+    assert.deepEqual(rowsByType.get("CONDENSE"), [["Text", "Text description"], ["NO-GAPS", "NO-GAPS"]]);
+    assert.deepEqual(rowsByType.get("SHIFT"), [["Text", "Text description"], ["Direction", "LEFT"], ["BY", "2"]]);
+    assert.deepEqual(rowsByType.get("TRANSLATE"), [["Text", "Text description"], ["TO", "UPPER CASE"]]);
+    assert.deepEqual(rowsByType.get("SPLIT"), [
+      ["Source", "Text description"],
+      ["AT", "','"],
+      ["INTO", "Left description"],
+      ["INTO", "Right description"],
+      ["MODE", "CHARACTER MODE"]
+    ]);
+    assert.deepEqual(rowsByType.get("FIND"), [
+      ["FIRST OCCURRENCE OF", "'x'"],
+      ["IN", "Text description"],
+      ["MATCH OFFSET", "Offset description"],
+      ["MATCH LENGTH", "Length description"]
+    ]);
+    assert.deepEqual(rowsByType.get("REPLACE"), [
+      ["FIRST OCCURRENCE OF", "'x'"],
+      ["IN", "Text description"],
+      ["WITH", "'y'"],
+      ["REPLACEMENT COUNT", "Count description"]
+    ]);
+  } finally {
+    dom.window.close();
+  }
+});
+
+defineFocusedTest(test, "Viewer preserves extended string modes and table operands in Excel rows", ["sap-viewer-coverage"], async () => {
+  const source = [
+    "SHIFT get_text( lv_left + lv_right ) UP TO lv_marker CIRCULAR IN BYTE MODE.",
+    "TRANSLATE get_text( lv_left + lv_right ) USING get_mask( lv_mask ).",
+    "SPLIT get_text( lv_left + lv_right ) AT get_separator( ) INTO TABLE lt_parts IN BYTE MODE.",
+    "FIND ALL OCCURRENCES OF find_pattern( lv_pattern ) IN TABLE lt_parts IN CHARACTER MODE RESULTS lt_results.",
+    "REPLACE ALL OCCURRENCES OF find_pattern( lv_pattern ) IN TABLE lt_parts WITH make_replacement( lv_value ) IN CHARACTER MODE REPLACEMENT COUNT lv_count."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  try {
+    const { window } = dom;
+    const { els, state } = window.AbapViewerRuntime;
+    els.rightTabTemplateBtn.click();
+    await waitForViewerUi(window);
+    const tables = Array.from(els.templatePreviewOutput.querySelectorAll(".template-preview-table"));
+    const rowsByType = new Map(tables.map((table) => [table.dataset.objectType, getTemplateTableRows(table)]));
+    assert.deepEqual(rowsByType.get("SHIFT"), [
+      ["Text", "get_text( lv_left + lv_right )"],
+      ["Direction", "CIRCULAR"],
+      ["UP TO", "lv_marker"],
+      ["MODE", "BYTE MODE"]
+    ]);
+    assert.deepEqual(rowsByType.get("TRANSLATE"), [
+      ["Text", "get_text( lv_left + lv_right )"],
+      ["USING", "get_mask( lv_mask )"]
+    ]);
+    assert.deepEqual(rowsByType.get("SPLIT"), [
+      ["Source", "get_text( lv_left + lv_right )"],
+      ["AT", "get_separator( )"],
+      ["INTO TABLE", "lt_parts"],
+      ["MODE", "BYTE MODE"]
+    ]);
+    assert.deepEqual(rowsByType.get("FIND"), [
+      ["ALL OCCURRENCES OF", "find_pattern( lv_pattern )"],
+      ["IN TABLE", "lt_parts"],
+      ["MODE", "CHARACTER MODE"],
+      ["RESULTS", "lt_results"]
+    ]);
+    assert.deepEqual(rowsByType.get("REPLACE"), [
+      ["ALL OCCURRENCES OF", "find_pattern( lv_pattern )"],
+      ["IN TABLE", "lt_parts"],
+      ["WITH", "make_replacement( lv_value )"],
+      ["MODE", "CHARACTER MODE"],
+      ["REPLACEMENT COUNT", "lv_count"]
+    ]);
+    assert.equal(state.data.objects.filter((object) => ["SHIFT", "TRANSLATE", "SPLIT", "FIND", "REPLACE"].includes(object.objectType)).length, 5);
+  } finally {
+    dom.window.close();
+  }
+});
+
+defineFocusedTest(test, "Viewer resolves SHIFT UP TO and DELETING operands", ["sap-viewer-coverage"], async () => {
+  const dom = await renderFixture([
+    'DATA lv_text TYPE string. "Text description',
+    'DATA lv_marker TYPE string. "Marker description',
+    'DATA lv_trim TYPE string. "Trim description',
+    "SHIFT lv_text UP TO lv_marker CIRCULAR IN BYTE MODE.",
+    "SHIFT lv_text LEFT DELETING LEADING lv_trim IN CHARACTER MODE."
+  ].join("\n"));
+  try {
+    const tables = Array.from(dom.window.document.querySelectorAll(".template-preview-table"));
+    const shiftRows = tables
+      .filter((table) => table.dataset.objectType === "SHIFT")
+      .map(getTemplateTableRows);
+    assert.deepEqual(shiftRows, [
+      [
+        ["Text", "Text description"],
+        ["Direction", "CIRCULAR"],
+        ["UP TO", "Marker description"],
+        ["MODE", "BYTE MODE"]
+      ],
+      [
+        ["Text", "Text description"],
+        ["Direction", "LEFT"],
+        ["DELETING", "LEADING Trim description"],
+        ["MODE", "CHARACTER MODE"]
+      ]
+    ]);
+  } finally {
+    dom.window.close();
+  }
+});
+
+defineFocusedTest(test, "Viewer preserves string occurrence and table-range options", ["sap-viewer-coverage"], async () => {
+  const dom = await renderFixture([
+    "FIND ALL OCCURRENCES OF 'x' IN TABLE lt_parts FROM 2 OFFSET 5 TO 4 OFFSET 5 MATCH LINE lv_line.",
+    "REPLACE FIRST OCCURRENCE OF 'x' IN TABLE lt_parts FROM lv_from TO lv_to WITH 'y' REPLACEMENT LINE lv_line."
+  ].join("\n"));
+  try {
+    const rows = Array.from(dom.window.document.querySelectorAll('.template-preview-table[data-object-type="FIND"], .template-preview-table[data-object-type="REPLACE"]'))
+      .map(getTemplateTableRows);
+    assert.deepEqual(rows, [
+      [
+        ["ALL OCCURRENCES OF", "'x'"],
+        ["IN TABLE", "lt_parts"],
+        ["FROM", "2"],
+        ["OFFSET", "5"],
+        ["TO", "4"],
+        ["OFFSET", "5"],
+        ["MATCH LINE", "lv_line"]
+      ],
+      [
+        ["FIRST OCCURRENCE OF", "'x'"],
+        ["IN TABLE", "lt_parts"],
+        ["FROM", "lv_from"],
+        ["TO", "lv_to"],
+        ["WITH", "'y'"],
+        ["REPLACEMENT LINE", "lv_line"]
+      ]
+    ]);
+  } finally {
+    dom.window.close();
+  }
+});
+
 defineFocusedTest(test, "Viewer renders SAP READ TABLE, grouped LOOP and SELECT additions", ["sap-viewer-coverage"], async () => {
   const source = [
     "DATA lt_rows TYPE STANDARD TABLE OF string WITH EMPTY KEY.",
@@ -157,5 +327,119 @@ defineFocusedTest(test, "Excel rows preserve EML headers, modes and complete ope
     assert.equal(modify.flat().join(" "), "MODIFY ENTITY IN LOCAL MODE zroot DELETE FROM CORRESPONDING #( rows )");
   } finally {
     dom.window.close();
+  }
+});
+
+defineFocusedTest(test, "SAP statement additions survive parsing and Excel rendering", ["sap-viewer-coverage"], async () => {
+  const cases = [
+    ["CLEAR buf WITH fill IN BYTE MODE.", { target: "buf", with: "fill" }, [["CLEAR", "buf"], ["WITH", "fill"], ["IN BYTE MODE"]]],
+    ["CLEAR buf WITH fill IN CHARACTER MODE.", { with: "fill" }, [["CLEAR", "buf"], ["WITH", "fill"], ["IN CHARACTER MODE"]]],
+    ["MOVE EXACT src TO dst.", { source: "src", target: "dst" }, [["MOVE EXACT", "src"], ["TO", "dst"]]],
+    ["MOVE src ?TO dst.", { source: "src", target: "dst" }, [["MOVE", "src"], ["?TO", "dst"]]],
+    ["DO n + 1 TIMES. ENDDO.", { times: "n + 1" }, [["DO", "n + 1"], ["TIMES"]]],
+    ["CHECK a > 0 AND b < 2.", { condition: "a > 0 AND b < 2" }, [["CHECK", "a > 0 AND b < 2"]]],
+    ["UPDATE dbtab SET col1 = @v1 , col2 = @v2 WHERE id = @key.",
+      { set: "col1 = @v1 , col2 = @v2", where: "id = @key" },
+      [["UPDATE", "dbtab"], ["SET", "col1 = @v1 , col2 = @v2"], ["WHERE", "id = @key"]]],
+    ["OPEN DATASET file FOR OUTPUT IN TEXT MODE ENCODING UTF-8.",
+      { raw: "file FOR OUTPUT IN TEXT MODE ENCODING UTF-8" }, [["OPEN DATASET", "file FOR OUTPUT IN TEXT MODE ENCODING UTF-8"]]],
+    ["GET PARAMETER ID pid FIELD out.", { raw: "ID pid FIELD out" }, [["GET PARAMETER", "ID pid FIELD out"]]],
+    ["GET TIME FIELD time.", { raw: "FIELD time" }, [["GET TIME", "FIELD time"]]],
+    ["CALL FUNCTION fn STARTING NEW TASK task DESTINATION IN GROUP grp CALLING cb ON END OF TASK.",
+      { task: "task", destination: "IN GROUP grp" }, [["CALL FUNCTION", "fn"], ["STARTING NEW TASK", "task"],
+        ["DESTINATION", "IN GROUP grp"], ["CALLING", "cb"], ["ON END OF TASK"]]],
+    ["CALL TRANSACTION tcode USING bdc OPTIONS FROM opts MESSAGES INTO msgs.", { tcode: "tcode", options: "opts" },
+      [["CALL TRANSACTION", "tcode"], ["USING", "bdc"], ["OPTIONS FROM", "opts"], ["MESSAGES INTO", "msgs"]]],
+    ["SUBMIT (prog) WITH p_x = val WITH p_y = val2 AND RETURN.", { program: "(prog)" },
+      [["SUBMIT", "(prog)"], ["WITH", "p_x = val"], ["WITH", "p_y = val2"], ["AND RETURN"]]],
+    ["INSERT INTO db VALUES @row.", { target: "db", source: "@row" }, [["INSERT INTO", "db"], ["VALUES", "@row"]]],
+    ["MODIFY db FROM TABLE @rows.", { target: "db", source: "TABLE @rows" }, [["MODIFY", "db"], ["FROM", "TABLE @rows"]]],
+    ["UPDATE db SET col = 'a  b' WHERE id = @k.", { set: "col = 'a  b'" },
+      [["UPDATE", "db"], ["SET", "col = 'a  b'"], ["WHERE", "id = @k"]]],
+    ["UPDATE db SET col = @v WHERE id IN ( SELECT id FROM src WHERE flag = @f ).",
+      { where: "id IN ( SELECT id FROM src WHERE flag = @f )" },
+      [["UPDATE", "db"], ["SET", "col = @v"], ["WHERE", "id IN ( SELECT id FROM src WHERE flag = @f )"]]],
+    ["DELETE FROM db WHERE id = @id ORDER BY id OFFSET @skip UP TO @n ROWS.", { offset: "@skip", upTo: "@n" },
+      [["DELETE FROM", "db"], ["WHERE", "id = @id"], ["ORDER BY", "id"], ["OFFSET", "@skip"], ["UP TO", "@n"]]],
+    ["WITH +cols AS ( SELECT id FROM db ) SELECT id FROM +cols INTO TABLE @rows.", {},
+      [["WITH", "+cols AS ( SELECT id FROM db )"], ["SELECT", "id FROM +cols INTO TABLE @rows"]]],
+    ["CALL TRANSFORMATION id SOURCE root = tab RESULT XML out.", { raw: "id SOURCE root = tab RESULT XML out" },
+      [["CALL TRANSFORMATION", "id SOURCE root = tab RESULT XML out"]]]
+  ];
+  const dom = await renderFixture(cases.map(([source]) => source).join("\n"));
+  try {
+    const { state, services } = dom.window.AbapViewerRuntime;
+    const objects = state.data.objects;
+    const tables = services.template.getRenderableObjectListForTemplate().map((item, index) =>
+      services.template.buildTemplateBlockElement(item, index, state.templateConfig, false).querySelector(".template-preview-table"));
+    assert.equal(objects.length, cases.length);
+    assert.equal(tables.length, cases.length);
+    cases.forEach(([source, values, rows], index) => {
+      for (const [name, expected] of Object.entries(values)) assert.equal(objects[index].values[name].value, expected, source);
+      assert.deepEqual(getTemplateTableRows(tables[index]), rows, source);
+    });
+  } finally {
+    dom.window.close();
+  }
+});
+
+defineFocusedTest(test, "Excel rows preserve all six internal-table statement families", ["sap-viewer-coverage"], async () => {
+  const cases = [
+    [
+      "INSERT ls_row INTO lt_rows INDEX lv_idx ASSIGNING FIELD-SYMBOL(<ins>).",
+      "INSERT_ITAB",
+      [["INSERT", "ls_row"], ["INTO", "lt_rows"], ["INDEX", "lv_idx"], ["ASSIGNING", "<ins>"]]
+    ],
+    [
+      "INSERT LINES OF lt_src FROM lv_from TO lv_to STEP lv_step USING KEY primary_key INTO TABLE lt_rows.",
+      "INSERT_ITAB",
+      [["INSERT", "lt_src"], ["LINES OF", "lt_src"], ["FROM", "lv_from"], ["TO", "lv_to"], ["STEP", "lv_step"], ["USING KEY", "primary_key"], ["INTO TABLE", "lt_rows"]]
+    ],
+    [
+      "READ TABLE lt_rows INDEX lv_idx USING KEY primary_key ASSIGNING FIELD-SYMBOL(<read>) ELSE UNASSIGN.",
+      "READ_TABLE",
+      [["READ TABLE", "lt_rows"], ["INDEX", "lv_idx"], ["USING KEY", "primary_key"], ["ASSIGNING", "<read>"], ["ELSE UNASSIGN"]]
+    ],
+    [
+      "MODIFY lt_rows INDEX lv_idx USING KEY primary_key FROM ls_row TRANSPORTING col1 col2.",
+      "MODIFY_ITAB",
+      [["MODIFY", "lt_rows"], ["INDEX", "lv_idx"], ["USING KEY", "primary_key"], ["FROM", "ls_row"], ["TRANSPORTING", "col1"], ["TRANSPORTING", "col2"]]
+    ],
+    [
+      "MODIFY TABLE lt_rows USING KEY primary_key FROM ls_row REFERENCE INTO DATA(ref).",
+      "MODIFY_ITAB",
+      [["MODIFY TABLE", "lt_rows"], ["USING KEY", "primary_key"], ["FROM", "ls_row"], ["REFERENCE INTO", "ref"]]
+    ],
+    [
+      "DELETE lt_rows FROM lv_from TO lv_to STEP lv_step.",
+      "DELETE_ITAB",
+      [["DELETE", "lt_rows"], ["FROM", "lv_from"], ["TO", "lv_to"], ["STEP", "lv_step"]]
+    ],
+    [
+      "DELETE TABLE lt_rows WITH TABLE KEY table_line = lv_value.",
+      "DELETE_ITAB",
+      [["DELETE TABLE", "lt_rows"], ["WITH TABLE KEY", "table_line = lv_value"]]
+    ],
+    [
+      "SORT lt_rows STABLE BY col1 DESCENDING col2 ASCENDING AS TEXT.",
+      "SORT_ITAB",
+      [["SORT", "lt_rows"], ["STABLE"], ["BY", "col1 DESCENDING"], ["BY", "col2 ASCENDING AS TEXT"]]
+    ],
+    [
+      "COLLECT ls_row INTO lt_rows.",
+      "COLLECT",
+      [["COLLECT", "ls_row"], ["INTO", "lt_rows"]]
+    ]
+  ];
+
+  for (const [source, objectType, expectedRows] of cases) {
+    const dom = await renderFixture(source);
+    try {
+      const table = dom.window.document.querySelector(`.template-preview-table[data-object-type="${objectType}"]`);
+      assert(table, `Expected ${objectType} to render in the Excel Template.`);
+      assert.deepEqual(getTemplateTableRows(table), expectedRows, source);
+    } finally {
+      dom.window.close();
+    }
   }
 });

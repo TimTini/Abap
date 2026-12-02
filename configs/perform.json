@@ -11,7 +11,8 @@
     "TABLES": "tables",
     "ON": "on",
     "COMMIT": "commit",
-    "ROLLBACK": "rollback"
+    "ROLLBACK": "rollback",
+    "LEVEL": "level"
   },
   "keywordPhrases": {
     "IN PROGRAM": "in-program",
@@ -24,6 +25,7 @@
     { "after": "IN PROGRAM", "name": "program", "label": "program" },
     { "after": "USING", "name": "usingRaw", "label": "using", "capture": "rest", "stopTokens": ["CHANGING", "TABLES", "IF"] },
     { "after": "CHANGING", "name": "changingRaw", "label": "changing", "capture": "rest", "stopTokens": ["USING", "TABLES", "IF"] },
-    { "after": "TABLES", "name": "tablesRaw", "label": "tables", "capture": "rest", "stopTokens": ["USING", "CHANGING", "IF"] }
+    { "after": "TABLES", "name": "tablesRaw", "label": "tables", "capture": "rest", "stopTokens": ["USING", "CHANGING", "IF", "ON"] },
+    { "after": "LEVEL", "name": "level", "label": "level" }
   ]
 }

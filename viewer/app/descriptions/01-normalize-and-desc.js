@@ -2106,19 +2106,12 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       }
     }
 
+    const rawValue = String(value.value || "").trim();
+    if (rawValue) return rawValue;
+
     const declRef = String(value.declRef || "").trim();
     if (declRef) {
       return declRef;
-    }
-
-    const identifier = extractIdentifierCandidate(value.value);
-    if (identifier) {
-      return identifier;
-    }
-
-    const rawValue = String(value.value || "").trim();
-    if (rawValue) {
-      return rawValue;
     }
 
     const fallbackName = String(value.name || "").trim();
@@ -2153,7 +2146,10 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
 
     register(value.declRef);
     register(value.decl && value.decl.name);
-    register(extractIdentifierCandidate(rawValueText));
+    const rawIdentifier = extractIdentifierCandidate(rawValueText);
+    if (!value.declRef || normalizeValueIdentifierKey(rawIdentifier) === normalizeValueIdentifierKey(value.declRef)) {
+      register(rawIdentifier);
+    }
 
     const decl = value.decl;
     const structName = decl.synthetic && String(decl.objectType || "").toUpperCase() === "STRUCT_FIELD"

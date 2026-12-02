@@ -1136,8 +1136,17 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   }
 
   const KEYWORD_LABEL_VALUE_ALIASES = {
+    "call-transaction": ["tcode"],
+    "starting-new-task": ["task"],
     "call-function": ["name", "function-name"],
     "call-method": ["target", "name"],
+    "program": ["program"],
+    "selection-set": ["selectionSet"],
+    "with": ["withRaw", "with"],
+    "with-free-selections": ["freeSelections"],
+    "with-selection-table": ["selectionTable"],
+    "via-job": ["job"],
+    "number": ["jobNumber"],
     "delete-adjacent-duplicates": ["target"],
     "delete-table": ["target"],
     "in-program": ["program"],
@@ -1202,6 +1211,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     WHEN: "branch",
     CALL_METHOD: "name",
     CALL_TRANSACTION: "name",
+    SUBMIT: "program",
     MESSAGE: "message",
     MOVE: "source",
     "MOVE-CORRESPONDING": "source",
@@ -1223,9 +1233,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function sortKeywordEntriesByRawPosition(keywords, raw, objectType) {
     const list = Array.isArray(keywords) ? keywords : [];
-    // LOOP can bind a row and a group with the same keyword. Match successive
-    // whole tokens so the second INTO stays after GROUP BY and TO differs from INTO.
-    if (objectType === "LOOP_AT_ITAB") {
+    // Match successive whole tokens so repeated clauses (e.g. C CALL ID/FIELD
+    // pairs) retain source order instead of grouping by keyword label.
+    if (typeof window !== "undefined" && window.AbapParser && typeof window.AbapParser.lexAbapSource === "function") {
       const tokens = window.AbapParser.lexAbapSource(raw).tokens;
       const nextIndex = new Map();
       const position = (entry) => {
@@ -1252,26 +1262,32 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       .map((item) => item.keyword);
   }
 
-  function findValueEntryForKeyword(keyword, valueEntries, objectType) {
+  function findValueEntryForKeyword(keyword, valueEntries, objectType, occurrence = 0) {
     const label = normalizeTemplatePairToken(keyword && keyword.label);
+    if (objectType === "DO" && label === "times") return null;
     if (!label) {
       return null;
     }
 
-    const findByNameOrLabel = (token) => {
+    const findByNameOrLabel = (token, itemOccurrence = occurrence) => {
       const norm = normalizeTemplatePairToken(token);
       if (!norm) {
         return null;
       }
-      return valueEntries.find((entry) =>
+      const matches = valueEntries.filter((entry) =>
         normalizeTemplatePairToken(entry && entry.name) === norm
         || normalizeTemplatePairToken(entry && entry.label) === norm
-      ) || null;
+      );
+      return matches[itemOccurrence] || matches[0] || null;
     };
 
     let match = findByNameOrLabel(label);
     if (match) {
       return match;
+    }
+    if (objectType.endsWith("_SQL")) {
+      if (label === "insert-into" || label === "delete-from") return findByNameOrLabel("target");
+      if (label === "from" || label === "values") return findByNameOrLabel("source");
     }
 
     match = findByNameOrLabel(labelToCamelName(label));
@@ -1612,6 +1628,13 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       ? sourceObj.extras
       : {};
 
+    if (keywordLabel === "stmt" && extras.withQuery?.mainQuery) {
+      return [
+        createTemplateExpandedRow(extras.withQuery.definitions, [], null, "WITH"),
+        createTemplateExpandedRow(extras.withQuery.mainQuery, [], null, "SELECT")
+      ];
+    }
+
     if (String(sourceObj && sourceObj.objectType || "").trim().toUpperCase() === "CONCATENATE" && extras.concatenate) {
       const concatenate = extras.concatenate;
       const renderOperand = (label, entry) => {
@@ -1673,6 +1696,49 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
     }
 
+    if (extras.submit) {
+      const submit = extras.submit;
+      const operandRows = (entry, label) => entry && entry.value
+        ? [createTemplateExpandedRow(
+            resolveTemplateValueRowFinalDesc(entry) || entry.value,
+            getTemplateEditableDeclCandidatesFromResolvedValue(entry),
+            null,
+            label
+          )]
+        : null;
+      const byLabel = {
+        "using-selection-set": submit.selectionSet,
+        "with-free-selections": submit.freeSelections,
+        "with-selection-table": submit.selectionTable,
+        "line-size": submit.lineSize,
+        "line-count": submit.lineCount,
+        destination: submit.destination,
+        "spool-parameters": submit.spoolParameters,
+        "archive-parameters": submit.archiveParameters,
+        "via-job": submit.job,
+        number: submit.jobNumber
+      };
+      if (Object.prototype.hasOwnProperty.call(byLabel, keywordLabel)) {
+        return operandRows(byLabel[keywordLabel], keywordLabel);
+      }
+    }
+
+    if (extras.callMethod && keywordLabel === "call-method") {
+      const target = String(extras.callMethod.target || "").trim();
+      const rows = target
+        ? [createTemplateExpandedRow(target, [], null)]
+        : [];
+      const positional = Array.isArray(extras.callMethod.positional) ? extras.callMethod.positional : [];
+      for (const entry of positional) {
+        if (!entry || !String(entry.value || "").trim()) continue;
+        rows.push(createTemplateExpandedRow(entry.value, [], {
+          status: "not_applicable",
+          reasonCode: "NON_DECL_SCHEMA_VALUE"
+        }, "Argument"));
+      }
+      return rows.length ? rows : null;
+    }
+
     if (extras.write) {
       if (keywordLabel === "at") {
         return buildTemplateWritePositionRows(sourceObj, extras.write, ownerContext, objectIndexOneBased);
@@ -1700,6 +1766,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const assignmentSection = extras.callFunction || extras.callMethod;
     if (assignmentSection && ["exporting", "importing", "changing", "tables", "receiving", "exceptions"].includes(keywordLabel)) {
       const assignments = Array.isArray(assignmentSection[keywordLabel]) ? assignmentSection[keywordLabel] : [];
+      if (keywordLabel === "receiving" && /^OF\s/i.test(extras.callMethod?.target || "")) {
+        return assignments.map(entry => buildTemplateSemanticValueRow(entry, ownerContext));
+      }
       if (assignments.length) {
         const extrasScope = extras.callFunction ? "callFunction" : "callMethod";
         return assignments.map((entry, index) => formatTemplateAssignmentRow(entry, ownerContext, {
@@ -1951,6 +2020,33 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     return items.length > 1 && items.every((item) => isTemplateSafeSimpleListItem(item)) ? items : null;
   }
 
+  function splitTemplateSafeSortByList(rawValue) {
+    const tokens = splitTemplateTopLevelText(rawValue, "space");
+    if (tokens.length < 2) {
+      return null;
+    }
+    const rows = [];
+    let index = 0;
+    while (index < tokens.length) {
+      const field = tokens[index];
+      if (!isTemplateSafeSimpleListItem(field)) {
+        return null;
+      }
+      let row = field;
+      index += 1;
+      if (index < tokens.length && /^(?:ASCENDING|DESCENDING)$/i.test(tokens[index])) {
+        row += ` ${tokens[index]}`;
+        index += 1;
+      }
+      if (index + 1 < tokens.length && /^AS$/i.test(tokens[index]) && /^TEXT$/i.test(tokens[index + 1])) {
+        row += ` ${tokens[index]} ${tokens[index + 1]}`;
+        index += 2;
+      }
+      rows.push(row);
+    }
+    return rows.length > 1 ? rows : null;
+  }
+
   function getTemplateSafeRawListRows(sourceObj, keywordLabel, valueEntry) {
     const objectType = String(sourceObj && sourceObj.objectType || "").trim().toUpperCase();
     if (objectType === "SELECT" && keywordLabel === "stmt") {
@@ -1962,7 +2058,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return splitTemplateSafeSimpleList(fieldsRaw);
     }
     if (objectType === "SORT_ITAB" && keywordLabel === "by") {
-      return splitTemplateSafeSimpleList(valueEntry && valueEntry.value);
+      return splitTemplateSafeSortByList(valueEntry && valueEntry.value)
+        || splitTemplateSafeSimpleList(valueEntry && valueEntry.value);
     }
     if (objectType === "MODIFY_ITAB" && keywordLabel === "transporting") {
       return splitTemplateSafeSimpleList(valueEntry && valueEntry.value);
@@ -1993,11 +2090,39 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if ((type === "MODIFY_ITAB" || type === "DELETE_ITAB") && label === "where") {
       return true;
     }
+    if (type === "SORT_ITAB" && ["ascending", "descending", "as-text"].includes(label)) {
+      const raw = String(sourceObj.raw || "");
+      const byIndex = raw.search(/\bBY\b/i);
+      if (byIndex >= 0) {
+        const bySuffix = raw.slice(byIndex);
+        if (
+          (label === "ascending" && /\bASCENDING\b/i.test(bySuffix))
+          || (label === "descending" && /\bDESCENDING\b/i.test(bySuffix))
+          || (label === "as-text" && /\bAS\s+TEXT\b/i.test(bySuffix))
+        ) {
+          return true;
+        }
+      }
+    }
     return false;
   }
 
   function getTemplateExpandedKeywordRows(sourceObj, keyword, valueEntry, ownerContext, objectIndexOneBased) {
     const keywordLabel = normalizeTemplatePairToken(keyword && keyword.label);
+    const objectType = String(sourceObj && sourceObj.objectType || "").trim().toUpperCase();
+    if (objectType === "EXEC_SQL" && keywordLabel === "exec-sql") {
+      const sql = sourceObj.values && sourceObj.values.sql;
+      const sqlText = sql && typeof sql === "object" ? sql.value : "";
+      return sqlText
+        ? [createTemplateExpandedRow(sqlText, [], {
+            status: "not_applicable",
+            reasonCode: "NON_DECL_SCHEMA_VALUE"
+          })]
+        : null;
+    }
+    if (objectType === "MACRO_CALL" && keywordLabel === "stmt") {
+      return [createTemplateExpandedRow(sourceObj.values?.arguments?.value || "", [])];
+    }
     const semanticRows = getTemplateSemanticSectionRows(sourceObj, keywordLabel, ownerContext, objectIndexOneBased);
     if (Array.isArray(semanticRows) && semanticRows.length) {
       return semanticRows;
@@ -2020,6 +2145,24 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return [];
     }
 
+    const stringProcessingRows = sourceObj.extras?.stringProcessing?.rows;
+    if (Array.isArray(stringProcessingRows) && stringProcessingRows.length) {
+      return stringProcessingRows.map((row, index) => {
+        const semantic = buildTemplateSemanticValueRow(row && row.entry, ownerContext, {
+          extrasScope: "stringProcessing",
+          sectionName: "rows",
+          indexOneBased: index + 1,
+          objectIndexOneBased
+        });
+        return createTemplateKeywordRow(
+          row && row.keywordText || row && row.keywordLabel || "",
+          semantic.text,
+          semantic.declCandidates,
+          semantic.provenance
+        );
+      }).filter((row) => row.keyword || row.finalDesc);
+    }
+
     const eml = sourceObj.extras?.readEntity || sourceObj.extras?.modifyEntity;
     if (eml?.clauses?.length) {
       return eml.clauses.map(clause => createTemplateKeywordRow(clause.keyword, clause.value, [], {
@@ -2038,6 +2181,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     );
     const rows = [];
 
+    let submitWithIndex = 0;
+    const keywordOccurrences = new Map();
     for (const keyword of keywords) {
       const keywordText = String(keyword && keyword.text ? keyword.text : "").trim();
       if (!keywordText) {
@@ -2046,7 +2191,18 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       if (shouldSkipConditionKeywordInTemplateRows(sourceObj, keyword && keyword.label)) {
         continue;
       }
-      const valueEntry = findValueEntryForKeyword(keyword, valueEntries, objectType);
+      const keywordLabel = normalizeTemplatePairToken(keyword && keyword.label);
+      const occurrence = keywordOccurrences.get(keywordLabel) || 0;
+      keywordOccurrences.set(keywordLabel, occurrence + 1);
+      const valueEntry = findValueEntryForKeyword(keyword, valueEntries, objectType, occurrence);
+      if (objectType === "SUBMIT" && keyword.label === "with" && sourceObj.extras?.submit) {
+        const entry = sourceObj.extras.submit.with[submitWithIndex++];
+        if (entry) {
+          const row = buildTemplateSemanticValueRow(entry, ownerContext);
+          rows.push(createTemplateKeywordRow(keywordText, row.text, row.declCandidates, row.provenance));
+        }
+        continue;
+      }
       const expandedRows = getTemplateExpandedKeywordRows(
         sourceObj,
         keyword,

@@ -1,0 +1,27 @@
+{
+  "object": "SHIFT",
+  "match": { "startKeyword": "SHIFT" },
+  "extras": { "type": "stringProcessing", "statement": "SHIFT" },
+  "keywordLabels": {
+    "SHIFT": "stmt",
+    "LEFT": "left",
+    "RIGHT": "right",
+    "CIRCULAR": "circular",
+    "BY": "by",
+    "PLACES": "places",
+    "UP": "up",
+    "TO": "to",
+    "DELETING": "deleting",
+    "LEADING": "leading",
+    "TRAILING": "trailing",
+    "IN": "in",
+    "BYTE": "byte",
+    "CHARACTER": "character",
+    "MODE": "mode"
+  },
+  "keywordPhrases": {
+    "UP TO": "up-to",
+    "IN BYTE MODE": "in-byte-mode",
+    "IN CHARACTER MODE": "in-character-mode"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "object": "SPLIT",
+  "match": { "startKeyword": "SPLIT" },
+  "extras": { "type": "stringProcessing", "statement": "SPLIT" },
+  "keywordLabels": {
+    "SPLIT": "stmt",
+    "AT": "at",
+    "INTO": "into",
+    "TABLE": "table",
+    "IN": "in",
+    "CHARACTER": "character",
+    "BYTE": "byte",
+    "MODE": "mode"
+  },
+  "keywordPhrases": {
+    "INTO TABLE": "into-table",
+    "IN CHARACTER MODE": "in-character-mode",
+    "IN BYTE MODE": "in-byte-mode"
+  }
+}

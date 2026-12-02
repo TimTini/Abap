@@ -1,0 +1,43 @@
+{
+  "object": "FIND",
+  "match": { "startKeyword": "FIND" },
+  "extras": { "type": "stringProcessing", "statement": "FIND" },
+  "keywordLabels": {
+    "FIND": "stmt",
+    "FIRST": "first",
+    "ALL": "all",
+    "OCCURRENCE": "occurrence",
+    "OCCURRENCES": "occurrences",
+    "OF": "of",
+    "SUBSTRING": "substring",
+    "PCRE": "pcre",
+    "REGEX": "regex",
+    "IN": "in",
+    "TABLE": "table",
+    "SECTION": "section",
+    "OFFSET": "offset",
+    "LENGTH": "length",
+    "RESPECTING": "respecting",
+    "IGNORING": "ignoring",
+    "CASE": "case",
+    "MATCH": "match",
+    "COUNT": "count",
+    "LINE": "line",
+    "RESULTS": "results",
+    "SUBMATCHES": "submatches"
+  },
+  "keywordPhrases": {
+    "FIRST OCCURRENCE OF": "first-occurrence-of",
+    "FIRST OCCURRENCES OF": "first-occurrences-of",
+    "ALL OCCURRENCES OF": "all-occurrences-of",
+    "MATCH COUNT": "match-count",
+    "MATCH LINE": "match-line",
+    "MATCH OFFSET": "match-offset",
+    "MATCH LENGTH": "match-length",
+    "IN TABLE": "in-table",
+    "IN BYTE MODE": "in-byte-mode",
+    "IN CHARACTER MODE": "in-character-mode",
+    "RESPECTING CASE": "respecting-case",
+    "IGNORING CASE": "ignoring-case"
+  }
+}

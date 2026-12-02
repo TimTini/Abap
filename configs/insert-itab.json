@@ -10,19 +10,29 @@
     "INDEX": "index",
     "FROM": "from",
     "TO": "to",
+    "STEP": "step",
+    "USING": "using",
+    "INITIAL": "initial",
+    "LINE": "line",
+    "CASTING": "casting",
     "ASSIGNING": "assigning",
     "REFERENCE": "reference"
   },
   "keywordPhrases": {
     "INTO TABLE": "into-table",
     "LINES OF": "lines-of",
-    "REFERENCE INTO": "reference-into"
+    "INITIAL LINE": "initial-line",
+    "REFERENCE INTO": "reference-into",
+    "CASTING": "casting",
+    "USING KEY": "using-key"
   },
   "captureRules": [
     { "after": "INSERT", "name": "what", "label": "what" },
     { "after": "INSERT LINES OF", "name": "source", "label": "source-itab" },
     { "after": "FROM", "name": "from", "label": "from" },
     { "after": "TO", "name": "to", "label": "to" },
+    { "after": "STEP", "name": "step", "label": "step" },
+    { "after": "USING KEY", "name": "usingKey", "label": "using-key" },
     { "after": "INTO TABLE", "name": "intoTable", "label": "into-table" },
     { "after": "INTO", "name": "into", "label": "into" },
     { "after": "INDEX", "name": "index", "label": "index" },

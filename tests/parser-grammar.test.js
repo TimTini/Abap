@@ -318,6 +318,41 @@ test("SAP latest internal-table additions retain their operands", () => {
       "MODIFY_ITAB",
       "MODIFY lt_rows FROM VALUE #( id = 1 value = 2 ) TRANSPORTING value WHERE id = 1.",
       { from: "VALUE #( id = 1 value = 2 )", transporting: "value", where: "id = 1" }
+    ],
+    [
+      "INSERT_ITAB",
+      "INSERT LINES OF lt_source FROM 2 TO 4 STEP 2 USING KEY sec_key INTO TABLE lt_target.",
+      { source: "lt_source", from: "2", to: "4", step: "2", usingKey: "sec_key", intoTable: "lt_target" }
+    ],
+    [
+      "MODIFY_ITAB",
+      "MODIFY lt_rows INDEX 1 USING KEY sec_key FROM ls_row TRANSPORTING value.",
+      { index: "1", usingKey: "sec_key", from: "ls_row", transporting: "value" }
+    ],
+    [
+      "MODIFY_ITAB",
+      "MODIFY TABLE lt_rows FROM ls_row REFERENCE INTO DATA(dref).",
+      { itab: "lt_rows", from: "ls_row", refInto: "DATA(dref)" }
+    ],
+    [
+      "DELETE_ITAB",
+      "DELETE lt_rows FROM 2 TO 5 STEP 2.",
+      { target: "lt_rows", from: "2", to: "5", step: "2" }
+    ],
+    [
+      "DELETE_ITAB",
+      "DELETE TABLE lt_rows WITH TABLE KEY primary_key COMPONENTS id = lv_id.",
+      { target: "lt_rows", withTableKey: "primary_key COMPONENTS id = lv_id" }
+    ],
+    [
+      "SORT_ITAB",
+      "SORT lt_rows STABLE BY value DESCENDING AS TEXT.",
+      { itab: "lt_rows", by: "value DESCENDING AS TEXT" }
+    ],
+    [
+      "COLLECT",
+      "COLLECT ls_row INTO lt_rows ASSIGNING FIELD-SYMBOL(<fs_row>).",
+      { what: "ls_row", into: "lt_rows", assigning: "FIELD-SYMBOL(<fs_row>)" }
     ]
   ];
   for (const [expected, source, values] of cases) {
@@ -732,4 +767,24 @@ test("EML READ and MODIFY ENTITY variants dispatch before ambiguous SQL grammar"
   assert.equal(modify.reported, "DATA(reporteds)");
   assert.equal(modify.clauses.find((clause) => clause.keyword === "CREATE").value.includes("%cid = '2'"), true);
   assert.deepEqual(result.diagnostics, []);
+});
+
+test("SAP blocks, table-expression writes and keyword-shaped names retain statement boundaries", () => {
+  const parsed = parseAbapTextDetailed([
+    "INTERFACE lif. METHODS run. ENDINTERFACE.",
+    "WITH +cols AS ( SELECT id FROM db ) SELECT id FROM +cols INTO @wa.",
+    "itab[ key = value ]-bin = output.",
+    "ENDWITH.",
+    "CATCH SYSTEM-EXCEPTIONS arithmetic_errors = 4. WRITE out. ENDCATCH.",
+    "DATA report TYPE TABLE OF i. DELETE report INDEX 1.",
+    "class=>display( )."
+  ].join("\n"), configs);
+  assert.deepEqual(parsed.diagnostics, []);
+  const [intf, query, handler, , deletion] = parsed.objects;
+  assert.equal(intf.children[0].objectType, "METHODS");
+  assert.equal(handler.block.endRaw, "ENDCATCH.");
+  assert.equal(deletion.objectType, "DELETE_ITAB");
+  assert.equal(query.block.endRaw, "ENDWITH.");
+  assert.equal(query.children[0].values.target.value, "itab[ key = value ]-bin");
+  assert.equal(query.children[0].values.expr.value, "output");
 });

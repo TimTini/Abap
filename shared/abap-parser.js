@@ -53,6 +53,14 @@
     `^((?:<[^>]+>|${ABAP_IDENTIFIER_PATTERN})(?:->|=>)(?:${ABAP_IDENTIFIER_PATTERN}~)?${ABAP_IDENTIFIER_PATTERN})\\s*\\(`,
     "i"
   );
+  const ABAP_CONSTRUCTOR_METHOD_CALL_PATTERN = new RegExp(
+    `^(NEW\\s+${ABAP_IDENTIFIER_PATTERN}\\s*\\([\\s\\S]*\\)\\s*->\\s*${ABAP_IDENTIFIER_PATTERN})\\s*\\(([\\s\\S]*)\\)$`,
+    "i"
+  );
+  const ABAP_BARE_METHOD_CALL_PATTERN = new RegExp(
+    `^(${ABAP_IDENTIFIER_PATTERN})\\s*\\(([\\s\\S]*)\\)$`,
+    "i"
+  );
   const declarationCommentObjects = new Set([
     "CLASS-DATA",
     "CLASS-METHODS",
@@ -78,6 +86,43 @@
     keywordLabels: { WHILE: "stmt", AND: "and", OR: "or", NOT: "not", IS: "is", INITIAL: "initial" },
     captureRules: [{ after: "WHILE", name: "condition", label: "condition", capture: "rest" }]
   });
+  // These constructs have delimiters whose contents are not ABAP statements.
+  // Keep them in the canonical parser so the Viewer does not need a generated
+  // config refresh merely to avoid splitting foreign SQL or macro bodies.
+  const nativeSqlStatementConfig = normalizeConfig({
+    object: "EXEC_SQL",
+    match: { startPhrase: "EXEC SQL" },
+    keywordLabels: { "EXEC SQL": "stmt", ENDEXEC: "endexec" },
+    keywordPhrases: { "EXEC SQL": "exec-sql" },
+    captureRules: [{ after: "EXEC SQL", name: "sql", label: "sql", capture: "rest", stopTokens: ["ENDEXEC"] }]
+  });
+  const cFunctionCallConfig = normalizeConfig({
+    object: "CALL_C_FUNCTION",
+    match: { startKeyword: "CALL" },
+    keywordLabels: { CALL: "stmt", ID: "id", FIELD: "field" },
+    captureRules: [
+      { after: "CALL", name: "cfunc", label: "cfunc" },
+      { after: "ID", name: "id", label: "id" },
+      { after: "FIELD", name: "field", label: "field" }
+    ]
+  });
+  const macroDefinitionConfig = normalizeConfig({
+    object: "DEFINE",
+    match: { startKeyword: "DEFINE" },
+    block: { endKeyword: "END-OF-DEFINITION" },
+    keywordLabels: { DEFINE: "stmt" },
+    captureRules: [{ after: "DEFINE", name: "name", label: "name" }]
+  });
+
+  function buildMacroCallConfig(name) {
+    const upperName = String(name || "").trim().toUpperCase();
+    return normalizeConfig({
+      object: "MACRO_CALL",
+      match: { startKeyword: upperName },
+      keywordLabels: { [upperName]: "stmt" },
+      captureRules: [{ after: upperName, name: "arguments", label: "arguments", capture: "rest" }]
+    });
+  }
 
   function registerConfig(config) {
     registeredConfigs.push(normalizeConfig(config));
@@ -177,9 +222,19 @@
   function parseStatementModel(source, list, fileName) {
     const statements = collectStatements(source.split(/\r?\n/));
     const knownInternalTables = collectKnownInternalTables(statements, list, fileName);
-    const objects = parseStatements(statements, list, fileName, knownInternalTables);
+    const knownMacros = collectKnownMacros(statements);
+    const objects = parseStatements(statements, list, fileName, knownInternalTables, knownMacros);
     const decls = attachDeclarationRefs({ statements, objects, fileName });
-    return { statements, objects, decls };
+    return { statements, objects, decls, knownMacros };
+  }
+
+  function collectKnownMacros(statements) {
+    const names = new Set();
+    for (const statement of statements || []) {
+      const match = String(statement && statement.raw || "").trim().match(/^DEFINE\s+([^\s.]+)/i);
+      if (match) names.add(String(match[1]).toUpperCase());
+    }
+    return names;
   }
 
   function parseAbapText(content, configs, fileName) {
@@ -192,7 +247,7 @@
   function parseAbapTextDetailed(content, configs, fileName) {
     const source = String(content || "");
     const list = Array.isArray(configs) ? configs : registeredConfigs;
-    const { statements, objects, decls } = parseStatementModel(source, list, fileName || "");
+    const { statements, objects, decls, knownMacros } = parseStatementModel(source, list, fileName || "");
     const lexed = lexAbapSource(source);
     const tokens = lexed.tokens;
     const spans = splitStatements(tokens, source);
@@ -200,10 +255,9 @@
     const diagnostics = lexed.diagnostics.slice();
     const statementSpanResolver = createAstSpanResolver(spans, tokens, source);
     const syntaxNodes = [];
-    const structuralStarts = new Set(["ENDIF", "ENDCASE", "ENDTRY", "ENDDO", "ENDWHILE", "ENDLOOP", "ENDFORM", "ENDMETHOD", "ENDCLASS", "ENDINTERFACE", "ENDMODULE", "ENDFUNCTION", "ENDSELECT"]);
     for (let index = 0; index < statements.length; index += 1) {
       const statement = statements[index];
-      const parsed = parseStatement(statement, list, fileName || "", null, () => 0) || [];
+      const parsed = parseStatement(statement, list, fileName || "", null, () => 0, new Set(), knownMacros) || [];
       const span = statementSpanResolver(statement);
       if (!span) continue;
       if (parsed.length) {
@@ -220,7 +274,7 @@
       }
       const token = tokens.find((candidate) => candidate.offsetStart >= span.offsetStart && candidate.kind !== "comment");
       const first = token ? token.upper : "";
-      if (structuralStarts.has(first)) continue;
+      if (blockTerminators.has(first)) continue;
       const startLocation = getSourceLocation(source, span.offsetStart, lineStarts);
       const endLocation = getSourceLocation(source, span.offsetEnd, lineStarts);
       syntaxNodes.push({ kind: "UnsupportedStatement", family: "unsupported", offsetStart: span.offsetStart,
@@ -281,13 +335,17 @@
     return "";
   }
 
-  function collectBlockDiagnostics(tokens, spans, source, lineStarts) {
-    const endByStart = new Map([
+  const endByStart = new Map([
       ["IF", "ENDIF"], ["CASE", "ENDCASE"], ["TRY", "ENDTRY"], ["DO", "ENDDO"],
       ["WHILE", "ENDWHILE"], ["LOOP", "ENDLOOP"], ["FORM", "ENDFORM"],
       ["METHOD", "ENDMETHOD"], ["CLASS", "ENDCLASS"], ["INTERFACE", "ENDINTERFACE"],
-      ["MODULE", "ENDMODULE"], ["FUNCTION", "ENDFUNCTION"], ["SELECT", "ENDSELECT"]
+      ["MODULE", "ENDMODULE"], ["FUNCTION", "ENDFUNCTION"], ["SELECT", "ENDSELECT"], ["WITH", "ENDWITH"],
+      ["CATCH SYSTEM-EXCEPTIONS", "ENDCATCH"], ["PROVIDE", "ENDPROVIDE"], ["DEFINE", "END-OF-DEFINITION"], ["ON CHANGE OF", "ENDON"], ["AT FIRST", "ENDAT"],
+      ["AT LAST", "ENDAT"], ["AT NEW", "ENDAT"], ["AT END OF", "ENDAT"]
     ]);
+  const blockTerminators = new Set(endByStart.values());
+
+  function collectBlockDiagnostics(tokens, spans, source, lineStarts) {
     const stack = [];
     const diagnostics = [];
     const terminatorsByStartOffset = new Map();
@@ -296,13 +354,17 @@
       const token = tokens.find((candidate) => candidate.offsetStart >= span.offsetStart && candidate.offsetStart < span.offsetEnd && candidate.kind !== "comment");
       if (!token) continue;
       const statementText = source.slice(span.offsetStart, span.offsetEnd);
-      if (token.upper === "CLASS" && /\bDEFERRED\b/i.test(statementText)) continue;
+      if (/^\s*[\w/-]+\s*(?:=>|->|(?:\?=|\+=|-=|\*=|\/=|&&=|=)(?!=))/.test(statementText)) continue;
+      if (["CLASS", "INTERFACE"].includes(token.upper) && /\bDEFERRED\b/i.test(statementText)) continue;
       if (token.upper === "SELECT" && !isSelectLoopHeader(statementText)) continue;
-      if (endByStart.has(token.upper)) {
-        stack.push({ end: endByStart.get(token.upper), span, token });
+      if (token.upper === "WITH" && !isWithLoopQuery(extractTopLevelClauseRaw(statementText, ["SELECT"], []))) continue;
+      const header = /^(CATCH\s+SYSTEM-EXCEPTIONS|AT\s+(?:FIRST|LAST|NEW|END\s+OF)|ON\s+CHANGE\s+OF)\b/i.exec(statementText.trim());
+      const end = endByStart.get(header ? header[1].toUpperCase().replace(/\s+/g, " ") : token.upper);
+      if (end) {
+        stack.push({ end, span, token });
         continue;
       }
-      if (/^END(?:IF|CASE|TRY|DO|WHILE|LOOP|FORM|METHOD|CLASS|INTERFACE|MODULE|FUNCTION|SELECT)$/.test(token.upper)) {
+      if (blockTerminators.has(token.upper)) {
         const start = stack[stack.length - 1];
         if (!start || start.end !== token.upper) {
           const endToken = tokens.find((candidate) => candidate.offsetStart >= span.offsetStart && candidate.kind !== "comment") || token;
@@ -334,6 +396,10 @@
     if (/\b(?:INTO|APPENDING)\s+(?:CORRESPONDING\s+FIELDS\s+OF\s+)?TABLE\b/i.test(text)
       && !/\bPACKAGE\s+SIZE\b/i.test(text)) return false;
     return true;
+  }
+
+  function isWithLoopQuery(mainQuery) {
+    return Boolean(mainQuery) && isSelectLoopHeader("SELECT " + mainQuery);
   }
 
   function objectsToAstNodes(objects, spans, tokens, source, lineStarts,
@@ -647,6 +713,8 @@
     const tokens = [];
     const diagnostics = [];
     let index = 0;
+    let nativeSqlMode = false;
+    let nativeSqlPending = false;
 
     const emit = (kind, start, end) => {
       const startLocation = getSourceLocation(source, start, lineStarts);
@@ -663,12 +731,12 @@
       const char = source[index];
       if (/\s/.test(char)) { index += 1; continue; }
       const linePrefix = source.slice(source.lastIndexOf("\n", index - 1) + 1, index);
-      if (char === "*" && !linePrefix.trim()) {
+      if (!nativeSqlMode && char === "*" && !linePrefix.trim()) {
         const end = source.indexOf("\n", index);
         const finish = end < 0 ? source.length : end;
         emit("comment", index, finish); index = finish; continue;
       }
-      if (char === '"') {
+      if (!nativeSqlMode && char === '"') {
         const end = source.indexOf("\n", index);
         const finish = end < 0 ? source.length : end;
         emit("comment", index, finish); index = finish; continue;
@@ -727,7 +795,17 @@
       if (/[A-Za-z_]/.test(char)) {
         const start = index++;
         while (index < source.length && /[A-Za-z0-9_~\/\\-]/.test(source[index])) index += 1;
-        emit("identifier", start, index); continue;
+        const word = source.slice(start, index).toUpperCase();
+        emit("identifier", start, index);
+        if (nativeSqlPending && word === "SQL") {
+          nativeSqlMode = true;
+          nativeSqlPending = false;
+        } else if (!nativeSqlMode && word === "EXEC" && /^\s+SQL\b/i.test(source.slice(index))) {
+          nativeSqlPending = true;
+        } else if (nativeSqlMode && word === "ENDEXEC") {
+          nativeSqlMode = false;
+        }
+        continue;
       }
       const start = index;
       const multi = ["->*", "->", "=>", "<=", ">=", "<>", "==", "&&=", "&&", "+=", "-=", "*=", "/="]
@@ -756,8 +834,19 @@
     let startToken = null;
     let previousToken = null;
     let nesting = 0;
-    for (const token of tokens) {
+    let nativeSqlMode = false;
+    let nativeSqlEndPending = false;
+    for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex += 1) {
+      const token = tokens[tokenIndex];
       if (token.kind === "comment") continue;
+      if (nativeSqlEndPending && token.raw !== ".") {
+        result.push({ offsetStart: startToken.offsetStart, offsetEnd: previousToken.offsetEnd,
+          lineStart: startToken.lineStart, lineEnd: previousToken.lineEnd,
+          raw: source.slice(startToken.offsetStart, previousToken.offsetEnd) });
+        startToken = null;
+        nativeSqlEndPending = false;
+        nesting = 0;
+      }
       if (startToken && previousToken && previousToken.unterminated && token.lineStart > previousToken.lineEnd) {
         result.push({ offsetStart: startToken.offsetStart, offsetEnd: previousToken.offsetEnd,
           lineStart: startToken.lineStart, lineEnd: previousToken.lineEnd,
@@ -766,9 +855,26 @@
         nesting = 0;
       }
       if (!startToken) startToken = token;
+      if (!nativeSqlMode && token.upper === "EXEC" && tokens[tokenIndex + 1] && tokens[tokenIndex + 1].upper === "SQL") {
+        nativeSqlMode = true;
+      }
       if (token.raw === "(" || token.raw === "{") nesting += 1;
       if (token.raw === ")" || token.raw === "}") nesting = Math.max(0, nesting - 1);
-      if (token.kind === "period" && nesting === 0) {
+      if (nativeSqlMode && token.upper === "ENDEXEC") {
+        nativeSqlMode = false;
+        nativeSqlEndPending = true;
+      }
+      if (token.kind === "period" && nesting === 0 && !nativeSqlMode) {
+        if (nativeSqlEndPending) {
+          const loc = getSourceLocation(source, token.offsetEnd, lineStarts);
+          result.push({ offsetStart: startToken.offsetStart, offsetEnd: token.offsetEnd,
+            lineStart: startToken.lineStart, lineEnd: loc.line,
+            raw: source.slice(startToken.offsetStart, token.offsetEnd) });
+          startToken = null;
+          nativeSqlEndPending = false;
+          previousToken = token;
+          continue;
+        }
         const loc = getSourceLocation(source, token.offsetEnd, lineStarts);
         result.push({ offsetStart: startToken.offsetStart, offsetEnd: token.offsetEnd,
           lineStart: startToken.lineStart, lineEnd: loc.line,
@@ -828,6 +934,7 @@
     const statements = [];
     let current = null;
     let pendingComments = [];
+    let nativeSqlBlock = false;
 
     function createStatementBuffer(lineNumber) {
       const leadingCommentLines = pendingComments.slice();
@@ -851,7 +958,7 @@
         return;
       }
 
-      const raw = current.rawParts.join(" ").replace(/\s+/g, " ").trim();
+      const raw = current.rawParts.join(" ").trim();
       if (!raw) {
         current = null;
         return;
@@ -878,12 +985,12 @@
       current = null;
     }
 
-    function splitCodeIntoStatementSegments(codeText) {
+    function splitCodeIntoStatementSegments(codeText, initialState = null) {
       const source = String(codeText || "");
       const segments = [];
-      let inSingleQuote = false;
-      let inPipe = false;
-      let inBacktick = false;
+      let inSingleQuote = Boolean(initialState && initialState.inSingleQuote);
+      let inPipe = Boolean(initialState && initialState.inPipe);
+      let inBacktick = Boolean(initialState && initialState.inBacktick);
       let segmentStart = 0;
 
       for (let index = 0; index < source.length; index += 1) {
@@ -938,6 +1045,7 @@
         segments.push({ code: trailing, terminated: inSingleQuote || inBacktick });
       }
 
+      segments.literalState = { inSingleQuote, inPipe, inBacktick };
       return segments;
     }
 
@@ -945,6 +1053,29 @@
       const lineNumber = index + 1;
       const rawLine = lines[index];
       const trimmed = rawLine.trim();
+
+      if (nativeSqlBlock) {
+        if (!current) {
+          current = createStatementBuffer(lineNumber);
+        }
+        const nativeSqlRaw = String(rawLine || "").trim();
+        const nativeSqlEnd = nativeSqlRaw.match(/^ENDEXEC\s*\.?\s*(?:".*)?$/i);
+        const nativeSqlCode = nativeSqlEnd
+          ? nativeSqlRaw.replace(/\s+".*$/s, "").trim()
+          : nativeSqlRaw;
+        current.rawParts.push(nativeSqlCode);
+        current.lineEntries.push({
+          line: lineNumber,
+          code: nativeSqlCode,
+          comment: nativeSqlEnd ? nativeSqlRaw.slice(nativeSqlCode.length).trim() : "",
+          segmentIndex: 0
+        });
+        if (/^ENDEXEC\s*\.?\s*$/i.test(nativeSqlCode)) {
+          finalizeCurrentStatement();
+          nativeSqlBlock = false;
+        }
+        continue;
+      }
 
       if (!trimmed) {
         if (!current) {
@@ -975,8 +1106,44 @@
         continue;
       }
 
-      const { code, comment } = splitCodeAndInlineComment(rawLine);
-      const segments = splitCodeIntoStatementSegments(code);
+      let regularLine = rawLine;
+      const rawCode = String(rawLine || "").trim();
+      if (/^EXEC\s+SQL\b/i.test(rawCode)) {
+        if (current) {
+          finalizeCurrentStatement();
+        }
+        const endOffset = findNativeSqlEndOffset(rawCode);
+        if (endOffset >= 0) {
+          const nativeSqlRaw = rawCode.slice(0, endOffset).trim();
+          current = createStatementBuffer(lineNumber);
+          current.rawParts.push(nativeSqlRaw);
+          current.lineEntries.push({
+            line: lineNumber,
+            code: nativeSqlRaw,
+            comment: "",
+            segmentIndex: 0
+          });
+          finalizeCurrentStatement();
+          regularLine = rawCode.slice(endOffset).trim();
+          if (!regularLine) {
+            continue;
+          }
+        } else {
+          current = createStatementBuffer(lineNumber);
+          current.rawParts.push(rawCode);
+          current.lineEntries.push({
+            line: lineNumber,
+            code: rawCode,
+            comment: "",
+            segmentIndex: 0
+          });
+          nativeSqlBlock = true;
+          continue;
+        }
+      }
+      const { code, comment } = splitCodeAndInlineComment(regularLine);
+      const literalState = current && current.literalState ? current.literalState : null;
+      const segments = splitCodeIntoStatementSegments(code, literalState);
 
       if (!segments.length) {
         if (comment) {
@@ -998,6 +1165,7 @@
         if (!current) {
           current = createStatementBuffer(lineNumber);
         }
+        current.literalState = segments.literalState || { inSingleQuote: false, inPipe: false, inBacktick: false };
 
         const entryComment = segmentIndex === (segments.length - 1) ? comment : "";
         current.rawParts.push(codeTrim);
@@ -1018,6 +1186,37 @@
     }
 
     return statements;
+  }
+
+  function findNativeSqlEndOffset(text) {
+    const source = String(text || "");
+    let quote = "";
+    for (let index = 0; index < source.length; index += 1) {
+      const char = source[index];
+      if (quote) {
+        if (char === quote) {
+          if (source[index + 1] === quote) {
+            index += 1;
+          } else {
+            quote = "";
+          }
+        }
+        continue;
+      }
+      if (char === "'" || char === "`" || char === "|") {
+        quote = char;
+        continue;
+      }
+      if (!/^ENDEXEC\b/i.test(source.slice(index))) {
+        continue;
+      }
+      const after = source.slice(index + "ENDEXEC".length);
+      if (/^\s*\./i.test(after)) {
+        const period = after.match(/^\s*\./)[0].length;
+        return index + "ENDEXEC".length + period;
+      }
+    }
+    return -1;
   }
 
   function isCommentLine(trimmedLine) {
@@ -1111,14 +1310,51 @@
     ["START-OF-SELECTION", "START_OF_SELECTION"], ["END-OF-SELECTION", "END_OF_SELECTION"],
     ["INCLUDE", "INCLUDE"], ["REPORT", "REPORT"], ["TABLES", "TABLES"], ["RANGES", "RANGES"],
     ["STATICS", "STATICS"], ["MOVE", "MOVE"], ["EVENTS", "EVENTS"],
-    ["MODULE", "MODULE", "ENDMODULE"], ["ASSERT", "ASSERT"], ["RETURN", "RETURN"], ["CONTINUE", "CONTINUE"],
+    ["MODULE", "MODULE", "ENDMODULE"], ["ASSERT", "ASSERT"], ["RETURN", "RETURN"], ["CONTINUE", "CONTINUE"], ["NEW", "NEW"],
     ["CHECK", "CHECK"], ["EXIT", "EXIT"], ["AUTHORITY-CHECK", "AUTHORITY_CHECK"],
     ["FETCH", "FETCH"], ["TRANSFER", "TRANSFER"], ["COLLECT", "COLLECT"], ["REFRESH", "REFRESH"], ["ASSIGN", "ASSIGN"],
     ["UNASSIGN", "UNASSIGN"], ["FREE", "FREE"], ["CONDENSE", "CONDENSE"],
     ["SPLIT", "SPLIT"], ["SHIFT", "SHIFT"], ["TRANSLATE", "TRANSLATE"], ["FIND", "FIND"],
     ["REPLACE", "REPLACE"], ["CONCATENATE", "CONCATENATE"], ["ULINE", "ULINE"], ["SKIP", "SKIP"], ["SUBMIT", "SUBMIT"],
-    ["WHILE", "WHILE", "ENDWHILE"]
+    ["WHILE", "WHILE", "ENDWHILE"], ["INTERFACE", "INTERFACE", "ENDINTERFACE"],
+    ["FUNCTION", "FUNCTION", "ENDFUNCTION"], ["PROVIDE", "PROVIDE", "ENDPROVIDE"],
+    ["CATCH SYSTEM-EXCEPTIONS", "CATCH_SYSTEM_EXCEPTIONS", "ENDCATCH"],
+    ["ON CHANGE OF", "ON_CHANGE_OF", "ENDON"], ["AT FIRST", "AT_FIRST", "ENDAT"],
+    ["AT LAST", "AT_LAST", "ENDAT"], ["AT NEW", "AT_NEW", "ENDAT"], ["AT END OF", "AT_END_OF", "ENDAT"]
   ].map(([phrase, object, endKeyword]) => ({ phrase, object, endKeyword: endKeyword || "" }));
+
+  // Leaf statements with no specialized operand model keep their complete SAP
+  // operand text in values.raw, including nested expressions and separators.
+  const sourceStatementPhrases = [
+    "GET TIME STAMP", "GET TIME", "GET RUN TIME", "GET DATASET", "SET DATASET", "DELETE DATASET", "TRUNCATE DATASET",
+    "SET RUN TIME ANALYZER", "SET RUN TIME CLOCK", "SET UPDATE TASK LOCAL", "GET PARAMETER", "SET PARAMETER",
+    "GET LOCALE", "SET LOCALE", "SET COUNTRY", "SET LANGUAGE", "SET USER-COMMAND", "GET CURSOR", "SET CURSOR",
+    "GET PF-STATUS", "SET PF-STATUS", "SET TITLEBAR", "SET HOLD DATA", "SUPPRESS DIALOG", "REFRESH CONTROL",
+    "GET BIT", "SET BIT", "CONVERT TEXT", "CONVERT INTO UTCLONG", "CONVERT UTCLONG", "CONVERT INTO TIME STAMP",
+    "CONVERT TIME STAMP", "CONVERT INVERTED-DATE", "CONVERT DATE", "GET BADI", "CALL BADI", "CALL TRANSFORMATION",
+    "CALL DATABASE PROCEDURE", "GET PROPERTY", "SET PROPERTY", "FREE OBJECT", "FREE MEMORY",
+    "IMPORT DIRECTORY", "IMPORT", "EXPORT", "COMMIT CONNECTION", "ROLLBACK CONNECTION", "COMMIT ENTITIES",
+    "ROLLBACK ENTITIES", "GET PERMISSIONS", "SET LOCKS", "SET ASSOCIATION", "WAIT UP TO", "WAIT FOR",
+    "LEAVE TO TRANSACTION", "LEAVE TO SCREEN", "LEAVE PROGRAM", "LEAVE TO LIST-PROCESSING", "LEAVE LIST-PROCESSING",
+    "DESCRIBE DISTANCE", "DESCRIBE FIELD", "DESCRIBE LIST", "READ LINE", "MODIFY LINE", "READ REPORT",
+    "INSERT REPORT", "DELETE REPORT", "GENERATE REPORT", "LOAD REPORT", "GENERATE SUBROUTINE POOL",
+    "READ TEXTPOOL", "INSERT TEXTPOOL", "DELETE TEXTPOOL", "DELETE DYNPRO", "GENERATE DYNPRO",
+    "SET MARGIN", "SET BLANK LINES", "SET LEFT SCROLL-BOUNDARY", "SET EXTENDED CHECK",
+    "SCROLL LIST", "HIDE", "FORMAT", "POSITION", "RESERVE", "NEW-PAGE", "NEW-LINE", "PRINT-CONTROL",
+    "AT LINE-SELECTION", "AT USER-COMMAND", "ALIASES", "INTERFACES", "NODES", "TYPE-POOLS", "FIELD-GROUPS",
+    "CLASS-POOL", "FUNCTION-POOL", "INTERFACE-POOL", "TYPE-POOL", "PROGRAM", "CONTROLS", "INFOTYPES",
+    "SYNTAX-CHECK", "SYNTAX-TRACE", "LOG-POINT", "BREAK-POINT", "RESUME", "STOP", "REJECT", "SUM",
+    "RAISE RESUMABLE EXCEPTION", "RAISE ENTITY EVENT", "RAISE SHORTDUMP", "CALL SELECTION-SCREEN",
+    "CONVERT KEY OF", "SET FLAGS", "SET NAMES", "RETRY", "WINDOW", "EXTRACT", "LOCAL", "BACK", "CONTEXTS", "SUPPLY", "DEMAND", "EDITOR-CALL",
+    "OVERLAY", "SEARCH", "UNPACK", "PACK", "COMPUTE", "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE",
+    "ADD-CORRESPONDING", "SUBTRACT-CORRESPONDING", "MULTIPLY-CORRESPONDING", "DIVIDE-CORRESPONDING"
+  ];
+  const sourceStatementsByHead = new Map();
+  for (const phrase of sourceStatementPhrases) {
+    const tokens = phrase.split(" ");
+    if (!sourceStatementsByHead.has(tokens[0])) sourceStatementsByHead.set(tokens[0], []);
+    sourceStatementsByHead.get(tokens[0]).push({ phrase, tokens, object: phrase.replace(/[ -]/g, "_") });
+  }
 
   function collectKnownInternalTables(statements, configs, fileName) {
     const names = new Set();
@@ -1140,7 +1376,13 @@
     const second = tokens[1] ? tokens[1].upper : "";
     let descriptor = first === "LOOP" && tokens.length === 1
       ? { phrase: "LOOP", object: "LOOP", endKeyword: "ENDLOOP" }
-      : null;
+      : sourceStatementsByHead.get(first)?.find(entry => matchesTokens(tokens, 0, entry.tokens));
+    if (descriptor && ["=", "?=", "+=", "-=", "*=", "/=", "&&="].includes(second)) return null;
+    if (descriptor && (
+      (first === "INSERT" && tokens.slice(2).some(t => t.upper === "INTO"))
+      || (["MODIFY", "DELETE"].includes(first) && knownInternalTables.has(second)
+        && ["INDEX", "USING", "FROM", "WHERE", "TRANSPORTING"].includes(tokens[2]?.upper))
+    )) descriptor = null;
     const hasHostEscape = tokens.some((token) => String(token.raw || "").startsWith("@"));
     const tableAt = knownInternalTables.has(String(tokens[2] && tokens[2].raw || "").toUpperCase());
     if (!descriptor && first === "MODIFY" && second === "SCREEN") {
@@ -1152,7 +1394,7 @@
     } else if (!descriptor && first === "DELETE") {
       if (second === "FROM") {
         descriptor = tableAt ? { phrase: "DELETE", object: "DELETE_ITAB" }
-          : hasHostEscape ? { phrase: "DELETE", object: "DELETE_SQL" }
+          : hasHostEscape || tokens.some(t => t.upper === "UP" || t.upper === "ORDER") ? { phrase: "DELETE", object: "DELETE_SQL" }
             : { phrase: "DELETE", object: "DELETE_AMBIGUOUS" };
       } else if (hasHostEscape && tokens.some((token) => token.upper === "FROM")) {
         descriptor = { phrase: "DELETE", object: "DELETE_SQL" };
@@ -1182,11 +1424,24 @@
     if (!descriptor) {
       descriptor = projectStatementGrammar.find((candidate) => matchesTokens(tokens, 0, candidate.phrase.split(/\s+/))) || null;
     }
+    if (!descriptor && first === "RAISE") descriptor = { phrase: "RAISE", object: "RAISE" };
+    if (!descriptor && first === "WITH" && second.startsWith("+")) descriptor = { phrase: "WITH", object: "WITH" };
+    if (!descriptor && first === "GET" && /^[\w/]+$/.test(second)) descriptor = { phrase: "GET", object: "GET" };
     if (!descriptor) return null;
+    if (descriptor.object === "INTERFACE" && tokens.some(t => t.upper === "DEFERRED")) {
+      descriptor = { phrase: "INTERFACE", object: "INTERFACE_DEFERRED" };
+    }
     const existing = configs.filter((config) => config.object === descriptor.object)
       .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))[0];
     const config = existing || getGenericGrammarConfig(descriptor);
-    return buildObjectFromRaw(statement.raw, config, statement, fileName, nextId(), parentId);
+    const object = buildObjectFromRaw(statement.raw, config, statement, fileName, nextId(), parentId);
+    if (object && descriptor.object === "WITH") {
+      const definitions = extractTopLevelClauseRaw(statement.raw, ["WITH"], ["SELECT"]);
+      const mainQuery = extractTopLevelClauseRaw(statement.raw, ["SELECT"], []);
+      object.extras = { withQuery: { definitions, mainQuery } };
+      if (isWithLoopQuery(mainQuery)) object.block = { endKeyword: "ENDWITH", endRaw: "", lineEnd: null };
+    }
+    return object;
   }
 
   function hasModifySubquerySource(tokens) {
@@ -1198,8 +1453,6 @@
 
   function getGenericGrammarConfig(descriptor) {
     if (genericGrammarConfigs.has(descriptor.object)) return genericGrammarConfigs.get(descriptor.object);
-    const phraseTokens = descriptor.phrase.split(/\s+/);
-    const keywordLabels = Object.fromEntries(phraseTokens.map((word, index) => [word, index === 0 ? "stmt" : "clause"]));
     const captureName = descriptor.object === "ASSERT" || descriptor.object === "CHECK" || descriptor.object === "WHILE"
       ? "condition" : "raw";
     const config = normalizeConfig({
@@ -1207,15 +1460,15 @@
       match: { startPhrase: descriptor.phrase },
       ...(descriptor.endKeyword ? { block: { endKeyword: descriptor.endKeyword } } : {}),
       ...(captureName === "condition" ? { extras: { type: "ifCondition" } } : {}),
-      keywordLabels,
+      statementHeadOnly: true,
       keywordPhrases: { [descriptor.phrase]: "stmt" },
-      captureRules: [{ after: descriptor.phrase, name: captureName, label: captureName, capture: "rest" }]
+      captureRules: [{ after: descriptor.phrase, name: captureName, label: captureName, capture: "source" }]
     });
     genericGrammarConfigs.set(descriptor.object, config);
     return config;
   }
 
-  function parseStatements(statements, configs, fileName, knownInternalTables = new Set()) {
+  function parseStatements(statements, configs, fileName, knownInternalTables = new Set(), knownMacros = new Set()) {
     const roots = [];
     const stack = [];
     let nextId = 1;
@@ -1248,7 +1501,7 @@
       }
 
       const parentId = currentFrame ? currentFrame.node.id : null;
-      const parsedList = parseStatement(statement, configs, fileName, parentId, () => nextId++, knownInternalTables);
+      const parsedList = parseStatement(statement, configs, fileName, parentId, () => nextId++, knownInternalTables, knownMacros);
       if (!parsedList || !parsedList.length) {
         continue;
       }
@@ -1287,10 +1540,59 @@
     return tokens[0].upper;
   }
 
-  function parseStatement(statement, configs, fileName, parentId, nextId, knownInternalTables = new Set()) {
+  function parseStatement(statement, configs, fileName, parentId, nextId, knownInternalTables = new Set(), knownMacros = new Set()) {
     const tokens = tokenize(statement.raw);
     if (tokens.length === 0) {
       return null;
+    }
+    if (["=", "+=", "-=", "*=", "/=", "&&=", "?="].includes(tokens[1]?.raw)
+      && !isMethodCallExpressionStatement(statement.raw)) {
+      const assignment = configs.find(config => config.match?.type === "assignment");
+      if (assignment) return [buildObjectFromRaw(statement.raw, assignment, statement, fileName, nextId(), parentId)];
+    }
+
+    if (/^EXEC\s+SQL(?:\s|\.)/i.test(String(statement.raw || "").trim())) {
+      const normalizedNativeSqlRaw = String(statement.raw || "")
+        .replace(/^(\s*EXEC\s+SQL)\s*\./i, "$1")
+        .replace(/\bENDEXEC\s*\.\s*$/i, "ENDEXEC");
+      const object = buildObjectFromRaw(
+        normalizedNativeSqlRaw,
+        nativeSqlStatementConfig,
+        { ...statement, raw: normalizedNativeSqlRaw },
+        fileName,
+        nextId(),
+        parentId
+      );
+      if (object) object.raw = statement.raw;
+      return object ? [object] : null;
+    }
+
+    if (/^CALL\s+(?!FUNCTION\b|METHOD\b|TRANSACTION\b|SCREEN\b|DIALOG\b|CUSTOMER-FUNCTION\b|BADI\b|TRANSFORMATION\b|DATABASE\s+PROCEDURE\b|SELECTION-SCREEN\b)(?:'[^']*'|`[^`]*`|[A-Za-z_][A-Za-z0-9_~-]*)(?=\s|\.|$)/i.test(String(statement.raw || "").trim())) {
+      const object = buildObjectFromRaw(statement.raw, cFunctionCallConfig, statement, fileName, nextId(), parentId);
+      return object ? [object] : null;
+    }
+
+    if (tokens[0].upper === "DEFINE") {
+      const object = buildObjectFromRaw(statement.raw, macroDefinitionConfig, statement, fileName, nextId(), parentId);
+      return object ? [object] : null;
+    }
+
+    if (knownMacros.has(tokens[0].upper)) {
+      const config = buildMacroCallConfig(tokens[0].raw);
+      const object = buildObjectFromRaw(statement.raw, config, statement, fileName, nextId(), parentId);
+      if (object) {
+        object.values = {
+          name: {
+            name: "name",
+            value: tokens[0].raw,
+            label: "macro-name",
+            userDesc: "",
+            codeDesc: ""
+          },
+          ...object.values
+        };
+      }
+      return object ? [object] : null;
     }
 
     if (tokens[0].upper === "WHILE") {
@@ -1517,7 +1819,9 @@
       : statement.commentLines || [];
     const lineStart = overrides && overrides.lineStart ? Number(overrides.lineStart) || null : statement.lineStart;
 
-    const keywordEntries = detectKeywords(tokens, config);
+    const clauseTokens = config.object === "UPDATE_SQL" && raw.includes("(")
+      ? tokenizeSqlClauses(raw) : tokens;
+    const keywordEntries = detectKeywords(clauseTokens, config);
     const match = config.match || {};
     const matchType = match.type ? String(match.type).trim().toLowerCase() : "";
     let valueEntries = [];
@@ -1526,7 +1830,7 @@
     } else if (matchType === "methodcallexpr") {
       valueEntries = captureMethodCallExpressionValues(raw);
     } else {
-      valueEntries = captureValues(tokens, config, commentText);
+      valueEntries = captureValues(clauseTokens, config, commentText, raw);
     }
     const performIfFound = config.object === "PERFORM" && hasKeywordSequence(raw, ["IF", "FOUND"]);
     if (performIfFound) {
@@ -1550,7 +1854,8 @@
     const extras = buildExtras(config, {
       raw,
       values,
-      commentLines
+      commentLines,
+      config
     });
     augmentCustomStatementKeywords(keywords, config.object, extras, tokens);
     const block = config.block && config.block.endKeyword
@@ -1587,7 +1892,19 @@
       return true;
     }
     const lexicalTokens = getAssignmentLexicalTokens(raw);
-    return lexicalTokens.length >= 3 && assignmentOps.has(lexicalTokens[1].raw);
+    return lexicalTokens.length >= 3 && (assignmentOps.has(lexicalTokens[1].raw)
+      || Boolean(findTableAssignmentOperator(lexicalTokens)));
+  }
+
+  function findTableAssignmentOperator(tokens) {
+    if (tokens[0]?.kind !== "identifier" || tokens[1]?.raw !== "[") return null;
+    let depth = 0;
+    for (const token of tokens.slice(1)) {
+      if (token.raw === "[") depth++;
+      if (token.raw === "]") depth--;
+      if (depth === 0 && ["=", "+=", "-=", "*=", "/=", "&&=", "?="].includes(token.raw)) return token;
+    }
+    return null;
   }
 
   function getAssignmentLexicalTokens(raw) {
@@ -1634,6 +1951,10 @@
       return buildPerformCallExtras(context);
     }
 
+    if (extrasConfig.type === "submit") {
+      return buildSubmitExtras(context);
+    }
+
     if (extrasConfig.type === "ifCondition") {
       return buildIfConditionExtras(context);
     }
@@ -1668,6 +1989,10 @@
 
     if (extrasConfig.type === "concatenate") {
       return buildConcatenateExtras(context);
+    }
+
+    if (extrasConfig.type === "stringProcessing") {
+      return buildStringProcessingExtras({ ...context, statement: extrasConfig.statement });
     }
 
     if (extrasConfig.type === "message") {
@@ -1719,37 +2044,69 @@
     };
   }
 
-  function buildCallFunctionExtras({ values }) {
+  function buildCallFunctionExtras({ raw, values }) {
     const map = valuesToFirstValueMap(values);
-
-    return {
-      callFunction: {
-        name: map.name || "",
-        destination: map.destination || "",
-        exporting: parseAssignments(map.exportingRaw || ""),
-        importing: parseAssignments(map.importingRaw || ""),
-        changing: parseAssignments(map.changingRaw || ""),
-        tables: parseAssignments(map.tablesRaw || ""),
-        exceptions: parseAssignments(map.exceptionsRaw || "")
-      }
+    const callFunction = {
+      name: map.name || "",
+      destination: map.destination || "",
+      exporting: parseAssignments(map.exportingRaw || ""),
+      importing: parseAssignments(map.importingRaw || ""),
+      changing: parseAssignments(map.changingRaw || ""),
+      tables: parseAssignments(map.tablesRaw || ""),
+      exceptions: parseAssignments(map.exceptionsRaw || "")
     };
+    const rawText = raw || "";
+    const optionalValues = [
+      ["task", map.task],
+      ["callbackMethod", map.callbackMethod],
+      ["callbackForm", map.callbackForm]
+    ];
+    for (const [name, value] of optionalValues) {
+      if (value) callFunction[name] = value;
+    }
+    const optionalFlags = [
+      ["inUpdateTask", /\bIN\s+UPDATE\s+TASK\b/i.test(rawText)],
+      ["inBackgroundTask", /\bIN\s+BACKGROUND\s+TASK\b/i.test(rawText)],
+      ["startingNewTask", /\bSTARTING\s+NEW\s+TASK\b/i.test(rawText)],
+      ["asSeparateUnit", /\bAS\s+SEPARATE\s+UNIT\b/i.test(rawText)]
+    ];
+    for (const [name, enabled] of optionalFlags) {
+      if (enabled) callFunction[name] = true;
+    }
+    return { callFunction };
   }
 
-  function buildCallMethodExtras({ values }) {
+  function buildCallMethodExtras({ raw, values }) {
     const map = valuesToFirstValueMap(values);
+    const targetEntry = getFirstValueEntry(values, "target");
+    let target = map.target || "";
+    let receivingRaw = String(map.receivingRaw || "").replace(/\s*\)+\s*$/, "").trim();
+    if (receivingRaw && !/=/.test(receivingRaw)) receivingRaw = `result = ${receivingRaw}`;
+    const rawText = String(raw || "");
+    const methodTargetMatch = ABAP_METHOD_CALL_TARGET_PATTERN.exec(rawText.replace(/^CALL\s+METHOD\s+/i, "").trim());
+    const targetMatch = rawText.match(/^CALL\s+METHOD\s+(.+?)(?:\s*=\s*([^\s.]+))?(?:\s+EXPORTING|\s+IMPORTING|\s+CHANGING|\s+RECEIVING|\s+EXCEPTIONS|\s+PARAMETER-TABLE|\s+EXCEPTION-TABLE|\s+NO\s+FLUSH|\s*\.)/i);
+    if (methodTargetMatch) {
+      target = methodTargetMatch[1].trim();
+    } else if (targetMatch) {
+      target = targetMatch[1].trim();
+      if (!receivingRaw && targetMatch[2]) receivingRaw = `result = ${targetMatch[2].trim()}`;
+    }
+    if (targetEntry && target) targetEntry.value = target;
 
-    return {
-      callMethod: {
-        target: map.target || "",
-        exporting: parseAssignments(map.exportingRaw || ""),
-        importing: parseAssignments(map.importingRaw || ""),
-        changing: parseAssignments(map.changingRaw || ""),
-        receiving: parseAssignments(map.receivingRaw || ""),
-        exceptions: parseAssignments(map.exceptionsRaw || ""),
-        parameterTable: map.parameterTable || "",
-        exceptionTable: map.exceptionTable || ""
-      }
+    const callMethod = {
+      target,
+      exporting: parseAssignments(map.exportingRaw || ""),
+      importing: parseAssignments(map.importingRaw || ""),
+      changing: parseAssignments(map.changingRaw || ""),
+      receiving: parseAssignments(receivingRaw),
+      exceptions: parseAssignments(map.exceptionsRaw || ""),
+      parameterTable: map.parameterTable || "",
+      exceptionTable: map.exceptionTable || ""
     };
+    if (/\bNO\s+FLUSH\b/i.test(rawText)) {
+      callMethod.noFlush = true;
+    }
+    return { callMethod };
   }
 
   function buildCallMethodExprExtras({ raw, values }) {
@@ -1766,6 +2123,7 @@
     const receivingRaw = map.receivingRaw
       || sections.receivingRaw
       || (parsed && parsed.receivingTarget ? `result = ${parsed.receivingTarget}` : "");
+    const hasNamedSections = /\b(?:EXPORTING|IMPORTING|CHANGING|RECEIVING|EXCEPTIONS)\b/i.test(parsed ? parsed.argsRaw : "");
 
     return {
       callMethod: {
@@ -1774,7 +2132,8 @@
         importing: parseAssignments(map.importingRaw || sections.importingRaw || ""),
         changing: parseAssignments(map.changingRaw || sections.changingRaw || ""),
         receiving: parseAssignments(receivingRaw),
-        exceptions: parseAssignments(map.exceptionsRaw || sections.exceptionsRaw || "")
+        exceptions: parseAssignments(map.exceptionsRaw || sections.exceptionsRaw || ""),
+        positional: !hasNamedSections && parsed && parsed.argsRaw ? [{ value: parsed.argsRaw }] : []
       }
     };
   }
@@ -1952,6 +2311,252 @@
     };
   }
 
+  function buildStringProcessingExtras({ raw, values, statement }) {
+    const kind = String(statement || "").trim().toUpperCase();
+    const tokens = tokenize(raw);
+    const rows = [];
+    const valueEntries = [];
+    const add = (name, value, keywordLabel, keywordText) => {
+      const text = String(value || "").trim();
+      if (!text) return null;
+      const entry = makeCustomValueEntry(name, text, keywordLabel);
+      valueEntries.push(entry);
+      rows.push({ entry, keywordLabel, keywordText: keywordText || keywordLabel });
+      return entry;
+    };
+    const textAfter = (start, stopWords) => {
+      const end = findStringClauseIndex(tokens, start, stopWords);
+      return { value: tokens.slice(start, end).map(token => token.raw).join(" ").trim(), end };
+    };
+    const clauseValue = (start, stopWords) => textAfter(start, stopWords);
+
+    if (kind === "CONDENSE") {
+      add("text", textAfter(1, ["NO-GAPS"]).value, "text", "Text");
+      if (tokens.some(token => token.upper === "NO-GAPS")) add("noGaps", "NO-GAPS", "no-gaps", "NO-GAPS");
+    } else if (kind === "SHIFT") {
+      add("text", textAfter(1, ["BY", "UP", "LEFT", "RIGHT", "CIRCULAR", "DELETING", "IN"]).value, "text", "Text");
+      const upTo = findStringTopLevelTokenIndex(tokens, 2, (token, index) => token.upper === "UP"
+        && tokens[index + 1]?.upper === "TO");
+      const deleting = findStringTopLevelTokenIndex(tokens, 2, (token) => token.upper === "DELETING");
+      const by = findStringTopLevelTokenIndex(tokens, 2, (token) => token.upper === "BY");
+      const directionTokens = [];
+      let directionDepth = 0;
+      for (let index = 2; index < tokens.length; index += 1) {
+        const token = tokens[index];
+        if (directionDepth === 0 && ["LEFT", "RIGHT", "CIRCULAR"].includes(token.upper)) {
+          directionTokens.push(token.raw);
+        }
+        if (["(", "{", "["].includes(token.raw)) directionDepth += 1;
+        if ([")", "}", "]"].includes(token.raw)) directionDepth = Math.max(0, directionDepth - 1);
+      }
+      let upToValue = "";
+      let deletingValue = "";
+      let placesValue = "";
+      if (upTo >= 0) {
+        upToValue = textAfter(upTo + 2, ["LEFT", "RIGHT", "CIRCULAR", "IN"]).value;
+      } else if (deleting >= 0) {
+        const edge = tokens[deleting + 1];
+        if (edge && ["LEADING", "TRAILING"].includes(edge.upper)) {
+          const target = textAfter(deleting + 2, ["IN"]);
+          deletingValue = ` ${edge.raw} ${target.value}`.trim();
+        } else {
+          deletingValue = textAfter(deleting + 1, ["IN"]).value;
+        }
+      } else if (by >= 0) {
+        placesValue = textAfter(by + 1, ["PLACES", "LEFT", "RIGHT", "CIRCULAR", "IN"]).value;
+      }
+      if (directionTokens.length) {
+        add("direction", directionTokens.join(" "), "direction", "Direction");
+      }
+      if (upToValue) add("upTo", upToValue, "up-to", "UP TO");
+      if (deletingValue) add("deleting", deletingValue, "deleting", "DELETING");
+      if (placesValue) add("places", placesValue, "places", "BY");
+      const mode = findStringTopLevelTokenIndex(tokens, 2, (token, index) => token.upper === "IN"
+        && ["BYTE", "CHARACTER"].includes(tokens[index + 1]?.upper)
+        && tokens[index + 2]?.upper === "MODE");
+      if (mode >= 0) add("mode", `${tokens[mode + 1].raw} ${tokens[mode + 2].raw}`, "mode", "MODE");
+    } else if (kind === "TRANSLATE") {
+      add("text", textAfter(1, ["TO", "USING"]).value, "text", "Text");
+      const to = findStringTopLevelTokenIndex(tokens, 2, (token) => token.upper === "TO");
+      const using = findStringTopLevelTokenIndex(tokens, 2, (token) => token.upper === "USING");
+      if (to >= 0) {
+        add("case", textAfter(to + 1, []).value, "case", "TO");
+      } else if (using >= 0) {
+        add("mask", textAfter(using + 1, []).value, "mask", "USING");
+      }
+    } else if (kind === "SPLIT") {
+      const at = findStringTopLevelTokenIndex(tokens, 2, (token) => token.upper === "AT");
+      const into = findStringTopLevelTokenIndex(tokens, 2, (token) => token.upper === "INTO");
+      add("source", textAfter(1, ["AT"]).value, "source", "Source");
+      if (at >= 0) add("separator", textAfter(at + 1, ["INTO"]).value, "separator", "AT");
+      if (into >= 0) {
+        const start = into + 1;
+        if (tokens[start] && tokens[start].upper === "TABLE") {
+          add("targetTable", tokens[start + 1] && tokens[start + 1].raw, "target-table", "INTO TABLE");
+        } else {
+          const end = findStringClauseIndex(tokens, start, ["IN", "MODE"]);
+          for (const token of tokens.slice(start, end)) add("target", token.raw, "target", "INTO");
+        }
+      }
+      const mode = findStringTopLevelTokenIndex(tokens, 2, (token, index) => token.upper === "IN"
+        && ["BYTE", "CHARACTER"].includes(tokens[index + 1]?.upper)
+        && tokens[index + 2]?.upper === "MODE");
+      if (mode >= 0) add("mode", `${tokens[mode + 1].raw} ${tokens[mode + 2].raw}`, "mode", "MODE");
+    } else if (kind === "FIND" || kind === "REPLACE") {
+      buildSearchOrReplaceStringExtras({ kind, tokens, add, textAfter, clauseValue });
+    }
+
+    replaceCustomCapturedValues(values, valueEntries);
+    return { stringProcessing: { statement: kind, rows } };
+  }
+
+  function findStringClauseIndex(tokens, start, stopWords) {
+    const stops = new Set((stopWords || []).map(word => String(word).toUpperCase()));
+    let depth = 0;
+    for (let index = start; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (depth === 0 && (token.kind === "period" || stops.has(token.upper))) return index;
+      if (token.raw === "(" || token.raw === "{" || token.raw === "[") depth += 1;
+      if (token.raw === ")" || token.raw === "}" || token.raw === "]") depth = Math.max(0, depth - 1);
+    }
+    return tokens.length;
+  }
+
+  function findStringTopLevelTokenIndex(tokens, start, predicate) {
+    let depth = 0;
+    for (let index = start; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (depth === 0 && predicate(token, index)) return index;
+      if (token.raw === "(" || token.raw === "{" || token.raw === "[") depth += 1;
+      if (token.raw === ")" || token.raw === "}" || token.raw === "]") depth = Math.max(0, depth - 1);
+    }
+    return -1;
+  }
+
+  function buildSearchOrReplaceStringExtras({ kind, tokens, add, textAfter, clauseValue }) {
+    let index = 1;
+    const position = kind === "REPLACE" && tokens[index] && tokens[index].upper === "SECTION";
+    let occurrenceLabel = "";
+    if (position) {
+      index += 1;
+      for (const clause of ["OFFSET", "LENGTH"]) {
+        if (tokens[index] && tokens[index].upper === clause) {
+          add(clause.toLowerCase(), tokens[index + 1] && tokens[index + 1].raw, clause.toLowerCase(), clause);
+          index += 2;
+        }
+      }
+      if (tokens[index] && tokens[index].upper === "OF") index += 1;
+    } else {
+      if (tokens[index] && ["FIRST", "ALL"].includes(tokens[index].upper)) {
+        occurrenceLabel = tokens[index].raw;
+        index += 1;
+        if (tokens[index] && ["OCCURRENCE", "OCCURRENCES"].includes(tokens[index].upper)) {
+          occurrenceLabel += ` ${tokens[index].raw}`;
+          index += 1;
+        }
+        if (tokens[index] && tokens[index].upper === "OF") {
+          occurrenceLabel += ` ${tokens[index].raw}`;
+          index += 1;
+        }
+      } else if (tokens[index] && ["OCCURRENCE", "OCCURRENCES"].includes(tokens[index].upper)) {
+        occurrenceLabel = tokens[index].raw;
+        index += 1;
+        if (tokens[index] && tokens[index].upper === "OF") {
+          occurrenceLabel += ` ${tokens[index].raw}`;
+          index += 1;
+        }
+      } else if (tokens[index] && tokens[index].upper === "OF") {
+        index += 1;
+      }
+      if (tokens[index] && ["SUBSTRING", "PCRE", "REGEX"].includes(tokens[index].upper)) {
+        add("patternType", tokens[index].raw, "pattern-type", "Pattern type");
+        index += 1;
+      }
+      const pattern = textAfter(index, ["IN"]);
+      add("pattern", pattern.value, "pattern", occurrenceLabel || "Pattern");
+      index = pattern.end;
+    }
+
+    if (tokens[index] && tokens[index].upper === "IN") index += 1;
+    let section = false;
+    if (tokens[index] && tokens[index].upper === "SECTION") {
+      section = true;
+      index += 1;
+      for (const clause of ["OFFSET", "LENGTH"]) {
+        if (tokens[index] && tokens[index].upper === clause) {
+          add(`section${clause[0]}${clause.slice(1).toLowerCase()}`, tokens[index + 1] && tokens[index + 1].raw, `section-${clause.toLowerCase()}`, clause);
+          index += 2;
+        }
+      }
+      if (tokens[index] && tokens[index].upper === "OF") index += 1;
+    }
+
+    if (tokens[index] && tokens[index].upper === "TABLE") {
+      index += 1;
+      const source = clauseValue(index, ["FROM", "TO", "WITH", "IN", "REPLACEMENT", "MATCH", "RESULTS", "SUBMATCHES", "RESPECTING", "IGNORING"]);
+      add("table", source.value, "table", "IN TABLE");
+      index = source.end;
+      const from = findStringTopLevelTokenIndex(tokens, index, (token) => token.upper === "FROM");
+      const to = findStringTopLevelTokenIndex(tokens, index, (token) => token.upper === "TO");
+      if (from >= 0 && (to < 0 || from < to)) {
+        const fromValue = clauseValue(from + 1, ["OFFSET", "TO", "WITH", "IN", "REPLACEMENT", "MATCH", "RESULTS", "SUBMATCHES", "RESPECTING", "IGNORING"]);
+        add("from", fromValue.value, "from", "FROM");
+        const fromOffset = findStringTopLevelTokenIndex(tokens, fromValue.end, (token) => token.upper === "OFFSET");
+        if (fromOffset >= 0 && (to < 0 || fromOffset < to)) {
+          const offsetValue = clauseValue(fromOffset + 1, ["TO", "WITH", "IN", "REPLACEMENT", "MATCH", "RESULTS", "SUBMATCHES", "RESPECTING", "IGNORING"]);
+          add("fromOffset", offsetValue.value, "from-offset", "OFFSET");
+        }
+      }
+      if (to >= 0) {
+        const toValue = clauseValue(to + 1, ["OFFSET", "WITH", "IN", "REPLACEMENT", "MATCH", "RESULTS", "SUBMATCHES", "RESPECTING", "IGNORING"]);
+        add("to", toValue.value, "to", "TO");
+        const toOffset = findStringTopLevelTokenIndex(tokens, toValue.end, (token) => token.upper === "OFFSET");
+        if (toOffset >= 0) {
+          const offsetValue = clauseValue(toOffset + 1, ["WITH", "IN", "REPLACEMENT", "MATCH", "RESULTS", "SUBMATCHES", "RESPECTING", "IGNORING"]);
+          add("toOffset", offsetValue.value, "to-offset", "OFFSET");
+        }
+      }
+    } else {
+      const source = clauseValue(index, ["WITH", "IN", "REPLACEMENT", "MATCH", "RESULTS", "SUBMATCHES", "RESPECTING", "IGNORING"]);
+      add("source", source.value, "source", "IN");
+      index = source.end;
+    }
+
+    if (kind === "REPLACE") {
+      const withIndex = findStringTopLevelTokenIndex(tokens, index, (token) => token.upper === "WITH");
+      if (withIndex >= 0) {
+        const replacement = clauseValue(withIndex + 1, ["IN", "REPLACEMENT", "RESULTS"]);
+        add("replacement", replacement.value, "replacement", "WITH");
+        index = withIndex;
+      }
+    }
+    const mode = findStringTopLevelTokenIndex(tokens, index, (token) => token.upper === "MODE");
+    if (mode >= 0) add("mode", tokens[mode - 1] && `${tokens[mode - 1].raw} MODE`, "mode", "MODE");
+
+    const clauses = kind === "FIND"
+      ? [["MATCH", "COUNT", "matchCount"], ["MATCH", "LINE", "matchLine"], ["MATCH", "OFFSET", "matchOffset"], ["MATCH", "LENGTH", "matchLength"]]
+      : [["REPLACEMENT", "COUNT", "replacementCount"], ["REPLACEMENT", "LINE", "replacementLine"], ["REPLACEMENT", "OFFSET", "replacementOffset"], ["REPLACEMENT", "LENGTH", "replacementLength"]];
+    for (const [first, second, name] of clauses) {
+      const clauseIndex = findStringTopLevelTokenIndex(tokens, index, (token, tokenIndex) => (
+        token.upper === first && tokens[tokenIndex + 1]?.upper === second
+      ));
+      if (clauseIndex >= 0) add(name, tokens[clauseIndex + 2] && tokens[clauseIndex + 2].raw, name.replace(/[A-Z]/g, m => `-${m.toLowerCase()}`), `${first} ${second}`);
+    }
+    const results = findStringTopLevelTokenIndex(tokens, index, (token) => token.upper === "RESULTS");
+    if (results >= 0) add("results", tokens[results + 1] && tokens[results + 1].raw, "results", "RESULTS");
+    const submatches = findStringTopLevelTokenIndex(tokens, index, (token) => token.upper === "SUBMATCHES");
+    if (submatches >= 0) {
+      const submatchesEnd = findStringClauseIndex(tokens, submatches + 1, ["RESPECTING", "IGNORING", "RESULTS"]);
+      for (const token of tokens.slice(submatches + 1, submatchesEnd)) {
+        if (token.kind !== "period") add("submatch", token.raw, "submatch", "SUBMATCHES");
+      }
+    }
+    const caseIndex = findStringTopLevelTokenIndex(tokens, index, (token) => ["RESPECTING", "IGNORING"].includes(token.upper));
+    if (caseIndex >= 0) add("case", `${tokens[caseIndex].raw} CASE`, "case", "CASE");
+    if (position) add("variant", "SECTION", "variant", "Variant");
+    else if (section) add("variant", "SECTION", "variant", "Variant");
+  }
+
   function buildPerformCallExtras({ raw, values }) {
     const map = valuesToFirstValueMap(values);
     const formRaw = String(map.form || "").trim();
@@ -1965,14 +2570,49 @@
     const ifFound = ifFoundBeforeParameters
       && Boolean(map.program || staticExternalCall || dynamicSubroutineCall);
 
+    const performCall = {
+      form: staticExternalCall ? staticExternalCall[1] : (map.form || ""),
+      program: map.program || (staticExternalCall ? staticExternalCall[2] : ""),
+      ifFound,
+      using: parseArgumentTokens(map.usingRaw || "").map((value) => ({ value })),
+      changing: parseArgumentTokens(map.changingRaw || "").map((value) => ({ value })),
+      tables: parseArgumentTokens(map.tablesRaw || "").map((value) => ({ value }))
+    };
+    if (map.level) performCall.level = map.level;
+    if (/\bON\s+COMMIT\b/i.test(raw || "")) performCall.onCommit = true;
+    if (/\bON\s+ROLLBACK\b/i.test(raw || "")) performCall.onRollback = true;
+    return { performCall };
+  }
+
+  function buildSubmitExtras({ raw, values }) {
+    const map = valuesToFirstValueMap(values);
+    const operand = (name) => {
+      const entry = getFirstValueEntry(values, name);
+      return entry ? { value: entry.value || "", valueRef: entry.declRef || "", valueDecl: entry.decl || null } : null;
+    };
+    const withEntries = getValueEntryList(values, "withRaw").map((entry) => ({
+      value: entry.value || "",
+      valueRef: entry.declRef || "",
+      valueDecl: entry.decl || null
+    }));
+    const words = tokenize(raw).map((token) => token.upper);
     return {
-      performCall: {
-        form: staticExternalCall ? staticExternalCall[1] : (map.form || ""),
-        program: map.program || (staticExternalCall ? staticExternalCall[2] : ""),
-        ifFound,
-        using: parseArgumentTokens(map.usingRaw || "").map((value) => ({ value })),
-        changing: parseArgumentTokens(map.changingRaw || "").map((value) => ({ value })),
-        tables: parseArgumentTokens(map.tablesRaw || "").map((value) => ({ value }))
+      submit: {
+        program: map.program || "",
+        viaSelectionScreen: words.includes("VIA") && words.includes("SELECTION-SCREEN"),
+        selectionSet: operand("selectionSet"),
+        with: withEntries,
+        freeSelections: operand("freeSelections"),
+        selectionTable: operand("selectionTable"),
+        lineSize: operand("lineSize"),
+        lineCount: operand("lineCount"),
+        destination: operand("destination"),
+        spoolParameters: operand("spoolParameters"),
+        archiveParameters: operand("archiveParameters"),
+        job: operand("job"),
+        jobNumber: operand("jobNumber"),
+        andReturn: /\bAND\s+RETURN\b/i.test(raw || ""),
+        withoutSpoolDynpro: /\bWITHOUT\s+SPOOL\s+DYNPRO\b/i.test(raw || "")
       }
     };
   }
@@ -2011,6 +2651,23 @@
         packageSize: map.packageSize || ""
       }
     };
+  }
+
+  function tokenizeSqlClauses(source) {
+    const parts = [];
+    let start = 0;
+    let depth = 0;
+    for (const token of lexAbapSource(source).tokens) {
+      if (token.raw === "(" && depth++ === 0) {
+        parts.push(...tokenize(source.slice(start, token.offsetStart)));
+        start = token.offsetStart;
+      } else if (token.raw === ")" && --depth === 0) {
+        const raw = source.slice(start, token.offsetEnd);
+        parts.push({ raw, upper: raw.toUpperCase() });
+        start = token.offsetEnd;
+      }
+    }
+    return parts.concat(tokenize(source.slice(start)));
   }
 
   function extractTopLevelClauseRaw(raw, phraseWords, stopWords) {
@@ -2270,6 +2927,7 @@
         itab: map.itab || map.itabOrDbtab || "",
         from: map.from || "",
         index: map.index || "",
+        usingKey: map.usingKey || "",
         transporting: map.transporting || "",
         whereRaw,
         conditions: parseConditionClauses(whereRaw, { allowImplicitAnd: false })
@@ -2285,7 +2943,11 @@
       deleteItab: {
         target: map.target || "",
         from: map.from || "",
+        to: map.to || "",
+        step: map.step || "",
         index: map.index || "",
+        usingKey: map.usingKey || "",
+        withTableKey: map.withTableKey || "",
         whereRaw,
         conditions: parseConditionClauses(whereRaw, { allowImplicitAnd: false })
       }
@@ -2599,6 +3261,15 @@
   }
 
   function augmentCustomStatementKeywords(keywords, objectType, extras, tokens) {
+    if (String(objectType || "").toUpperCase() === "CALL_METHOD" && extras && extras.callMethod) {
+      const callMethod = extras.callMethod;
+      if (!keywords["call-method"]) {
+        keywords["call-method"] = { text: "CALL METHOD", label: "call-method" };
+      }
+      if (callMethod.receiving && callMethod.receiving.length && !keywords.receiving) {
+        keywords.receiving = { text: "=", label: "receiving" };
+      }
+    }
     if (String(objectType || "").toUpperCase() === "LOOP_AT_ITAB" && extras && extras.loopAtItab) {
       const groupResultKeyword = findLoopGroupResultKeyword(tokens);
       if (groupResultKeyword) {
@@ -3922,6 +4593,10 @@
       annotatePerformCallExtras(extras.performCall, context);
     }
 
+    if (extras.submit) {
+      annotateSubmitExtras(extras.submit, context);
+    }
+
     if (extras.ifCondition) {
       annotateIfConditionExtras(extras.ifCondition, context);
     }
@@ -3956,6 +4631,10 @@
 
     if (extras.concatenate) {
       annotateConcatenateExtras(extras.concatenate, context);
+    }
+
+    if (extras.stringProcessing) {
+      annotateStringProcessingExtras(extras.stringProcessing, context);
     }
   }
 
@@ -4055,6 +4734,23 @@
     }
   }
 
+  function annotateStringProcessingExtras(processing, context) {
+    const rows = Array.isArray(processing && processing.rows) ? processing.rows : [];
+    for (const row of rows) {
+      if (!row || !row.entry) continue;
+      let value = String(row.entry.value || "").trim();
+      if (row.entry.name === "deleting") {
+        value = value.replace(/^(?:LEADING|TRAILING)\b\s*/i, "");
+      }
+      const ref = extractFirstIdentifierFromExpression(value);
+      if (!ref) continue;
+      row.entry.valueRef = ref;
+      row.entry.declRef = ref;
+      row.entry.decl = resolveDecl(ref, context);
+      row.entry.valueDecl = row.entry.decl;
+    }
+  }
+
   function annotateCallFunctionExtras(callFunction, context) {
     for (const sectionName of ["exporting", "importing", "changing", "tables", "exceptions"]) {
       const list = callFunction && Array.isArray(callFunction[sectionName]) ? callFunction[sectionName] : [];
@@ -4105,6 +4801,23 @@
       }
     }
 
+  }
+
+  function annotateSubmitExtras(submit, context) {
+    const annotate = (entry, refSource) => {
+      if (!entry || !entry.value) return;
+      const ref = refSource || extractFirstIdentifierFromExpression(entry.value);
+      if (!ref) return;
+      entry.valueRef = ref;
+      entry.valueDecl = resolveDecl(ref, context);
+    };
+    for (const name of ["selectionSet", "freeSelections", "selectionTable", "lineSize", "lineCount", "destination", "spoolParameters", "archiveParameters", "job", "jobNumber"]) {
+      annotate(submit[name]);
+    }
+    for (const entry of Array.isArray(submit.with) ? submit.with : []) {
+      const match = String(entry.value || "").match(/(?:=|\b(?:IN|EQ|NE|BT|CP|NP|GT|LT|GE|LE)\b)\s+(.+)$/i);
+      annotate(entry, match ? extractFirstIdentifierFromExpression(match[1]) : "");
+    }
   }
 
   function annotateIfConditionExtras(ifCondition, context) {
@@ -4964,7 +5677,7 @@
     let inPipe = false;
 
     const pushSegment = ({ comment, endLine }) => {
-      const text = current.replace(/\s+/g, " ").trim();
+      const text = current.trim();
       if (!text) {
         current = "";
         currentStartLine = null;
@@ -5294,6 +6007,7 @@
           .join(" ");
 
         keywords.push({ text: phraseText, label: match.label });
+        if (config.statementHeadOnly) break;
         i += match.length - 1;
         continue;
       }
@@ -5343,7 +6057,7 @@
     return null;
   }
 
-  function captureValues(tokens, config, commentText) {
+  function captureValues(tokens, config, commentText, raw) {
     const values = [];
     const descMap = config.valueDescriptions || {};
     const rules = (config.captureRules || []).filter(
@@ -5370,9 +6084,9 @@
 
       const valueIndex = index + bestRule.afterTokens.length;
       if (valueIndex < tokens.length) {
-        const captured = captureValue(tokens, valueIndex, bestRule);
+        const captured = captureValue(tokens, valueIndex, bestRule, raw);
         // Empty rest captures must not win first-slot (e.g. SELECT SINGLE FROM … FIELDS …).
-        if (bestRule.capture === "rest" && !String(captured.raw || "").trim()) {
+        if (bestRule.capture !== "next" && !String(captured.raw || "").trim()) {
           index += bestRule.afterTokens.length - 1;
           continue;
         }
@@ -5390,12 +6104,21 @@
       }
 
       index += bestRule.afterTokens.length - 1;
+      if (config.statementHeadOnly) break;
     }
 
     return values;
   }
 
   function captureAssignmentValues(tokens, raw) {
+    if (tokens[0]?.raw.includes("[") || tokens[1]?.raw === "[") {
+      const operator = findTableAssignmentOperator(getAssignmentLexicalTokens(raw));
+      if (operator) return [
+        makeCustomValueEntry("target", raw.slice(0, operator.offsetStart).trim(), "target"),
+        makeCustomValueEntry("op", operator.raw, "op"),
+        makeCustomValueEntry("expr", raw.slice(operator.offsetEnd).replace(/\.\s*$/, "").trim(), "expr")
+      ];
+    }
     let assignmentTokens = tokens;
     if (Array.isArray(tokens) && tokens.length < 3) {
       assignmentTokens = getAssignmentLexicalTokens(raw);
@@ -5472,7 +6195,7 @@
     let callExpr = text;
 
     const assignmentMatch = text.match(
-      /^(<[^>]+>|[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z_][A-Za-z0-9_]*)*)\s*=\s*(.+)$/i
+      /^(<[^>]+>|[A-Za-z_][A-Za-z0-9_]*(?:-[A-Za-z_][A-Za-z0-9_]*)*)\s*=(?!>)\s*(.+)$/i
     );
     if (assignmentMatch) {
       receivingTarget = assignmentMatch[1].trim();
@@ -5491,23 +6214,47 @@
       };
     }
 
-    const targetMatch = ABAP_METHOD_CALL_TARGET_PATTERN.exec(callExpr);
-    if (!targetMatch) {
-      return null;
+    const constructorCallMatch = ABAP_CONSTRUCTOR_METHOD_CALL_PATTERN.exec(callExpr);
+    if (constructorCallMatch) {
+      const argsRaw = constructorCallMatch[2].trim();
+      return {
+        receivingTarget,
+        callExpr,
+        callTarget: constructorCallMatch[1].trim(),
+        argsRaw,
+        sectionRawByName: parseMethodCallExpressionSectionRaw(argsRaw)
+      };
     }
 
-    const callTarget = targetMatch[1].trim();
-    const openIndex = callExpr.indexOf("(");
-    const closeIndex = callExpr.lastIndexOf(")");
-    if (openIndex < 0 || closeIndex <= openIndex || closeIndex !== callExpr.length - 1) {
+    const targetMatch = ABAP_METHOD_CALL_TARGET_PATTERN.exec(callExpr);
+    if (targetMatch) {
+      const callTarget = targetMatch[1].trim();
+      const openIndex = callExpr.indexOf("(");
+      const closeIndex = callExpr.lastIndexOf(")");
+      if (openIndex < 0 || closeIndex <= openIndex || closeIndex !== callExpr.length - 1) {
+        return null;
+      }
+      const argsRaw = callExpr.slice(openIndex + 1, closeIndex).trim();
+
+      return {
+        receivingTarget,
+        callExpr,
+        callTarget,
+        argsRaw,
+        sectionRawByName: parseMethodCallExpressionSectionRaw(argsRaw)
+      };
+    }
+
+    const bareCallMatch = ABAP_BARE_METHOD_CALL_PATTERN.exec(callExpr);
+    if (!bareCallMatch) {
       return null;
     }
-    const argsRaw = callExpr.slice(openIndex + 1, closeIndex).trim();
+    const argsRaw = bareCallMatch[2].trim();
 
     return {
       receivingTarget,
       callExpr,
-      callTarget,
+      callTarget: bareCallMatch[1].trim(),
       argsRaw,
       sectionRawByName: parseMethodCallExpressionSectionRaw(argsRaw)
     };
@@ -5574,7 +6321,11 @@
     return output;
   }
 
-  function captureValue(tokens, startIndex, rule) {
+  function captureValue(tokens, startIndex, rule, source) {
+    if (rule.capture === "source") {
+      const raw = extractTopLevelClauseRaw(source, rule.afterTokens, rule.stopTokensUpper);
+      return { raw, upper: raw.toUpperCase() };
+    }
     if (rule.capture === "rest") {
       const stopTokens = rule.stopTokensUpper || [];
       const parts = [];

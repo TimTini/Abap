@@ -135,9 +135,8 @@
         "CALL": "stmt",
         "FUNCTION": "function",
         "DESTINATION": "destination",
-        "IN": "in",
-        "BACKGROUND": "background",
-        "TASK": "task",
+        "CALLING": "calling",
+        "PERFORMING": "performing",
         "EXPORTING": "exporting",
         "IMPORTING": "importing",
         "CHANGING": "changing",
@@ -146,7 +145,11 @@
       },
       "keywordPhrases": {
         "CALL FUNCTION": "call-function",
-        "IN BACKGROUND TASK": "in-background-task"
+        "IN BACKGROUND TASK": "in-background-task",
+        "IN UPDATE TASK": "in-update-task",
+        "STARTING NEW TASK": "starting-new-task",
+        "ON END OF TASK": "on-end-of-task",
+        "AS SEPARATE UNIT": "as-separate-unit"
       },
       "captureRules": [
         {
@@ -156,9 +159,36 @@
           "descKey": "name"
         },
         {
+          "after": "STARTING NEW TASK",
+          "name": "task",
+          "label": "task"
+        },
+        {
           "after": "DESTINATION",
           "name": "destination",
-          "label": "destination"
+          "label": "destination",
+          "capture": "rest",
+          "stopTokens": [
+            "STARTING",
+            "CALLING",
+            "PERFORMING",
+            "EXPORTING",
+            "IMPORTING",
+            "CHANGING",
+            "TABLES",
+            "EXCEPTIONS",
+            "AS"
+          ]
+        },
+        {
+          "after": "CALLING",
+          "name": "callbackMethod",
+          "label": "calling"
+        },
+        {
+          "after": "PERFORMING",
+          "name": "callbackForm",
+          "label": "performing"
         },
         {
           "after": "EXPORTING",
@@ -169,7 +199,8 @@
             "IMPORTING",
             "CHANGING",
             "TABLES",
-            "EXCEPTIONS"
+            "EXCEPTIONS",
+            "AS"
           ]
         },
         {
@@ -181,7 +212,8 @@
             "EXPORTING",
             "CHANGING",
             "TABLES",
-            "EXCEPTIONS"
+            "EXCEPTIONS",
+            "AS"
           ]
         },
         {
@@ -193,7 +225,8 @@
             "EXPORTING",
             "IMPORTING",
             "TABLES",
-            "EXCEPTIONS"
+            "EXCEPTIONS",
+            "AS"
           ]
         },
         {
@@ -205,14 +238,18 @@
             "EXPORTING",
             "IMPORTING",
             "CHANGING",
-            "EXCEPTIONS"
+            "EXCEPTIONS",
+            "AS"
           ]
         },
         {
           "after": "EXCEPTIONS",
           "name": "exceptionsRaw",
           "label": "exceptions",
-          "capture": "rest"
+          "capture": "rest",
+          "stopTokens": [
+            "AS"
+          ]
         }
       ]
     },
@@ -253,10 +290,13 @@
         "RECEIVING": "receiving",
         "EXCEPTIONS": "exceptions",
         "PARAMETER-TABLE": "parameter-table",
-        "EXCEPTION-TABLE": "exception-table"
+        "EXCEPTION-TABLE": "exception-table",
+        "NO": "no",
+        "FLUSH": "flush"
       },
       "keywordPhrases": {
-        "CALL METHOD": "call-method"
+        "CALL METHOD": "call-method",
+        "NO FLUSH": "no-flush"
       },
       "captureRules": [
         {
@@ -265,6 +305,7 @@
           "label": "target",
           "capture": "rest",
           "stopTokens": [
+            "NO",
             "EXPORTING",
             "IMPORTING",
             "CHANGING",
@@ -280,6 +321,7 @@
           "label": "exporting",
           "capture": "rest",
           "stopTokens": [
+            "NO",
             "IMPORTING",
             "CHANGING",
             "RECEIVING",
@@ -294,6 +336,7 @@
           "label": "importing",
           "capture": "rest",
           "stopTokens": [
+            "NO",
             "EXPORTING",
             "CHANGING",
             "RECEIVING",
@@ -308,6 +351,7 @@
           "label": "changing",
           "capture": "rest",
           "stopTokens": [
+            "NO",
             "EXPORTING",
             "IMPORTING",
             "RECEIVING",
@@ -322,6 +366,8 @@
           "label": "receiving",
           "capture": "rest",
           "stopTokens": [
+            ")",
+            "NO",
             "EXPORTING",
             "IMPORTING",
             "CHANGING",
@@ -336,6 +382,7 @@
           "label": "exceptions",
           "capture": "rest",
           "stopTokens": [
+            "NO",
             "PARAMETER-TABLE",
             "EXCEPTION-TABLE"
           ]
@@ -365,8 +412,6 @@
         "SKIP": "skip",
         "FIRST": "first",
         "SCREEN": "screen",
-        "AND": "and",
-        "RETURN": "return",
         "MODE": "mode",
         "UPDATE": "update",
         "MESSAGES": "messages",
@@ -380,8 +425,8 @@
       "keywordPhrases": {
         "CALL TRANSACTION": "call-transaction",
         "SKIP FIRST SCREEN": "skip-first-screen",
-        "AND RETURN": "and-return",
         "MESSAGES INTO": "messages-into",
+        "OPTIONS FROM": "options",
         "WITH AUTHORITY-CHECK": "with-authority-check",
         "WITHOUT AUTHORITY-CHECK": "without-authority-check"
       },
@@ -728,7 +773,10 @@
         "CLEAR": "stmt",
         "WITH": "with"
       },
-      "keywordPhrases": {},
+      "keywordPhrases": {
+        "IN BYTE MODE": "byte-mode",
+        "IN CHARACTER MODE": "character-mode"
+      },
       "captureRules": [
         {
           "after": "CLEAR",
@@ -738,7 +786,51 @@
         {
           "after": "WITH",
           "name": "with",
-          "label": "with"
+          "label": "with",
+          "capture": "rest",
+          "stopTokens": [
+            "IN"
+          ]
+        }
+      ]
+    },
+    {
+      "_sourceFile": "collect.json",
+      "object": "COLLECT",
+      "match": {
+        "startKeyword": "COLLECT"
+      },
+      "keywordLabels": {
+        "COLLECT": "stmt",
+        "INTO": "into",
+        "ASSIGNING": "assigning",
+        "REFERENCE": "reference",
+        "CASTING": "casting"
+      },
+      "keywordPhrases": {
+        "REFERENCE INTO": "reference-into",
+        "CASTING": "casting"
+      },
+      "captureRules": [
+        {
+          "after": "COLLECT",
+          "name": "what",
+          "label": "what"
+        },
+        {
+          "after": "INTO",
+          "name": "into",
+          "label": "into"
+        },
+        {
+          "after": "ASSIGNING",
+          "name": "assigning",
+          "label": "assigning"
+        },
+        {
+          "after": "REFERENCE INTO",
+          "name": "refInto",
+          "label": "reference-into"
         }
       ]
     },
@@ -813,6 +905,21 @@
           ]
         }
       ]
+    },
+    {
+      "_sourceFile": "condense.json",
+      "object": "CONDENSE",
+      "match": {
+        "startKeyword": "CONDENSE"
+      },
+      "extras": {
+        "type": "stringProcessing",
+        "statement": "CONDENSE"
+      },
+      "keywordLabels": {
+        "CONDENSE": "stmt",
+        "NO-GAPS": "no-gaps"
+      }
     },
     {
       "_sourceFile": "constants.json",
@@ -1015,6 +1122,8 @@
         "TABLE": "table",
         "FROM": "from",
         "INDEX": "index",
+        "TO": "to",
+        "STEP": "step",
         "WHERE": "where",
         "ADJACENT": "adjacent",
         "DUPLICATES": "duplicates",
@@ -1029,7 +1138,8 @@
         "DELETE ADJACENT DUPLICATES": "delete-adjacent-duplicates",
         "DELETE TABLE": "delete-table",
         "USING KEY": "using-key",
-        "ALL FIELDS": "all-fields"
+        "ALL FIELDS": "all-fields",
+        "WITH TABLE KEY": "with-table-key"
       },
       "captureRules": [
         {
@@ -1053,6 +1163,16 @@
           "label": "from"
         },
         {
+          "after": "TO",
+          "name": "to",
+          "label": "to"
+        },
+        {
+          "after": "STEP",
+          "name": "step",
+          "label": "step"
+        },
+        {
           "after": "USING KEY",
           "name": "usingKey",
           "label": "using-key"
@@ -1073,6 +1193,15 @@
           "name": "where",
           "label": "where",
           "capture": "rest"
+        },
+        {
+          "after": "WITH TABLE KEY",
+          "name": "withTableKey",
+          "label": "with-table-key",
+          "capture": "rest",
+          "stopTokens": [
+            "WHERE"
+          ]
         }
       ]
     },
@@ -1123,11 +1252,32 @@
           "after": "WHERE",
           "name": "where",
           "label": "where",
-          "capture": "rest",
+          "capture": "source",
           "stopTokens": [
             "ORDER",
+            "UP",
+            "%_HINTS"
+          ]
+        },
+        {
+          "after": "ORDER BY",
+          "name": "orderBy",
+          "label": "order-by",
+          "capture": "source",
+          "stopTokens": [
+            "OFFSET",
             "UP"
           ]
+        },
+        {
+          "after": "OFFSET",
+          "name": "offset",
+          "label": "offset"
+        },
+        {
+          "after": "UP TO",
+          "name": "upTo",
+          "label": "up-to"
         }
       ]
     },
@@ -1155,7 +1305,12 @@
         {
           "after": "DO",
           "name": "times",
-          "label": "times"
+          "label": "times",
+          "capture": "rest",
+          "stopTokens": [
+            "TIMES",
+            "VARYING"
+          ]
         },
         {
           "after": "VARYING",
@@ -1310,6 +1465,55 @@
       ]
     },
     {
+      "_sourceFile": "find.json",
+      "object": "FIND",
+      "match": {
+        "startKeyword": "FIND"
+      },
+      "extras": {
+        "type": "stringProcessing",
+        "statement": "FIND"
+      },
+      "keywordLabels": {
+        "FIND": "stmt",
+        "FIRST": "first",
+        "ALL": "all",
+        "OCCURRENCE": "occurrence",
+        "OCCURRENCES": "occurrences",
+        "OF": "of",
+        "SUBSTRING": "substring",
+        "PCRE": "pcre",
+        "REGEX": "regex",
+        "IN": "in",
+        "TABLE": "table",
+        "SECTION": "section",
+        "OFFSET": "offset",
+        "LENGTH": "length",
+        "RESPECTING": "respecting",
+        "IGNORING": "ignoring",
+        "CASE": "case",
+        "MATCH": "match",
+        "COUNT": "count",
+        "LINE": "line",
+        "RESULTS": "results",
+        "SUBMATCHES": "submatches"
+      },
+      "keywordPhrases": {
+        "FIRST OCCURRENCE OF": "first-occurrence-of",
+        "FIRST OCCURRENCES OF": "first-occurrences-of",
+        "ALL OCCURRENCES OF": "all-occurrences-of",
+        "MATCH COUNT": "match-count",
+        "MATCH LINE": "match-line",
+        "MATCH OFFSET": "match-offset",
+        "MATCH LENGTH": "match-length",
+        "IN TABLE": "in-table",
+        "IN BYTE MODE": "in-byte-mode",
+        "IN CHARACTER MODE": "in-character-mode",
+        "RESPECTING CASE": "respecting-case",
+        "IGNORING CASE": "ignoring-case"
+      }
+    },
+    {
       "_sourceFile": "form.json",
       "object": "FORM",
       "match": {
@@ -1422,13 +1626,21 @@
         "INDEX": "index",
         "FROM": "from",
         "TO": "to",
+        "STEP": "step",
+        "USING": "using",
+        "INITIAL": "initial",
+        "LINE": "line",
+        "CASTING": "casting",
         "ASSIGNING": "assigning",
         "REFERENCE": "reference"
       },
       "keywordPhrases": {
         "INTO TABLE": "into-table",
         "LINES OF": "lines-of",
-        "REFERENCE INTO": "reference-into"
+        "INITIAL LINE": "initial-line",
+        "REFERENCE INTO": "reference-into",
+        "CASTING": "casting",
+        "USING KEY": "using-key"
       },
       "captureRules": [
         {
@@ -1450,6 +1662,16 @@
           "after": "TO",
           "name": "to",
           "label": "to"
+        },
+        {
+          "after": "STEP",
+          "name": "step",
+          "label": "step"
+        },
+        {
+          "after": "USING KEY",
+          "name": "usingKey",
+          "label": "using-key"
         },
         {
           "after": "INTO TABLE",
@@ -1489,7 +1711,6 @@
         "INTO": "into",
         "VALUES": "values",
         "FROM": "from",
-        "TABLE": "table",
         "ACCEPTING": "accepting",
         "DUPLICATE": "duplicate",
         "KEYS": "keys"
@@ -1513,7 +1734,7 @@
           "after": "VALUES",
           "name": "source",
           "label": "source",
-          "capture": "rest",
+          "capture": "source",
           "stopTokens": [
             "ACCEPTING"
           ]
@@ -1522,7 +1743,7 @@
           "after": "FROM",
           "name": "source",
           "label": "source",
-          "capture": "rest",
+          "capture": "source",
           "stopTokens": [
             "ACCEPTING"
           ]
@@ -1970,11 +2191,20 @@
         "TABLE": "table",
         "FROM": "from",
         "INDEX": "index",
+        "USING": "using",
+        "KEY": "key",
+        "CASTING": "casting",
+        "ELSE": "else",
+        "UNASSIGN": "unassign",
         "TRANSPORTING": "transporting",
         "WHERE": "where"
       },
       "keywordPhrases": {
-        "MODIFY TABLE": "modify-table"
+        "MODIFY TABLE": "modify-table",
+        "USING KEY": "using-key",
+        "REFERENCE INTO": "reference-into",
+        "CASTING": "casting",
+        "ELSE UNASSIGN": "else-unassign"
       },
       "captureRules": [
         {
@@ -1995,13 +2225,20 @@
           "stopTokens": [
             "INDEX",
             "TRANSPORTING",
-            "WHERE"
+            "WHERE",
+            "ASSIGNING",
+            "REFERENCE"
           ]
         },
         {
           "after": "INDEX",
           "name": "index",
           "label": "index"
+        },
+        {
+          "after": "USING KEY",
+          "name": "usingKey",
+          "label": "using-key"
         },
         {
           "after": "TRANSPORTING",
@@ -2017,6 +2254,16 @@
           "name": "where",
           "label": "where",
           "capture": "rest"
+        },
+        {
+          "after": "ASSIGNING",
+          "name": "assigning",
+          "label": "assigning"
+        },
+        {
+          "after": "REFERENCE INTO",
+          "name": "refInto",
+          "label": "reference-into"
         }
       ]
     },
@@ -2093,18 +2340,37 @@
       },
       "keywordLabels": {
         "MOVE": "stmt",
-        "TO": "to"
+        "TO": "to",
+        "?TO": "to"
       },
-      "keywordPhrases": {},
+      "keywordPhrases": {
+        "MOVE EXACT": "stmt"
+      },
       "captureRules": [
         {
-          "after": "MOVE",
+          "after": "MOVE EXACT",
           "name": "source",
           "label": "source",
           "capture": "rest",
           "stopTokens": [
             "TO"
           ]
+        },
+        {
+          "after": "MOVE",
+          "name": "source",
+          "label": "source",
+          "capture": "rest",
+          "stopTokens": [
+            "TO",
+            "?TO"
+          ]
+        },
+        {
+          "after": "?TO",
+          "name": "target",
+          "label": "target",
+          "capture": "rest"
         },
         {
           "after": "TO",
@@ -2298,7 +2564,8 @@
         "TABLES": "tables",
         "ON": "on",
         "COMMIT": "commit",
-        "ROLLBACK": "rollback"
+        "ROLLBACK": "rollback",
+        "LEVEL": "level"
       },
       "keywordPhrases": {
         "IN PROGRAM": "in-program",
@@ -2348,8 +2615,14 @@
           "stopTokens": [
             "USING",
             "CHANGING",
-            "IF"
+            "IF",
+            "ON"
           ]
+        },
+        {
+          "after": "LEVEL",
+          "name": "level",
+          "label": "level"
         }
       ]
     },
@@ -2482,6 +2755,9 @@
         "INTO": "into",
         "ASSIGNING": "assigning",
         "REFERENCE": "reference",
+        "CASTING": "casting",
+        "ELSE": "else",
+        "UNASSIGN": "unassign",
         "WHERE": "where",
         "USING": "using",
         "TRANSPORTING": "transporting",
@@ -2497,7 +2773,8 @@
         "USING KEY": "using-key",
         "TRANSPORTING NO FIELDS": "transporting-no-fields",
         "BINARY SEARCH": "binary-search",
-        "REFERENCE INTO": "reference-into"
+        "REFERENCE INTO": "reference-into",
+        "ELSE UNASSIGN": "else-unassign"
       },
       "captureRules": [
         {
@@ -2563,6 +2840,53 @@
           "capture": "rest"
         }
       ]
+    },
+    {
+      "_sourceFile": "replace.json",
+      "object": "REPLACE",
+      "match": {
+        "startKeyword": "REPLACE"
+      },
+      "extras": {
+        "type": "stringProcessing",
+        "statement": "REPLACE"
+      },
+      "keywordLabels": {
+        "REPLACE": "stmt",
+        "FIRST": "first",
+        "ALL": "all",
+        "OCCURRENCE": "occurrence",
+        "OCCURRENCES": "occurrences",
+        "OF": "of",
+        "IN": "in",
+        "TABLE": "table",
+        "SECTION": "section",
+        "OFFSET": "offset",
+        "LENGTH": "length",
+        "WITH": "with",
+        "CHARACTER": "character",
+        "BYTE": "byte",
+        "MODE": "mode",
+        "REPLACEMENT": "replacement",
+        "COUNT": "count",
+        "LINE": "line",
+        "RESULTS": "results",
+        "SUBMATCHES": "submatches"
+      },
+      "keywordPhrases": {
+        "FIRST OCCURRENCE OF": "first-occurrence-of",
+        "FIRST OCCURRENCES OF": "first-occurrences-of",
+        "ALL OCCURRENCES OF": "all-occurrences-of",
+        "IN CHARACTER MODE": "in-character-mode",
+        "IN BYTE MODE": "in-byte-mode",
+        "REPLACEMENT COUNT": "replacement-count",
+        "REPLACEMENT LINE": "replacement-line",
+        "REPLACEMENT OFFSET": "replacement-offset",
+        "REPLACEMENT LENGTH": "replacement-length",
+        "IN TABLE": "in-table",
+        "RESPECTING CASE": "respecting-case",
+        "IGNORING CASE": "ignoring-case"
+      }
     },
     {
       "_sourceFile": "select-options.json",
@@ -2855,6 +3179,39 @@
       ]
     },
     {
+      "_sourceFile": "shift.json",
+      "object": "SHIFT",
+      "match": {
+        "startKeyword": "SHIFT"
+      },
+      "extras": {
+        "type": "stringProcessing",
+        "statement": "SHIFT"
+      },
+      "keywordLabels": {
+        "SHIFT": "stmt",
+        "LEFT": "left",
+        "RIGHT": "right",
+        "CIRCULAR": "circular",
+        "BY": "by",
+        "PLACES": "places",
+        "UP": "up",
+        "TO": "to",
+        "DELETING": "deleting",
+        "LEADING": "leading",
+        "TRAILING": "trailing",
+        "IN": "in",
+        "BYTE": "byte",
+        "CHARACTER": "character",
+        "MODE": "mode"
+      },
+      "keywordPhrases": {
+        "UP TO": "up-to",
+        "IN BYTE MODE": "in-byte-mode",
+        "IN CHARACTER MODE": "in-character-mode"
+      }
+    },
+    {
       "_sourceFile": "sort-itab.json",
       "object": "SORT_ITAB",
       "match": {
@@ -2865,11 +3222,13 @@
         "BY": "by",
         "ASCENDING": "ascending",
         "DESCENDING": "descending",
+        "STABLE": "stable",
         "AS": "as",
         "TEXT": "text"
       },
       "keywordPhrases": {
-        "AS TEXT": "as-text"
+        "AS TEXT": "as-text",
+        "STABLE": "stable"
       },
       "captureRules": [
         {
@@ -2881,14 +3240,35 @@
           "after": "BY",
           "name": "by",
           "label": "by",
-          "capture": "rest",
-          "stopTokens": [
-            "ASCENDING",
-            "DESCENDING",
-            "USING"
-          ]
+          "capture": "rest"
         }
       ]
+    },
+    {
+      "_sourceFile": "split.json",
+      "object": "SPLIT",
+      "match": {
+        "startKeyword": "SPLIT"
+      },
+      "extras": {
+        "type": "stringProcessing",
+        "statement": "SPLIT"
+      },
+      "keywordLabels": {
+        "SPLIT": "stmt",
+        "AT": "at",
+        "INTO": "into",
+        "TABLE": "table",
+        "IN": "in",
+        "CHARACTER": "character",
+        "BYTE": "byte",
+        "MODE": "mode"
+      },
+      "keywordPhrases": {
+        "INTO TABLE": "into-table",
+        "IN CHARACTER MODE": "in-character-mode",
+        "IN BYTE MODE": "in-byte-mode"
+      }
     },
     {
       "_sourceFile": "statics.json",
@@ -2988,6 +3368,126 @@
       ]
     },
     {
+      "_sourceFile": "submit.json",
+      "object": "SUBMIT",
+      "match": {
+        "startKeyword": "SUBMIT"
+      },
+      "extras": {
+        "type": "submit"
+      },
+      "keywordLabels": {
+        "SUBMIT": "stmt",
+        "VIA": "via",
+        "SELECTION-SCREEN": "selection-screen",
+        "USING": "using",
+        "SELECTION-SET": "selection-set",
+        "WITH": "with",
+        "FREE": "free",
+        "SELECTIONS": "selections",
+        "TABLE": "table",
+        "LINE-SIZE": "line-size",
+        "LINE-COUNT": "line-count",
+        "DESTINATION": "destination",
+        "SPOOL": "spool",
+        "PARAMETERS": "parameters",
+        "ARCHIVE": "archive",
+        "WITHOUT": "without",
+        "DYNPRO": "dynpro",
+        "JOB": "job",
+        "NUMBER": "number",
+        "AND": "and",
+        "RETURN": "return"
+      },
+      "keywordPhrases": {
+        "VIA SELECTION-SCREEN": "via-selection-screen",
+        "USING SELECTION-SET": "using-selection-set",
+        "WITH FREE SELECTIONS": "with-free-selections",
+        "WITH SELECTION-TABLE": "with-selection-table",
+        "SPOOL PARAMETERS": "spool-parameters",
+        "ARCHIVE PARAMETERS": "archive-parameters",
+        "WITHOUT SPOOL DYNPRO": "without-spool-dynpro",
+        "VIA JOB": "via-job",
+        "AND RETURN": "and-return"
+      },
+      "captureRules": [
+        {
+          "after": "SUBMIT",
+          "name": "program",
+          "label": "program"
+        },
+        {
+          "after": "USING SELECTION-SET",
+          "name": "selectionSet",
+          "label": "selection-set"
+        },
+        {
+          "after": "WITH FREE SELECTIONS",
+          "name": "freeSelections",
+          "label": "with-free-selections"
+        },
+        {
+          "after": "WITH SELECTION-TABLE",
+          "name": "selectionTable",
+          "label": "with-selection-table"
+        },
+        {
+          "after": "WITH",
+          "name": "withRaw",
+          "label": "with",
+          "capture": "rest",
+          "stopTokens": [
+            "WITH",
+            "VIA",
+            "USING",
+            "LINE-SIZE",
+            "LINE-COUNT",
+            "DESTINATION",
+            "SPOOL",
+            "ARCHIVE",
+            "WITHOUT",
+            "VIA",
+            "AND"
+          ]
+        },
+        {
+          "after": "LINE-SIZE",
+          "name": "lineSize",
+          "label": "line-size"
+        },
+        {
+          "after": "LINE-COUNT",
+          "name": "lineCount",
+          "label": "line-count"
+        },
+        {
+          "after": "DESTINATION",
+          "name": "destination",
+          "label": "destination"
+        },
+        {
+          "after": "SPOOL PARAMETERS",
+          "name": "spoolParameters",
+          "label": "spool-parameters"
+        },
+        {
+          "after": "ARCHIVE PARAMETERS",
+          "name": "archiveParameters",
+          "label": "archive-parameters"
+        },
+        {
+          "after": "VIA JOB",
+          "name": "job",
+          "label": "via-job"
+        },
+        {
+          "after": "NUMBER",
+          "name": "jobNumber",
+          "label": "number"
+        }
+      ]
+    },
+    {
       "_sourceFile": "tables.json",
       "object": "TABLES",
       "match": {
@@ -3004,6 +3504,29 @@
           "descKey": "name"
         }
       ]
+    },
+    {
+      "_sourceFile": "translate.json",
+      "object": "TRANSLATE",
+      "match": {
+        "startKeyword": "TRANSLATE"
+      },
+      "extras": {
+        "type": "stringProcessing",
+        "statement": "TRANSLATE"
+      },
+      "keywordLabels": {
+        "TRANSLATE": "stmt",
+        "TO": "to",
+        "UPPER": "upper",
+        "LOWER": "lower",
+        "CASE": "case",
+        "USING": "using"
+      },
+      "keywordPhrases": {
+        "TO UPPER CASE": "to-upper-case",
+        "TO LOWER CASE": "to-lower-case"
+      }
     },
     {
       "_sourceFile": "try.json",
@@ -3121,7 +3644,7 @@
           "after": "SET",
           "name": "set",
           "label": "set",
-          "capture": "rest",
+          "capture": "source",
           "stopTokens": [
             "WHERE"
           ]
@@ -3130,13 +3653,13 @@
           "after": "FROM",
           "name": "source",
           "label": "source",
-          "capture": "rest"
+          "capture": "source"
         },
         {
           "after": "WHERE",
           "name": "where",
           "label": "where",
-          "capture": "rest"
+          "capture": "source"
         }
       ]
     },

@@ -5,10 +5,13 @@
     "CLEAR": "stmt",
     "WITH": "with"
   },
-  "keywordPhrases": {},
+  "keywordPhrases": {
+    "IN BYTE MODE": "byte-mode",
+    "IN CHARACTER MODE": "character-mode"
+  },
   "captureRules": [
     { "after": "CLEAR", "name": "target", "label": "target" },
-    { "after": "WITH", "name": "with", "label": "with" }
+    { "after": "WITH", "name": "with", "label": "with", "capture": "rest", "stopTokens": ["IN"] }
   ]
 }
 

@@ -14,7 +14,7 @@
   },
   "keywordPhrases": {},
   "captureRules": [
-    { "after": "DO", "name": "times", "label": "times" },
+    { "after": "DO", "name": "times", "label": "times", "capture": "rest", "stopTokens": ["TIMES", "VARYING"] },
     { "after": "VARYING", "name": "varying", "label": "varying", "capture": "rest", "stopTokens": ["FROM"] },
     { "after": "FROM", "name": "from", "label": "from", "capture": "rest", "stopTokens": ["NEXT"] },
     { "after": "NEXT", "name": "next", "label": "next", "capture": "rest", "stopTokens": ["RANGE", "UNTIL", "WHILE"] },

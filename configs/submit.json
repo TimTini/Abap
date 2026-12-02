@@ -1,0 +1,53 @@
+{
+  "object": "SUBMIT",
+  "match": { "startKeyword": "SUBMIT" },
+  "extras": { "type": "submit" },
+  "keywordLabels": {
+    "SUBMIT": "stmt",
+    "VIA": "via",
+    "SELECTION-SCREEN": "selection-screen",
+    "USING": "using",
+    "SELECTION-SET": "selection-set",
+    "WITH": "with",
+    "FREE": "free",
+    "SELECTIONS": "selections",
+    "TABLE": "table",
+    "LINE-SIZE": "line-size",
+    "LINE-COUNT": "line-count",
+    "DESTINATION": "destination",
+    "SPOOL": "spool",
+    "PARAMETERS": "parameters",
+    "ARCHIVE": "archive",
+    "WITHOUT": "without",
+    "DYNPRO": "dynpro",
+    "JOB": "job",
+    "NUMBER": "number",
+    "AND": "and",
+    "RETURN": "return"
+  },
+  "keywordPhrases": {
+    "VIA SELECTION-SCREEN": "via-selection-screen",
+    "USING SELECTION-SET": "using-selection-set",
+    "WITH FREE SELECTIONS": "with-free-selections",
+    "WITH SELECTION-TABLE": "with-selection-table",
+    "SPOOL PARAMETERS": "spool-parameters",
+    "ARCHIVE PARAMETERS": "archive-parameters",
+    "WITHOUT SPOOL DYNPRO": "without-spool-dynpro",
+    "VIA JOB": "via-job",
+    "AND RETURN": "and-return"
+  },
+  "captureRules": [
+    { "after": "SUBMIT", "name": "program", "label": "program" },
+    { "after": "USING SELECTION-SET", "name": "selectionSet", "label": "selection-set" },
+    { "after": "WITH FREE SELECTIONS", "name": "freeSelections", "label": "with-free-selections" },
+    { "after": "WITH SELECTION-TABLE", "name": "selectionTable", "label": "with-selection-table" },
+    { "after": "WITH", "name": "withRaw", "label": "with", "capture": "rest", "stopTokens": ["WITH", "VIA", "USING", "LINE-SIZE", "LINE-COUNT", "DESTINATION", "SPOOL", "ARCHIVE", "WITHOUT", "VIA", "AND"] },
+    { "after": "LINE-SIZE", "name": "lineSize", "label": "line-size" },
+    { "after": "LINE-COUNT", "name": "lineCount", "label": "line-count" },
+    { "after": "DESTINATION", "name": "destination", "label": "destination" },
+    { "after": "SPOOL PARAMETERS", "name": "spoolParameters", "label": "spool-parameters" },
+    { "after": "ARCHIVE PARAMETERS", "name": "archiveParameters", "label": "archive-parameters" },
+    { "after": "VIA JOB", "name": "job", "label": "via-job" },
+    { "after": "NUMBER", "name": "jobNumber", "label": "number" }
+  ]
+}

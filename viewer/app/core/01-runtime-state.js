@@ -2283,6 +2283,8 @@ const els = {
       APPEND_LINES_OF: createAppendLinesOfTemplate(),
       ASSIGNMENT: ASSIGNMENT_ROW_TEMPLATE_V1,
       CALL_FUNCTION: createKeywordDescriptionTemplate(),
+      CALL_METHOD: createKeywordDescriptionTemplate(),
+      CALL_TRANSACTION: createKeywordDescriptionTemplate(),
       CASE: createKeywordDescriptionTemplate(),
       CLEAR: createKeywordDescriptionTemplate(),
       CONSTANTS: createKeywordDescriptionTemplate(),
@@ -2314,6 +2316,7 @@ const els = {
         { pathPrefix: "extras.select.havingConditions", sectionLabel: "HAVING" }
       ]),
       "SELECT-OPTIONS": createKeywordDescriptionTemplate(),
+      SUBMIT: createKeywordDescriptionTemplate(),
       SORT_ITAB: createKeywordDescriptionTemplate(),
       TYPES: createKeywordDescriptionTemplate(),
       WHEN: createKeywordDescriptionTemplate(),

@@ -301,6 +301,93 @@
       "status": "documented-form"
     },
     {
+      "id": "condense-no-gaps",
+      "configFiles": ["condense.json"],
+      "expectedType": "CONDENSE",
+      "source": "CONDENSE lv_text NO-GAPS.",
+      "assertions": {
+        "values.text.value": "lv_text",
+        "values.noGaps.value": "NO-GAPS",
+        "extras.stringProcessing.statement": "CONDENSE"
+      },
+      "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABAPCONDENSE.html",
+      "dialect": "Standard ABAP",
+      "status": "documented-form"
+    },
+    {
+      "id": "find-first-occurrence",
+      "configFiles": ["find.json"],
+      "expectedType": "FIND",
+      "source": "FIND FIRST OCCURRENCE OF 'x' IN lv_text MATCH OFFSET lv_offset MATCH LENGTH lv_length.",
+      "assertions": {
+        "values.pattern.value": "'x'",
+        "values.source.value": "lv_text",
+        "values.matchOffset.value": "lv_offset",
+        "values.matchLength.value": "lv_length"
+      },
+      "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABAPFIND.html",
+      "dialect": "Standard and Cloud",
+      "status": "documented-form"
+    },
+    {
+      "id": "replace-first-occurrence",
+      "configFiles": ["replace.json"],
+      "expectedType": "REPLACE",
+      "source": "REPLACE FIRST OCCURRENCE OF 'x' IN lv_text WITH 'y' REPLACEMENT COUNT lv_count.",
+      "assertions": {
+        "values.pattern.value": "'x'",
+        "values.source.value": "lv_text",
+        "values.replacement.value": "'y'",
+        "values.replacementCount.value": "lv_count"
+      },
+      "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABAPREPLACE.html",
+      "dialect": "Standard and Cloud",
+      "status": "documented-form"
+    },
+    {
+      "id": "shift-by-places-left",
+      "configFiles": ["shift.json"],
+      "expectedType": "SHIFT",
+      "source": "SHIFT lv_text BY 2 PLACES LEFT.",
+      "assertions": {
+        "values.text.value": "lv_text",
+        "values.places.value": "2",
+        "values.direction.value": "LEFT"
+      },
+      "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABAPSHIFT.html",
+      "dialect": "Standard ABAP",
+      "status": "documented-form"
+    },
+    {
+      "id": "split-into-character-mode",
+      "configFiles": ["split.json"],
+      "expectedType": "SPLIT",
+      "source": "SPLIT lv_text AT ',' INTO lv_left lv_right IN CHARACTER MODE.",
+      "assertions": {
+        "values.source.value": "lv_text",
+        "values.separator.value": "','",
+        "values.target.0.value": "lv_left",
+        "values.target.1.value": "lv_right",
+        "values.mode.value": "CHARACTER MODE"
+      },
+      "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABAPSPLIT.html",
+      "dialect": "Standard and Cloud",
+      "status": "documented-form"
+    },
+    {
+      "id": "translate-upper-case",
+      "configFiles": ["translate.json"],
+      "expectedType": "TRANSLATE",
+      "source": "TRANSLATE lv_text TO UPPER CASE.",
+      "assertions": {
+        "values.text.value": "lv_text",
+        "values.case.value": "UPPER CASE"
+      },
+      "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABAPTRANSLATE.html",
+      "dialect": "Standard ABAP",
+      "status": "documented-form"
+    },
+    {
       "id": "case-when-case",
       "configFiles": [
         "case.json"
@@ -439,6 +526,19 @@
       "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABAPCONSTANTS.html",
       "dialect": "not-yet-reviewed",
       "status": "baseline-smoke"
+    },
+    {
+      "id": "collect-itab",
+      "configFiles": ["collect.json"],
+      "expectedType": "COLLECT",
+      "source": "COLLECT ls_row INTO lt_rows.",
+      "assertions": {
+        "values.what.value": "ls_row",
+        "values.into.value": "lt_rows"
+      },
+      "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABAPCOLLECT.html",
+      "dialect": "Standard ABAP and ABAP Cloud",
+      "status": "documented-form"
     },
     {
       "id": "data",
@@ -733,6 +833,20 @@
       "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABAPPERFORM.html",
       "dialect": "not-yet-reviewed",
       "status": "baseline-smoke"
+    },
+    {
+      "id": "submit",
+      "configFiles": [
+        "submit.json"
+      ],
+      "expectedType": "SUBMIT",
+      "source": "SUBMIT z_report VIA SELECTION-SCREEN AND RETURN.",
+      "assertions": {
+        "raw": "SUBMIT z_report VIA SELECTION-SCREEN AND RETURN."
+      },
+      "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABENSUBMIT.html",
+      "dialect": "Standard ABAP",
+      "status": "documented-form"
     },
     {
       "id": "ranges",

@@ -7,6 +7,8 @@
     "TABLE": "table",
     "FROM": "from",
     "INDEX": "index",
+    "TO": "to",
+    "STEP": "step",
     "WHERE": "where",
     "ADJACENT": "adjacent",
     "DUPLICATES": "duplicates",
@@ -21,16 +23,20 @@
     "DELETE ADJACENT DUPLICATES": "delete-adjacent-duplicates",
     "DELETE TABLE": "delete-table",
     "USING KEY": "using-key",
-    "ALL FIELDS": "all-fields"
+    "ALL FIELDS": "all-fields",
+    "WITH TABLE KEY": "with-table-key"
   },
   "captureRules": [
     { "after": "DELETE TABLE", "name": "target", "label": "target" },
     { "after": "DELETE", "name": "target", "label": "target" },
     { "after": "DELETE ADJACENT DUPLICATES FROM", "name": "target", "label": "target" },
     { "after": "FROM", "name": "from", "label": "from" },
+    { "after": "TO", "name": "to", "label": "to" },
+    { "after": "STEP", "name": "step", "label": "step" },
     { "after": "USING KEY", "name": "usingKey", "label": "using-key" },
     { "after": "COMPARING", "name": "comparing", "label": "comparing", "capture": "rest" },
     { "after": "INDEX", "name": "index", "label": "index" },
-    { "after": "WHERE", "name": "where", "label": "where", "capture": "rest" }
+    { "after": "WHERE", "name": "where", "label": "where", "capture": "rest" },
+    { "after": "WITH TABLE KEY", "name": "withTableKey", "label": "with-table-key", "capture": "rest", "stopTokens": ["WHERE"] }
   ]
 }

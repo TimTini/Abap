@@ -1,0 +1,9 @@
+{
+  "object": "CONDENSE",
+  "match": { "startKeyword": "CONDENSE" },
+  "extras": { "type": "stringProcessing", "statement": "CONDENSE" },
+  "keywordLabels": {
+    "CONDENSE": "stmt",
+    "NO-GAPS": "no-gaps"
+  }
+}
