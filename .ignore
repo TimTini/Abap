@@ -1,3 +1,5 @@
 # Keep AI/file search focused on source files only.
 # Generated inline bundle: do not read directly, rebuild via script.
 viewer/index.inline.html
+# The editable statement rules live in configs/*.json.
+viewer/configs.generated.js

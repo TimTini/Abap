@@ -3,6 +3,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
+const { pathToFileURL } = require("url");
 const { test } = require("node:test");
 const {
   CONFIG_BUNDLE_REL_PATH,
@@ -123,6 +124,21 @@ defineFocusedTest(test, "runtime loader contracts", ["loader"], async (t) => {
     );
   });
 
+  await t.test("service registry loads from its file-backed source URL", async () => {
+    const dom = await loadViewerDom();
+    try {
+      const serviceScript = dom.window.document.querySelector('script[src="./app/core/00-service-registry.js"]');
+      assert(serviceScript, "Expected the service registry script to remain in index.html.");
+      assert.strictEqual(
+        serviceScript.src,
+        pathToFileURL(path.resolve(repoRoot, "viewer", "app", "core", "00-service-registry.js")).href
+      );
+      assert.strictEqual(serviceScript.defer, true);
+    } finally {
+      dom.window.close();
+    }
+  });
+
   await t.test("service registry exposes the expected services and API", async () => {
     const dom = await loadViewerDom();
     try {
@@ -135,6 +151,14 @@ defineFocusedTest(test, "runtime loader contracts", ["loader"], async (t) => {
       }
       assert.strictEqual(Object.prototype.hasOwnProperty.call(dom.window, "AbapVarDescriptions"), false);
       assert.strictEqual(runtime.constants?.VARIABLE_DESCRIPTIONS?.system?.["SY-UNAME"], "Current user name");
+      assert.throws(
+        () => runtime.requireServiceMethod("example", "missing")(),
+        (error) => {
+          assert.match(error.stack, /viewer[\\/]app[\\/]core[\\/]00-service-registry\.js:\d+:\d+/);
+          assert.doesNotMatch(error.stack, /viewer[\\/]index\.html:\d+/);
+          return true;
+        }
+      );
     } finally {
       dom.window.close();
     }

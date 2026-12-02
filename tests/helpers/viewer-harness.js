@@ -2,8 +2,8 @@
 
 const fs = require("fs");
 const path = require("path");
-const { pathToFileURL } = require("url");
-const { JSDOM } = require("jsdom");
+const { fileURLToPath, pathToFileURL } = require("url");
+const { JSDOM, ResourceLoader } = require("jsdom");
 
 const repoRoot = path.resolve(__dirname, "..", "..");
 const viewerIndexPath = path.resolve(repoRoot, "viewer", "index.html");
@@ -189,10 +189,46 @@ function installStorageStubs(window) {
   });
 }
 
+function isPathInsideRoot(rootPath, candidatePath) {
+  const relativePath = path.relative(rootPath, candidatePath);
+  return relativePath === "" || (relativePath !== ".." && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath));
+}
+
+class LocalOnlyResourceLoader extends ResourceLoader {
+  fetch(urlString, options) {
+    try {
+      const url = new URL(urlString);
+      if (url.protocol !== "file:" || url.hostname) {
+        throw new Error(`Viewer resource must be a local file: ${url}`);
+      }
+      const requestedPath = fileURLToPath(url);
+      if (!isPathInsideRoot(repoRoot, requestedPath)) {
+        throw new Error(`Viewer resource is outside the repository: ${url}`);
+      }
+      const realPath = fs.realpathSync(requestedPath);
+      if (!isPathInsideRoot(fs.realpathSync(repoRoot), realPath)) {
+        throw new Error(`Viewer resource is outside the repository: ${url}`);
+      }
+      return super.fetch(pathToFileURL(realPath).href, options);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+}
+
+async function waitForDomLoad(dom) {
+  const { document } = dom.window;
+  if (document.readyState === "complete") {
+    return;
+  }
+  await new Promise((resolve) => {
+    dom.window.addEventListener("load", resolve, { once: true });
+  });
+}
+
 async function loadViewerDom() {
-  const html = buildViewerHtmlFromSources();
-  const dom = new JSDOM(html, {
-    url: pathToFileURL(viewerIndexPath).href,
+  const dom = await JSDOM.fromFile(viewerIndexPath, {
+    resources: new LocalOnlyResourceLoader(),
     runScripts: "dangerously",
     pretendToBeVisual: true,
     beforeParse(window) {
@@ -221,9 +257,7 @@ async function loadViewerDom() {
     }
   });
 
-  await new Promise((resolve) => {
-    dom.window.setTimeout(resolve, 0);
-  });
+  await waitForDomLoad(dom);
 
   const runtime = dom.window.AbapViewerRuntime || {};
   const els = runtime.els || {};

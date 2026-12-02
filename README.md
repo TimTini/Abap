@@ -31,6 +31,18 @@ Workflow:
 - Unsupported parser groups and implementation checklist: `TODO.md`
 
 ## AI / Agent notes
+- Start with the symptom and its focused regression. Paths below are relative to the repo root.
+
+  | Symptom | Read these symbols in order | Run from the repo root |
+  | --- | --- | --- |
+  | Statement missing or under the wrong parent | `shared/abap-parser.js` → `parseStatementModel`, `parseStatements`, `parseStatement`. Inspect the matching rule in `configs/`. Use `parseAbapTextDetailed` for the syntax tree and diagnostics. | `node tests/run.js parser statements` |
+  | A description disappears in a Template cell | `viewer/app/parser/01-parser-controller.js` → `parseFromTextarea`, then `viewer/app/descriptions/01-normalize-and-desc.js` → `resolveValueLevelFinalDesc`, then `viewer/app/template/01-path-resolver.js` → `resolveTemplatePathValue`. | `node tests/run.js viewer inline-field-symbol-paths` |
+  | Selecting a PERFORM call leaves the wrong FORM values | `viewer/app/perform/01-perform-sources.js` → `selectPerformSourceCandidate`, then `viewer/app/template/01-path-resolver.js` → `remapTemplateDeclForPerformSource`. | `node tests/run.js viewer perform-source-picker` |
+  | Viewer fails to start | Check script order in `viewer/index.html`, then `viewer/app.js` and the first source file named in the stack. | `node tests/run.js runtime loader` |
+  | Config import or export changes settings | In `viewer/app/template/01-path-resolver.js`, start with `validateAndPrepareViewerConfigBundle` and `applyViewerConfigImport`. | `node tests/run.js viewer config-export` |
+
+  To find one implementation and its callers, run e.g. `rg -n 'selectPerformSourceCandidate' viewer/app tests`. The focus names for each suite are listed in `tests/registry.js`. Default `rg` searches skip the inline HTML and generated config bundle.
+
 - Local agent guide: `AGENTS.md`
 - Template placeholders must use canonical schema paths.
   - Do not rely on runtime typo correction for template paths.
