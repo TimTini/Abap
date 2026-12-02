@@ -166,14 +166,14 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     if (named) {
       if (named.selected) {
         return {
-          editDecl: named.root || decl,
+          editDecl: named.editDecl,
           traceText: named.root ? [decl, ...named.roots].map(item => item.name).join(" ← ") : "No root binding"
         };
       }
       const labels = named.roots.map(root => root.name);
       if (decl.originIncomplete && labels.length) labels.push("unresolved");
       return {
-        editDecl: named.root || decl,
+        editDecl: named.editDecl,
         traceText: labels.length ? `${decl.name} ← ${labels.join(" / ")}` : "No root binding"
       };
     }
@@ -238,10 +238,12 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         ? chain.map(base => projectPerformTraceField(base, decl))
         : chain);
       const roots = projected.map(base => cloneDeclWithPerformChainOverride(base, binding, decl));
-      return { selected: true, roots, root: selectDataCatalogRootDecl(roots) };
+      const root = selectDataCatalogRootDecl(roots);
+      return { selected: true, roots, root, editDecl: root || cloneDeclWithPerformChainOverride(decl, binding, decl) };
     }
     const roots = Array.isArray(decl.originDecls) ? decl.originDecls : [];
-    return { roots, root: roots.length === 1 && !decl.originIncomplete ? roots[0] : null };
+    const root = roots.length === 1 && !decl.originIncomplete ? roots[0] : null;
+    return { roots, root, editDecl: root || decl };
   }
 
   function buildDataCatalogDescriptionModel(decl, settings) {
@@ -1594,7 +1596,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
 
     const currentEntry = getDeclOverrideEntry(decl);
     const current = currentEntry.text ? String(currentEntry.text) : "";
-    const effective = getEffectiveDeclDesc(decl);
+    const effective = isScopedPerformChain && isStructFieldDecl(decl)
+      ? getEffectiveDeclAtomicDescNormalized(decl)
+      : getEffectiveDeclDesc(decl);
     const currentDisplay = current
       ? (normalizeEnabled && !currentEntry.noNormalize ? normalizeDeclDescText(decl, current) : current)
       : "";

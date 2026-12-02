@@ -2288,6 +2288,53 @@ assertViewerFixtureDirectoriesStayInSync();
   await t.test("template perform source edit does not bleed across sources", async () => {
     await assertTemplatePerformSourceEditDoesNotBleedAcrossSources();
   });
+
+  await t.test("assignment cell edits stay with the selected method call even for the same field", async () => {
+    const dom = await renderFixture([
+      "DATA: BEGIN OF mail,", 'zip TYPE i, "Postal code', "END OF mail.",
+      "CLASS lcl DEFINITION.", "PUBLIC SECTION.", "CLASS-METHODS show IMPORTING code TYPE i.", "ENDCLASS.",
+      "CLASS lcl IMPLEMENTATION.", "METHOD show.", "DATA result TYPE i.",
+      "result = code.", "ENDMETHOD.", "ENDCLASS.",
+      "lcl=>show( mail-zip ).", "lcl=>show( mail-zip )."
+    ].join("\n"));
+    try {
+      const { window } = dom;
+      const { els, api, state } = window.AbapViewerRuntime;
+      Object.defineProperty(els.templatePreviewOutput, "clientHeight", { value: 10000 });
+      els.rightTabDescBtn.click();
+      await waitForViewerUi(window);
+      const globalField = els.declDescTable.querySelector('tr[data-decl-name="mail-zip" i]');
+      globalField.querySelector('[data-action="edit-description"]').click();
+      els.editItemDesc.value = "Shared postal description";
+      els.editSaveBtn.click();
+      els.rightTabTemplateBtn.click();
+      await waitForViewerUi(window);
+      api.renderTemplatePreview();
+      const key = "METHOD:LCL=>SHOW";
+      const sources = state.performSourceRegistry.getActiveCandidates(key);
+      assert.strictEqual(sources.length, 2);
+      const cell = () => Array.from(els.templatePreviewOutput.querySelectorAll('table[data-object-type="ASSIGNMENT"] td'))
+        .find(td => td.__templateCellMeta?.declCandidates?.some(decl => decl.name === "mail-zip"));
+      const select = async index => {
+        assert(api.selectPerformSourceCandidate(key, sources[index].key));
+        await waitForViewerUi(window);
+      };
+      const save = async text => saveTemplateCellDescription(window, await openTemplateCellDescriptionTab(window, cell()), text);
+      await save("First call");
+      assert.match(cell().textContent, /First call/);
+      await select(1);
+      assert.match(cell().textContent, /Shared postal description/);
+      await save("Second call");
+      await select(0);
+      assert.match(cell().textContent, /First call/);
+      await save("");
+      assert.match(cell().textContent, /Shared postal description/);
+      await select(1);
+      assert.match(cell().textContent, /Second call/);
+    } finally {
+      dom.window.close();
+    }
+  });
 });
 
 defineFocusedTest(test, "viewer template row description condition contract", ["template-row-description-condition"], async (t) => {

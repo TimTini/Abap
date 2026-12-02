@@ -9,8 +9,10 @@ const {
   findDataDeclGroup,
   findDataDeclRow,
   getDeclOverrideStorageKeyFromRuntime,
+  openTemplateCellDescriptionTab,
   path,
   renderFixture,
+  saveTemplateCellDescription,
   waitForViewerUi
 } = require("./helpers/viewer-contract-test-helpers");
 
@@ -312,6 +314,179 @@ assertViewerFixtureDirectoriesStayInSync();
       await data();
       assertRoot("FUNCTION:Z_HUB", "id", 2, "alpha");
       assertRoot("METHODSIG:LCL=>RELAY", "payload-zip", 5, "beta");
+    } finally {
+      dom.window.close();
+    }
+  });
+  await t.test("nested CALL METHOD/FUNCTION description edits stay scoped across Data and Template", async () => {
+    const source = [
+      "DATA: BEGIN OF alpha,", 'zip TYPE i, "Postal A', "END OF alpha.",
+      "DATA: BEGIN OF beta,", 'zip TYPE i, "Postal B', "END OF beta.",
+      'DATA scalar TYPE i. "Scalar root',
+      "CLASS lcl DEFINITION.", "PUBLIC SECTION.",
+      "CLASS-METHODS relay IMPORTING payload LIKE alpha.",
+      "CLASS-METHODS relay_scalar IMPORTING code TYPE i OPTIONAL.",
+      "ENDCLASS.",
+      "CLASS lcl IMPLEMENTATION.",
+      "METHOD relay.", "CALL FUNCTION 'Z_HUB' EXPORTING id = payload-zip.", "ENDMETHOD.",
+      "METHOD relay_scalar.", "CALL FUNCTION 'Z_SCALAR' EXPORTING id = code.", "ENDMETHOD.",
+      "ENDCLASS.",
+      "CALL METHOD lcl=>relay EXPORTING payload = alpha.",
+      "CALL METHOD lcl=>relay EXPORTING payload = beta.",
+      "CALL METHOD lcl=>relay_scalar EXPORTING code = scalar.",
+      "CALL METHOD lcl=>relay_scalar EXPORTING code = 1.",
+      "CALL METHOD lcl=>relay_scalar.",
+      "FUNCTION z_hub.", '*"*"Local Interface:', '*" IMPORTING', '*" VALUE(ID) TYPE I', '*"------',
+      "CALL FUNCTION 'Z_EXTERNAL' EXPORTING value = id.", "ENDFUNCTION.",
+      "FUNCTION z_scalar.", '*"*"Local Interface:', '*" IMPORTING', '*" VALUE(ID) TYPE I', '*"------',
+      "CALL FUNCTION 'Z_END' EXPORTING id = id.", "ENDFUNCTION."
+    ].join("\n");
+    const dom = await renderFixture(source);
+    try {
+      const { window } = dom;
+      const { state, els, api } = window.AbapViewerRuntime;
+      Object.defineProperty(els.templatePreviewOutput, "clientHeight", { configurable: true, value: 20000 });
+
+      const selectSource = async (panel, key, line) => {
+        const picker = panel.querySelector(`select[data-perform-form="${key}"]`);
+        const candidate = state.performSourceRegistry.getActiveCandidates(key).find(item => item.lineStart === line);
+        assert(picker && candidate, `Expected selectable source ${key} at line ${line}`);
+        picker.value = candidate.key;
+        picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+        await waitForViewerUi(window);
+      };
+      const selectNestedSource = async (panel, methodKey, methodLine, functionKey, functionLine) => {
+        await selectSource(panel, methodKey, methodLine);
+        await selectSource(panel, functionKey, functionLine);
+      };
+      const dataTab = async () => {
+        els.rightTabDescBtn.click();
+        await waitForViewerUi(window);
+      };
+      const templateTab = async () => {
+        els.rightTabTemplateBtn.click();
+        api.renderTemplatePreview();
+        await waitForViewerUi(window);
+      };
+      const dataRow = (scope, name) => findDataDeclRow(findDataDeclGroup(els, scope), name);
+      const editData = async (row, text, expectedInitial) => {
+        assert(row, "Expected a Data declaration row to edit.");
+        row.querySelector('button[data-action="edit-description"]').click();
+        await waitForViewerUi(window);
+        assert.strictEqual(els.editModal.hidden, false, "Expected the Data description editor to open.");
+        if (expectedInitial !== undefined) {
+          assert.strictEqual(els.editDesc.value, expectedInitial, "Expected a field edit to start with the item description only.");
+        }
+        els.editDesc.value = text;
+        els.editSaveBtn.click();
+        await waitForViewerUi(window);
+      };
+      const clearData = async (row) => {
+        assert(row, "Expected a Data declaration row to clear.");
+        row.querySelector('button[data-action="edit-description"]').click();
+        await waitForViewerUi(window);
+        els.editClearBtn.click();
+        await waitForViewerUi(window);
+      };
+      const functionTemplateTable = (name) => Array.from(
+        els.templatePreviewOutput.querySelectorAll('table[data-object-type="CALL_FUNCTION"]')
+      ).find(table => table.textContent.includes(name));
+      const findTemplateCellIncluding = (table, expectedText) => Array.from(table ? table.querySelectorAll("td") : [])
+        .find(cell => String(cell.textContent || "").includes(expectedText));
+
+      await dataTab();
+      await selectNestedSource(els.declDescPanel, "METHOD:LCL=>RELAY", 22, "FUNCTION:Z_HUB", 15);
+      let betaRow = dataRow("FUNCTION:Z_HUB", "id");
+      assert(betaRow.querySelector('[data-column="trace"]').textContent.toLowerCase().endsWith("beta-zip"));
+      const betaKey = betaRow.dataset.declKey;
+      await editData(betaRow, "Beta via Data", "Postal B");
+      betaRow = dataRow("FUNCTION:Z_HUB", "id");
+      assert(betaRow.querySelector('[data-column="effective-description"]').textContent.includes("Beta via Data"));
+
+      await templateTab();
+      let externalTable = functionTemplateTable("Z_EXTERNAL");
+      assert(externalTable, "Expected the nested Z_EXTERNAL function Template.");
+      assert(findTemplateCellIncluding(externalTable, "Beta via Data"), "Expected Data save to reach Template.");
+      let betaCell = findTemplateCellIncluding(externalTable, "Beta via Data");
+      let modal = await openTemplateCellDescriptionTab(window, betaCell);
+      await saveTemplateCellDescription(window, modal, "");
+      assert(!Object.prototype.hasOwnProperty.call(state.descOverrides, betaKey), "Expected Template clear to remove the beta override.");
+      externalTable = functionTemplateTable("Z_EXTERNAL");
+      assert(findTemplateCellIncluding(externalTable, "Postal B"), "Expected Template clear to restore beta's field description.");
+
+      await selectNestedSource(els.templatePreviewOutput, "METHOD:LCL=>RELAY", 21, "FUNCTION:Z_HUB", 15);
+      externalTable = functionTemplateTable("Z_EXTERNAL");
+      const alphaCell = findTemplateCellIncluding(externalTable, "Postal A");
+      assert(alphaCell, "Expected the alpha field root in Template.");
+      modal = await openTemplateCellDescriptionTab(window, alphaCell);
+      await saveTemplateCellDescription(window, modal, "Alpha via Template");
+      externalTable = functionTemplateTable("Z_EXTERNAL");
+      assert(findTemplateCellIncluding(externalTable, "Alpha via Template"), "Expected Template save to refresh the alpha call chain.");
+
+      await dataTab();
+      await selectNestedSource(els.declDescPanel, "METHOD:LCL=>RELAY", 21, "FUNCTION:Z_HUB", 15);
+      let alphaRow = dataRow("FUNCTION:Z_HUB", "id");
+      assert(alphaRow.querySelector('[data-column="effective-description"]').textContent.includes("Alpha via Template"));
+      const alphaKey = alphaRow.dataset.declKey;
+      assert.notStrictEqual(alphaKey, betaKey, "Expected independent field roots to use independent override keys.");
+      await clearData(alphaRow);
+      alphaRow = dataRow("FUNCTION:Z_HUB", "id");
+      assert(!alphaRow.querySelector('[data-column="effective-description"]').textContent.includes("Alpha via Template"));
+
+      await selectNestedSource(els.declDescPanel, "METHOD:LCL=>RELAY", 22, "FUNCTION:Z_HUB", 15);
+      betaRow = dataRow("FUNCTION:Z_HUB", "id");
+      assert(betaRow.querySelector('[data-column="effective-description"]').textContent.includes("Postal B"));
+
+      await selectNestedSource(els.declDescPanel, "METHOD:LCL=>RELAY_SCALAR", 24, "FUNCTION:Z_SCALAR", 18);
+      let literalRow = dataRow("METHODSIG:LCL=>RELAY_SCALAR", "code");
+      assert.strictEqual(literalRow.querySelector('[data-column="trace"]').textContent, "No root binding");
+      const literalKey = literalRow.dataset.declKey;
+      await editData(literalRow, "Literal via Data");
+
+      await selectNestedSource(els.declDescPanel, "METHOD:LCL=>RELAY_SCALAR", 25, "FUNCTION:Z_SCALAR", 18);
+      let omittedRow = dataRow("METHODSIG:LCL=>RELAY_SCALAR", "code");
+      assert.strictEqual(omittedRow.querySelector('[data-column="trace"]').textContent, "No root binding");
+      const omittedKey = omittedRow.dataset.declKey;
+      assert.notStrictEqual(omittedKey, literalKey, "Expected literal and omitted call sites to be isolated.");
+      assert(!omittedRow.querySelector('[data-column="effective-description"]').textContent.includes("Literal via Data"));
+
+      await templateTab();
+      await selectNestedSource(els.templatePreviewOutput, "METHOD:LCL=>RELAY_SCALAR", 25, "FUNCTION:Z_SCALAR", 18);
+      let scalarTable = functionTemplateTable("Z_SCALAR");
+      const omittedCell = findTemplateCellIncluding(scalarTable, "code");
+      assert(omittedCell, "Expected the omitted scalar formal in Template.");
+      modal = await openTemplateCellDescriptionTab(window, omittedCell);
+      await saveTemplateCellDescription(window, modal, "Omitted via Template");
+
+      await dataTab();
+      await selectNestedSource(els.declDescPanel, "METHOD:LCL=>RELAY_SCALAR", 24, "FUNCTION:Z_SCALAR", 18);
+      literalRow = dataRow("METHODSIG:LCL=>RELAY_SCALAR", "code");
+      assert(literalRow.querySelector('[data-column="effective-description"]').textContent.includes("Literal via Data"));
+      assert(!literalRow.querySelector('[data-column="effective-description"]').textContent.includes("Omitted via Template"));
+
+      await selectNestedSource(els.declDescPanel, "METHOD:LCL=>RELAY_SCALAR", 25, "FUNCTION:Z_SCALAR", 18);
+      omittedRow = dataRow("METHODSIG:LCL=>RELAY_SCALAR", "code");
+      assert(omittedRow.querySelector('[data-column="effective-description"]').textContent.includes("Omitted via Template"));
+      await templateTab();
+      await selectNestedSource(els.templatePreviewOutput, "METHOD:LCL=>RELAY_SCALAR", 25, "FUNCTION:Z_SCALAR", 18);
+      scalarTable = functionTemplateTable("Z_SCALAR");
+      modal = await openTemplateCellDescriptionTab(window, findTemplateCellIncluding(scalarTable, "Omitted via Template"));
+      await saveTemplateCellDescription(window, modal, "");
+
+      await dataTab();
+      await selectNestedSource(els.declDescPanel, "METHOD:LCL=>RELAY_SCALAR", 25, "FUNCTION:Z_SCALAR", 18);
+      omittedRow = dataRow("METHODSIG:LCL=>RELAY_SCALAR", "code");
+      assert(!omittedRow.querySelector('[data-column="effective-description"]').textContent.includes("Omitted via Template"));
+      await clearData(omittedRow);
+      assert(!Object.prototype.hasOwnProperty.call(state.descOverrides, omittedKey), "Expected Data clear to remove the omitted-call override.");
+
+      await selectNestedSource(els.declDescPanel, "METHOD:LCL=>RELAY_SCALAR", 24, "FUNCTION:Z_SCALAR", 18);
+      literalRow = dataRow("METHODSIG:LCL=>RELAY_SCALAR", "code");
+      assert(literalRow.querySelector('[data-column="effective-description"]').textContent.includes("Literal via Data"));
+      await clearData(literalRow);
+      assert(!Object.prototype.hasOwnProperty.call(state.descOverrides, literalKey), "Expected Data clear to remove the literal-call override.");
+      literalRow = dataRow("METHODSIG:LCL=>RELAY_SCALAR", "code");
+      assert.strictEqual(literalRow.querySelector('[data-column="effective-description"]').textContent, "code");
     } finally {
       dom.window.close();
     }

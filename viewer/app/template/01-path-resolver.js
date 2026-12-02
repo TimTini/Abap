@@ -979,7 +979,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function remapTemplateDeclForPerformSource(value, ownerContext) {
     const direct = getNamedCallTrace(value);
-    if (direct) return direct.root || value;
+    if (direct) return direct.editDecl;
     if (isDeclLikeObject(value) && isPerformSourceTemplateTraceableDecl(value)) {
       const directTraceDecls = resolvePerformSourceTemplateTraceDecls(ownerContext, value);
       return selectPerformSourceTemplateRootDecl(directTraceDecls) || value;
@@ -987,7 +987,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
     if (Array.isArray(value?.decls) && value.value !== undefined && !value.declRefs) {
       const mapped = value.decls.map((decl) =>
-        getNamedCallTrace(decl)?.root || selectPerformSourceTemplateRootDecl(resolvePerformSourceTemplateTraceDecls(ownerContext, decl)) || decl);
+        getNamedCallTrace(decl)?.editDecl || selectPerformSourceTemplateRootDecl(resolvePerformSourceTemplateTraceDecls(ownerContext, decl)) || decl);
       if (mapped.some((decl, i) => decl !== value.decls[i])) {
         value = { ...value, declRefs: value.decls.map((decl) => decl.name), decls: mapped };
       }
@@ -998,7 +998,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
     const localDecl = value.decl;
     const named = getNamedCallTrace(localDecl);
-    if (named) return { ...value, decl: named.root || localDecl, originDecls: named.roots };
+    if (named) return { ...value, decl: named.editDecl, originDecls: named.roots };
     if (!isDeclLikeObject(localDecl) || !isPerformSourceTemplateTraceableDecl(localDecl)) {
       return value;
     }
@@ -1352,7 +1352,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return [];
     }
     const named = getNamedCallTrace(decl);
-    if (named) return named.root ? [named.root] : [decl, ...named.roots];
+    if (named) return named.selected || named.root ? [named.editDecl] : [decl, ...named.roots];
     const traceDecls = resolvePerformSourceTemplateTraceDecls(ownerContext, decl);
     const rootDecl = selectPerformSourceTemplateRootDecl(traceDecls) || decl;
     const scopedLocalDecl = typeof cloneDeclWithPerformChainOverride === "function"
@@ -2726,6 +2726,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         : remapTemplateDeclForPerformSource(normalized, nextOwnerContext);
 
       const out = {};
+      // A template path can carry the edit target independently of its display text.
+      if (remappedForTrace.__abapPerformChainOverrideKey) {
+        for (const key of ["__abapPerformChainOverrideKey", "__abapPerformChainScope"]) {
+          Object.defineProperty(out, key, Object.getOwnPropertyDescriptor(remappedForTrace, key));
+        }
+      }
       for (const key of Object.keys(remappedForTrace)) {
         out[key] = cloneRecursive(
           remappedForTrace[key],
