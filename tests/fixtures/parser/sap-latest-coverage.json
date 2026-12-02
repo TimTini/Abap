@@ -667,6 +667,20 @@
       "status": "baseline-smoke"
     },
     {
+      "id": "function",
+      "configFiles": [
+        "function.json"
+      ],
+      "expectedType": "FUNCTION",
+      "source": "FUNCTION z_demo. ENDFUNCTION.",
+      "assertions": {
+        "raw": "FUNCTION z_demo."
+      },
+      "sapUrl": "https://help.sap.com/doc/abapdocu_latest_index_htm/latest/en-US/ABAPFUNCTION.html",
+      "dialect": "not-yet-reviewed",
+      "status": "baseline-smoke"
+    },
+    {
       "id": "insert-itab",
       "configFiles": [
         "insert-itab.json"

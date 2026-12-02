@@ -729,6 +729,51 @@ function testNamespacedCallMethodExpressions() {
   assert.strictEqual(assigned.extras.callMethod.exporting[0].value, "p_user");
 }
 
+function testLocalMethodActualOrigins() {
+  const result = parse([
+    "TYPES: BEGIN OF ty_row, id TYPE string, END OF ty_row.",
+    "CLASS lcl_demo DEFINITION.",
+    "  PUBLIC SECTION.",
+    "    METHODS leaf IMPORTING iv_text TYPE string iv_id TYPE string.",
+    "    METHODS relay IMPORTING iv_text TYPE string is_row TYPE ty_row.",
+    "ENDCLASS.",
+    "CLASS lcl_demo IMPLEMENTATION.",
+    "  METHOD leaf.",
+    "  ENDMETHOD.",
+    "  METHOD relay.",
+    "    me->leaf( iv_text = iv_text iv_id = is_row-id ).",
+    "  ENDMETHOD.",
+    "ENDCLASS.",
+    "DATA lv_text TYPE string.",
+    "DATA gs_root TYPE ty_row.",
+    "DATA lo_demo TYPE REF TO lcl_demo.",
+    "lo_demo->relay( iv_text = lv_text is_row = gs_root ).",
+    "lo_demo->relay( iv_text = 'literal' is_row = gs_root ).",
+    ""
+  ].join("\n"));
+
+  const objects = flattenObjects(result.objects);
+  const leafParam = result.decls.find((decl) => decl.objectType === "METHOD_PARAM" && decl.name === "iv_text"
+    && decl.methodNameUpper === "LEAF");
+  const leafRowParam = result.decls.find((decl) => decl.objectType === "METHOD_PARAM" && decl.name === "iv_id"
+    && decl.methodNameUpper === "LEAF");
+  assert.deepStrictEqual(leafParam.originDecls.map((decl) => decl.name), ["lv_text"]);
+  assert.deepStrictEqual(leafRowParam.originDecls.map((decl) => decl.name), ["gs_root-id"]);
+  assert.strictEqual(leafParam.originIncomplete, true, "A known method root plus a literal alternative is incomplete.");
+
+  const nested = objects.find((object) => object.objectType === "CALL_METHOD" && object.extras.callMethod.target === "me->leaf");
+  assert(nested, "Expected the local me->leaf call.");
+  assert.deepStrictEqual(nested.extras.callMethod.exporting[0].originDecls.map((decl) => decl.name), ["lv_text"]);
+  assert.deepStrictEqual(nested.extras.callMethod.exporting[1].originDecls.map((decl) => decl.name), ["gs_root-id"]);
+
+  const literalCall = objects.filter((object) => object.objectType === "CALL_METHOD")
+    .find((object) => object.extras.callMethod.target === "lo_demo->relay"
+      && object.extras.callMethod.exporting[0].value === "'literal'");
+  assert(literalCall, "Expected the literal local method call.");
+  assert.strictEqual(literalCall.extras.callMethod.exporting[0].originIncomplete, true);
+  assert.deepStrictEqual(literalCall.extras.callMethod.exporting[0].originDecls, []);
+}
+
 function testStatementCommentPrefersFirstInline() {
   const code = [
     "PERFORM main",
@@ -1034,6 +1079,12 @@ function testSupportedStatementSmokeMatrix() {
       covers: ["form.json"],
       expectedTypes: ["FORM"],
       code: "FORM main USING p_user TYPE syuname. ENDFORM.\n"
+    },
+    {
+      name: "function",
+      covers: ["function.json"],
+      expectedTypes: ["FUNCTION"],
+      code: "FUNCTION z_demo. ENDFUNCTION.\n"
     },
     {
       name: "insert-itab",
@@ -1787,6 +1838,10 @@ defineFocusedTest(test, "parser statements regression", ["statements"], async (t
 
   await t.test("namespaced call method expressions", () => {
     testNamespacedCallMethodExpressions();
+  });
+
+  await t.test("local method actual origins", () => {
+    testLocalMethodActualOrigins();
   });
 
   await t.test("statement comment prefers first inline", () => {

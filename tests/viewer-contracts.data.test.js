@@ -210,8 +210,80 @@ async function assertSyntheticStructFieldScopeAndUnknownFallback() {
 defineFocusedTest(test, "viewer data catalog contract", ["data-catalog"], async (t) => {
 assertViewerFixtureDirectoriesStayInSync();
 
+  await t.test("nested method and function calls share the source field in Data and Template", async () => {
+    const source = [
+      "TYPES: BEGIN OF ty_mail,",
+      "        zip TYPE i, \"Postal code",
+      "      END OF ty_mail.",
+      "DATA gs_mail TYPE ty_mail.",
+      "CLASS lcl DEFINITION.",
+      "  PUBLIC SECTION.",
+      "    CLASS-METHODS relay IMPORTING payload TYPE ty_mail.",
+      "    CLASS-METHODS send IMPORTING code TYPE i.",
+      "ENDCLASS.",
+      "CLASS lcl IMPLEMENTATION.",
+      "  METHOD relay.",
+      "    CALL METHOD lcl=>send EXPORTING code = payload-zip.",
+      "  ENDMETHOD.",
+      "  METHOD send.",
+      "    CALL FUNCTION 'Z_DISPATCH' EXPORTING iv_code = code.",
+      "  ENDMETHOD.",
+      "ENDCLASS.",
+      "CALL METHOD lcl=>relay EXPORTING payload = gs_mail.",
+      "FUNCTION z_dispatch.",
+      "*\"----------------------------------------------------------------------",
+      "*\"*\"Local Interface:",
+      "*\"  IMPORTING",
+      "*\"     VALUE(IV_CODE) TYPE I",
+      "*\"----------------------------------------------------------------------",
+      "  CALL FUNCTION 'Z_END' EXPORTING id = iv_code.",
+      "ENDFUNCTION."
+    ].join("\n");
+    const dom = await renderFixture(source);
+    try {
+      const { els } = dom.window.AbapViewerRuntime;
+      Object.defineProperty(els.templatePreviewOutput, "clientHeight", { configurable: true, value: 10000 });
+      dom.window.AbapViewerRuntime.api.renderTemplatePreview();
+      await waitForViewerUi(dom.window);
+      const calls = Array.from(els.templatePreviewOutput.querySelectorAll('table[data-object-type="CALL_METHOD"], table[data-object-type="CALL_FUNCTION"]'));
+      for (const param of ["code", "iv_code", "id"]) {
+        assert(calls.some(table => table.textContent.toLowerCase().includes(param + " = gs_mail-postal code")), param);
+      }
+      els.rightTabDescBtn.click();
+      await waitForViewerUi(dom.window);
+      for (const param of ["payload-zip", "code", "iv_code"]) {
+        const row = els.declDescTable.querySelector(`tr[data-decl-name="${param}" i][data-line-start="2"]`);
+        assert(row, param);
+        assert(row.querySelector('[data-column="trace"]').textContent.toLowerCase().includes("gs_mail-zip"));
+        assert(row.querySelector('[data-column="effective-description"]').textContent.includes("Postal code"));
+      }
+    } finally {
+      dom.window.close();
+    }
+  });
   await t.test("data catalog groups every source declaration", async () => {
     await assertDataCatalogGroupsEverySourceDeclaration();
+  });
+  await t.test("a literal alternative leaves a method formal local in both tabs", async () => {
+    const dom = await renderFixture([
+      'DATA postal TYPE i. "Postal code',
+      "CLASS lcl DEFINITION.", "PUBLIC SECTION.", "CLASS-METHODS relay IMPORTING code TYPE i.", "ENDCLASS.",
+      "CLASS lcl IMPLEMENTATION.", "METHOD relay.",
+      "CALL FUNCTION 'Z_EXTERNAL' EXPORTING id = code.", "ENDMETHOD.", "ENDCLASS.",
+      "lcl=>relay( postal ).", "lcl=>relay( 1 )."
+    ].join("\n"));
+    try {
+      const { els } = dom.window.AbapViewerRuntime;
+      const table = els.templatePreviewOutput.querySelector('table[data-object-type="CALL_FUNCTION"]');
+      assert(table.textContent.includes("id = code"), table.textContent);
+      els.rightTabDescBtn.click();
+      await waitForViewerUi(dom.window);
+      const row = els.declDescTable.querySelector('tr[data-decl-name="code"]');
+      assert.strictEqual(row.dataset.lineStart, "4");
+      assert.match(row.querySelector('[data-column="trace"]').textContent, /postal.*unresolved/i);
+    } finally {
+      dom.window.close();
+    }
   });
   await t.test("a projected FORM field and its forwarded parameter jump to the selected component", async () => {
     const dom = await renderFixture([

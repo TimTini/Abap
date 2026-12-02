@@ -12,6 +12,7 @@
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
   const el = runtime.requireServiceMethod("output", "el");
   const getPerformFormalParamKey = runtime.requireServiceMethod("descriptions", "getPerformFormalParamKey");
+  const getNamedCallTrace = runtime.requireServiceMethod("descriptions", "getNamedCallTrace");
   const cloneDeclWithPerformChainOverride = runtime.requireServiceMethod("descriptions", "cloneDeclWithPerformChainOverride");
   const captureTemplateViewportAnchor = runtime.requireServiceMethod("template", "captureTemplateViewportAnchor");
   const refreshRightPanelAfterStateChange = runtime.requireServiceMethod("uiNavigation", "refreshRightPanelAfterStateChange");
@@ -263,7 +264,9 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
       const paramUpper = getPerformTraceParamUpper(valueDecl);
       if (!paramUpper) {
-        pushList(actualEntry.originDecls);
+        const named = getNamedCallTrace(valueDecl);
+        if (named) pushDecl(named.root);
+        else pushList(actualEntry.originDecls);
         return dedupeDeclList(out);
       }
 

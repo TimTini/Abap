@@ -163,6 +163,15 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   }
 
   function buildDataCatalogTraceModel(decl) {
+    const named = getNamedCallTrace(decl);
+    if (named) {
+      const labels = named.roots.map(root => root.name);
+      if (decl.originIncomplete && labels.length) labels.push("unresolved");
+      return {
+        editDecl: named.root || decl,
+        traceText: labels.length ? `${decl.name} ← ${labels.join(" / ")}` : "No root binding"
+      };
+    }
     const localParamUpper = getDataCatalogPerformParamUpper(decl);
     const scopeType = String(decl && decl.scopeType || "").trim().toUpperCase();
     const scopeName = String(decl && decl.scopeName || "").trim();
@@ -210,6 +219,13 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       editDecl,
       traceText
     };
+  }
+
+  function getNamedCallTrace(decl) {
+    const kind = decl?.objectType === "STRUCT_FIELD" ? decl.structObjectType : decl?.objectType;
+    if (kind !== "METHOD_PARAM" && kind !== "FUNCTION_PARAM") return null;
+    const roots = Array.isArray(decl.originDecls) ? decl.originDecls : [];
+    return { roots, root: roots.length === 1 && !decl.originIncomplete ? roots[0] : null };
   }
 
   function buildDataCatalogDescriptionModel(decl, settings) {
@@ -2342,6 +2358,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return resolveValueLevelTechId(value);
   }
   runtime.registerService("descriptions", {
+    getNamedCallTrace,
     renderDeclDescPanelUi,
     getDeclKey,
     getDeclOverrideLookupKeys,

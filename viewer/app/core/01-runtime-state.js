@@ -134,6 +134,7 @@ const els = {
   const DESC_STORAGE_KEY_LEGACY_V1 = "abap-parser-viewer.descOverrides.v1";
   const SETTINGS_STORAGE_KEY_V1 = "abap-parser-viewer.settings.v1";
   const TABLES_FILTER_MIGRATION_STORAGE_KEY = "abap-parser-viewer.settings-migration.tables-filter.v1";
+  const FUNCTION_FILTER_MIGRATION_STORAGE_KEY = "abap-parser-viewer.settings-migration.function-param.v1";
   const TEMPLATE_CONFIG_STORAGE_KEY_V1 = "abap-parser-viewer.templateConfig.v1";
   const THEME_STORAGE_KEY_V1 = "abap-parser-viewer.theme.v1";
   const LAYOUT_SPLIT_STORAGE_KEY_V1 = "abap-parser-viewer.layoutSplit.v1";
@@ -160,7 +161,8 @@ const els = {
     "FIELD-SYMBOLS",
     "TABLES",
     "FORM_PARAM",
-    "METHOD_PARAM"
+    "METHOD_PARAM",
+    "FUNCTION_PARAM"
   ];
 
   const NAME_CODE_OPTIONS = [
@@ -188,7 +190,8 @@ const els = {
       "FIELD-SYMBOLS",
       "TABLES",
       "FORM_PARAM",
-      "METHOD_PARAM"
+      "METHOD_PARAM",
+      "FUNCTION_PARAM"
     ],
     structDescTemplate: "{{struct}}-{{item}}",
     nameTemplatesByCode: {
@@ -2574,27 +2577,29 @@ const els = {
     const storedSettings = loadStorageObject(SETTINGS_STORAGE_KEY_V1);
     const settings = normalizeSettings(storedSettings);
     let migrationDone = false;
+    let addFunctionFilter;
     try {
       migrationDone = localStorage.getItem(TABLES_FILTER_MIGRATION_STORAGE_KEY) === "1";
+      addFunctionFilter = localStorage.getItem(FUNCTION_FILTER_MIGRATION_STORAGE_KEY) !== "1";
     } catch {
       return settings;
     }
-    if (migrationDone) {
-      return settings;
-    }
-
+    if (migrationDone && !addFunctionFilter) return settings;
     const storedFilters = Array.isArray(storedSettings.declFilterTypes)
       ? storedSettings.declFilterTypes.map((type) => String(type || "").trim().toUpperCase())
       : [];
-    const previousDefaults = DEFAULT_SETTINGS.declFilterTypes.filter((type) => type !== "TABLES");
-    const hadPreviousDefaults = storedFilters.length === previousDefaults.length
-      && previousDefaults.every((type, index) => storedFilters[index] === type);
+    const previousDefaults = DEFAULT_SETTINGS.declFilterTypes.filter(type => type !== "TABLES");
+    const matches = types => types.length === storedFilters.length && types.every((type, i) => storedFilters[i] === type);
+    const priorFunctionDefaults = DEFAULT_SETTINGS.declFilterTypes.filter(type => type !== "FUNCTION_PARAM");
+    const hadPreviousDefaults = (!migrationDone && matches(previousDefaults))
+      || (addFunctionFilter && (matches(priorFunctionDefaults) || (!migrationDone && matches(priorFunctionDefaults.filter(type => type !== "TABLES")))));
     if (hadPreviousDefaults) {
       settings.declFilterTypes = DEFAULT_SETTINGS.declFilterTypes.slice();
       saveSettings(settings);
     }
     try {
       localStorage.setItem(TABLES_FILTER_MIGRATION_STORAGE_KEY, "1");
+      localStorage.setItem(FUNCTION_FILTER_MIGRATION_STORAGE_KEY, "1");
     } catch {
       // ignore unavailable storage
     }

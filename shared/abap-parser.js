@@ -221,6 +221,7 @@
 
   function parseStatementModel(source, list, fileName) {
     const statements = collectStatements(source.split(/\r?\n/));
+    attachFunctionInterfaceCommentLines(statements, source.split(/\r?\n/));
     const knownInternalTables = collectKnownInternalTables(statements, list, fileName);
     const knownMacros = collectKnownMacros(statements);
     const objects = parseStatements(statements, list, fileName, knownInternalTables, knownMacros);
@@ -235,6 +236,61 @@
       if (match) names.add(String(match[1]).toUpperCase());
     }
     return names;
+  }
+
+  // SAP generates the Local Interface as comment lines immediately after the
+  // FUNCTION header. It is metadata for that header, not a body statement.
+  function attachFunctionInterfaceCommentLines(statements, lines) {
+    const sourceLines = Array.isArray(lines) ? lines : [];
+    for (const statement of statements || []) {
+      if (!/^\s*FUNCTION\b/i.test(String(statement && statement.raw || ""))) {
+        continue;
+      }
+
+      const start = Number(statement.lineStart || 0);
+      if (!start) {
+        continue;
+      }
+
+      const commentLines = [];
+      let index = start;
+      while (index < sourceLines.length) {
+        const trimmed = String(sourceLines[index] || "").trim();
+        if (!trimmed) {
+          index += 1;
+          continue;
+        }
+        if (!isCommentLine(trimmed)) {
+          break;
+        }
+        commentLines.push({
+          text: normalizeComment(trimmed),
+          line: index + 1,
+          raw: trimmed
+        });
+        index += 1;
+      }
+
+      const markerIndex = commentLines.findIndex((line) => /LOCAL\s+INTERFACE/i.test(line.text));
+      if (markerIndex < 0) {
+        continue;
+      }
+      const interfaceLines = [];
+      for (let commentIndex = markerIndex; commentIndex < commentLines.length; commentIndex += 1) {
+        const line = commentLines[commentIndex];
+        interfaceLines.push(line);
+        if (isFunctionInterfaceDivider(line.raw)) {
+          break;
+        }
+      }
+      if (interfaceLines.length) {
+        statement.functionInterfaceCommentLines = interfaceLines;
+      }
+    }
+  }
+
+  function isFunctionInterfaceDivider(rawLine) {
+    return /^[*"]+[*"]?[-_=]{5,}[*"]*\s*$/.test(String(rawLine || "").trim());
   }
 
   function parseAbapText(content, configs, fileName) {
@@ -518,6 +574,7 @@
       SELECT: "Select",
       PERFORM: "Perform",
       FORM: "Form",
+      FUNCTION: "Function",
       METHOD: "Method",
       CLASS: "Class"
     }[String(object && object.objectType || "").toUpperCase()]
@@ -596,7 +653,7 @@
     if (["IF", "ELSEIF", "ELSE", "CASE", "WHEN", "TRY", "CATCH", "CLEANUP", "DO", "WHILE", "LOOP", "LOOP_AT_ITAB", "EXIT", "CHECK", "CONTINUE", "RETURN"].includes(kind)) return "control-flow";
     if (["APPEND", "INSERT_ITAB", "MODIFY_ITAB", "DELETE_ITAB", "READ_TABLE", "SORT_ITAB", "COLLECT"].includes(kind)) return "internal-tables";
     if (["SELECT", "DELETE_SQL", "INSERT_SQL", "MODIFY_SQL", "UPDATE_SQL", "DELETE_AMBIGUOUS", "MODIFY_AMBIGUOUS", "OPEN_CURSOR", "FETCH", "CLOSE_CURSOR"].includes(kind)) return "database-sql";
-    if (["FORM", "PERFORM", "METHOD", "CALL_METHOD", "CALL_FUNCTION", "CALL_TRANSACTION", "SUBMIT", "CALL_SCREEN", "SET_SCREEN", "LEAVE_SCREEN", "MODULE"].includes(kind)) return "calls-and-procedures";
+    if (["FORM", "FUNCTION", "PERFORM", "METHOD", "CALL_METHOD", "CALL_FUNCTION", "CALL_TRANSACTION", "SUBMIT", "CALL_SCREEN", "SET_SCREEN", "LEAVE_SCREEN", "MODULE"].includes(kind)) return "calls-and-procedures";
     if (["ASSIGN", "UNASSIGN", "CREATE_DATA", "CREATE_OBJECT", "GET_REFERENCE", "FREE"].includes(kind)) return "dynamic-data";
     if (["CONCATENATE", "SPLIT", "CONDENSE", "REPLACE", "SHIFT", "TRANSLATE", "FIND"].includes(kind)) return "string-processing";
     if (["OPEN_DATASET", "READ_DATASET", "TRANSFER", "CLOSE_DATASET"].includes(kind)) return "dataset-io";
@@ -1816,7 +1873,9 @@
     const commentText = overrides && typeof overrides.comment === "string" ? overrides.comment : statement.comment;
     const commentLines = overrides && Array.isArray(overrides.commentLines)
       ? overrides.commentLines
-      : statement.commentLines || [];
+      : config.object === "FUNCTION" && Array.isArray(statement.functionInterfaceCommentLines)
+        ? statement.functionInterfaceCommentLines
+        : statement.commentLines || [];
     const lineStart = overrides && overrides.lineStart ? Number(overrides.lineStart) || null : statement.lineStart;
 
     const clauseTokens = config.object === "UPDATE_SQL" && raw.includes("(")
@@ -1929,6 +1988,10 @@
 
     if (extrasConfig.type === "form") {
       return buildFormExtras(context);
+    }
+
+    if (extrasConfig.type === "function") {
+      return buildFunctionExtras(context);
     }
 
     if (extrasConfig.type === "callFunction") {
@@ -2044,6 +2107,19 @@
     };
   }
 
+  function buildFunctionExtras({ raw, values, commentLines }) {
+    const map = valuesToFirstValueMap(values);
+    const interfaceInfo = parseFunctionInterfaceComment(commentLines || []);
+    return {
+      function: {
+        name: map.name || "",
+        params: interfaceInfo.params,
+        exceptions: interfaceInfo.exceptions,
+        hasLocalInterface: interfaceInfo.hasLocalInterface
+      }
+    };
+  }
+
   function buildCallFunctionExtras({ raw, values }) {
     const map = valuesToFirstValueMap(values);
     const callFunction = {
@@ -2084,7 +2160,7 @@
     if (receivingRaw && !/=/.test(receivingRaw)) receivingRaw = `result = ${receivingRaw}`;
     const rawText = String(raw || "");
     const methodTargetMatch = ABAP_METHOD_CALL_TARGET_PATTERN.exec(rawText.replace(/^CALL\s+METHOD\s+/i, "").trim());
-    const targetMatch = rawText.match(/^CALL\s+METHOD\s+(.+?)(?:\s*=\s*([^\s.]+))?(?:\s+EXPORTING|\s+IMPORTING|\s+CHANGING|\s+RECEIVING|\s+EXCEPTIONS|\s+PARAMETER-TABLE|\s+EXCEPTION-TABLE|\s+NO\s+FLUSH|\s*\.)/i);
+    const targetMatch = rawText.match(/^CALL\s+METHOD\s+(.+?)(?:\s*=\s*(?!>)([^\s.]+))?(?:\s+EXPORTING|\s+IMPORTING|\s+CHANGING|\s+RECEIVING|\s+EXCEPTIONS|\s+PARAMETER-TABLE|\s+EXCEPTION-TABLE|\s+NO\s+FLUSH|\s*\.)/i);
     if (methodTargetMatch) {
       target = methodTargetMatch[1].trim();
     } else if (targetMatch) {
@@ -3376,7 +3452,7 @@
     const allObjects = collectAllObjects(objects);
     const idToObject = new Map(allObjects.filter((obj) => obj && obj.id).map((obj) => [obj.id, obj]));
     const procedureBlocks = allObjects
-      .filter((obj) => obj && ["FORM", "METHOD"].includes(obj.objectType))
+      .filter((obj) => obj && ["FORM", "FUNCTION", "METHOD"].includes(obj.objectType))
       .filter((obj) => obj.block && obj.block.lineEnd);
     const classBlocks = allObjects
       .filter((obj) => obj && obj.objectType === "CLASS")
@@ -3407,13 +3483,35 @@
             objectType: "FORM_PARAM",
             name: param.name,
             file: obj.file || fileName || "",
-            lineStart: obj.lineStart || null,
-            raw: obj.raw || "",
+            lineStart: param.lineStart || obj.lineStart || null,
+            raw: param.raw || obj.raw || "",
             comment: param.doc ? param.doc.text || "" : "",
             scopeId: obj.id,
             scopeLabel: formScopeInfo.scopeLabel,
             scopeType: formScopeInfo.scopeType,
             scopeName: formScopeInfo.scopeName
+          });
+        }
+      }
+
+      if (obj.objectType === "FUNCTION" && obj.extras && obj.extras.function && Array.isArray(obj.extras.function.params)) {
+        const functionScopeInfo = scopeInfoById.get(obj.id) || buildFallbackScopeInfo(obj.id);
+        for (const param of obj.extras.function.params) {
+          if (!param || !param.name) {
+            continue;
+          }
+          addDecl(declByScope, obj.id, param.name, {
+            id: obj.id,
+            objectType: "FUNCTION_PARAM",
+            name: param.name,
+            file: obj.file || fileName || "",
+            lineStart: param.lineStart || obj.lineStart || null,
+            raw: param.raw || obj.raw || "",
+            comment: param.doc ? param.doc.text || "" : "",
+            scopeId: obj.id,
+            scopeLabel: functionScopeInfo.scopeLabel,
+            scopeType: functionScopeInfo.scopeType,
+            scopeName: functionScopeInfo.scopeName
           });
         }
       }
@@ -3441,6 +3539,12 @@
           scopeType: scopeInfo.scopeType,
           scopeName: scopeInfo.scopeName
         });
+      }
+    }
+
+    for (const methodInfo of classInfo.methodParamsByClassAndName.values()) {
+      for (const param of methodInfo.paramsByNameUpper.values()) {
+        addDecl(declByScope, methodInfo.signatureId, param.name, param);
       }
     }
 
@@ -3472,11 +3576,7 @@
       annotateExtrasWithDecls(obj.extras, resolveContext);
     }
 
-    attachPerformOriginDecls({
-      allObjects,
-      formsByNameUpper: buildFormsByNameUpper(allObjects),
-      declByScope
-    });
+    attachCallOrigins({ allObjects, idToObject, declByScope, classInfo });
 
     const decls = [];
     for (const scopeMap of declByScope.values()) {
@@ -4102,7 +4202,12 @@
             scopeId: child.id,
             scopeLabel: `METHODSIG:${classNameUpper}=>${methodName.toUpperCase()}`,
             scopeType: "METHODSIG",
-            scopeName: methodName
+            scopeName: methodName,
+            classNameUpper,
+            methodNameUpper: methodName.toUpperCase(),
+            methodSignatureKey: `${classNameUpper}:${methodName.toUpperCase()}`,
+            section: param.section || "",
+            typing: param.typing || null
           });
         }
 
@@ -4194,7 +4299,7 @@
   function getProcedureScopeId(obj, idToObject) {
     let current = obj;
     while (current) {
-      if (current.objectType === "FORM" || current.objectType === "METHOD") {
+      if (["FORM", "FUNCTION", "METHOD"].includes(current.objectType)) {
         return current.id || 0;
       }
       current = current.parent ? idToObject.get(current.parent) : null;
@@ -4259,6 +4364,7 @@
 
   function buildDeclInfoFromObject(obj, name, scopeInfo) {
     const scope = scopeInfo || buildFallbackScopeInfo(0);
+    const referenceType = getFirstValue(obj.values, "refTo");
     return {
       id: obj.id || null,
       objectType: obj.objectType || "",
@@ -4270,7 +4376,8 @@
       scopeId: scope.scopeId,
       scopeLabel: scope.scopeLabel,
       scopeType: scope.scopeType,
-      scopeName: scope.scopeName
+      scopeName: scope.scopeName,
+      ...(referenceType ? { typeName: referenceType } : {})
     };
   }
 
@@ -4292,7 +4399,7 @@
       }
 
       const type = obj.objectType;
-      if (!["FORM", "METHOD", "CLASS", "METHODS", "CLASS-METHODS"].includes(type)) {
+      if (!["FORM", "FUNCTION", "METHOD", "CLASS", "METHODS", "CLASS-METHODS"].includes(type)) {
         continue;
       }
 
@@ -4304,6 +4411,18 @@
           scopeType: "FORM",
           scopeLabel: upper ? `FORM:${upper}` : `FORM:${id}`,
           scopeName: formName
+        });
+        continue;
+      }
+
+      if (type === "FUNCTION") {
+        const functionName = getFirstValue(obj.values, "name") || "";
+        const upper = functionName ? functionName.toUpperCase() : "";
+        map.set(id, {
+          scopeId: id,
+          scopeType: "FUNCTION",
+          scopeLabel: upper ? `FUNCTION:${upper}` : `FUNCTION:${id}`,
+          scopeName: functionName
         });
         continue;
       }
@@ -4405,195 +4524,236 @@
     return `${objectType}|${scopeLabel}|${name}|${file}|${line}`;
   }
 
-  function attachPerformOriginDecls({ allObjects, formsByNameUpper, declByScope }) {
-    const formParamSections = new Set(["USING", "CHANGING", "TABLES"]);
-
-    const forms = Array.from(formsByNameUpper.values())
-      .filter((obj) => obj && obj.id && obj.extras && obj.extras.form && Array.isArray(obj.extras.form.params));
-
-    const formParamsByFormId = new Map();
-    const originsByFormIdAndParamUpper = new Map();
-
-    for (const form of forms) {
-      const params = form.extras.form.params.filter((param) => param && formParamSections.has(param.section));
-      const byNameUpper = new Map(params.map((param) => [param.name.toUpperCase(), param]));
-      const bySection = { USING: [], CHANGING: [], TABLES: [] };
-      for (const param of params) {
-        bySection[param.section].push(param);
+  function resolveLocalMethodInfo(callObj, call, { idToObject, declByScope, classInfo }) {
+    const target = String(call && call.target || "").trim();
+    if (!target || /[()]/.test(target)) return null;
+    let classNameUpper = "";
+    let methodNameUpper = "";
+    const staticMatch = target.match(/^([A-Za-z_\/][A-Za-z0-9_\/]*)\s*=>\s*([A-Za-z_][A-Za-z0-9_]*)$/);
+    const instanceMatch = target.match(/^([^\s]+?)\s*->\s*([A-Za-z_][A-Za-z0-9_]*)$/);
+    const context = buildResolveContext(callObj, idToObject, declByScope, classInfo);
+    if (staticMatch) {
+      classNameUpper = staticMatch[1].toUpperCase();
+      methodNameUpper = staticMatch[2].toUpperCase();
+    } else if (instanceMatch) {
+      const receiver = instanceMatch[1].trim();
+      methodNameUpper = instanceMatch[2].toUpperCase();
+      if (receiver.toUpperCase() === "ME") {
+        classNameUpper = context.classNameUpper;
+      } else {
+        const receiverDecl = resolveDecl(receiver, context);
+        const typeName = receiverDecl && (receiverDecl.typeName || (receiverDecl.typing && receiverDecl.typing.value));
+        if (typeName) classNameUpper = String(typeName).replace(/^REF\s+TO\s+/i, "").trim().toUpperCase();
       }
+    } else if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(target)) {
+      classNameUpper = context.classNameUpper;
+      methodNameUpper = target.toUpperCase();
+    }
+    if (!classNameUpper || !methodNameUpper) return null;
+    return classInfo.methodParamsByClassAndName.get(`${classNameUpper}:${methodNameUpper}`) || null;
+  }
 
-      formParamsByFormId.set(form.id, { form, byNameUpper, bySection });
-
-      const originByParam = new Map();
-      for (const param of params) {
-        originByParam.set(param.name.toUpperCase(), new Map());
+  function buildMethodCallBindings(callObj, call, { idToObject, declByScope, classInfo }) {
+    const methodInfo = resolveLocalMethodInfo(callObj, call, { idToObject, declByScope, classInfo });
+    if (!methodInfo) return [];
+    const sectionMap = { IMPORTING: "exporting", EXPORTING: "importing", CHANGING: "changing", RETURNING: "receiving" };
+    const result = [];
+    for (const param of methodInfo.paramsByNameUpper.values()) {
+      const list = call[sectionMap[param.section]] || [];
+      const implicitReturn = param.section === "RETURNING" && !/^CALL\s+METHOD\b/i.test(callObj.raw)
+        && list.length === 1 && list[0].name === "result";
+      result.push({
+        param,
+        actual: implicitReturn ? list[0] : list.find(entry => entry.name.toUpperCase() === param.name.toUpperCase()) || null
+      });
+    }
+    const positional = Array.isArray(call.positional) ? call.positional : [];
+    if (positional.length === 1) {
+      const values = splitByCommaOutsideQuotes(String(positional[0].value || ""))
+        .map((value) => value.trim()).filter(Boolean);
+      const importing = result.filter((entry) => entry.param.section === "IMPORTING" && !entry.actual);
+      if (values.length === 1 && importing.length === 1) {
+        importing[0].actual = positional[0];
       }
-      originsByFormIdAndParamUpper.set(form.id, originByParam);
+    }
+    return result;
+  }
+
+  function attachCallOrigins({ allObjects, idToObject, declByScope, classInfo }) {
+    const forms = buildFormsByNameUpper(allObjects);
+    const functions = new Map();
+    const states = new Map();
+    const bindings = [];
+    const context = { idToObject, declByScope, classInfo };
+    const paramKinds = new Set(["FORM_PARAM", "METHOD_PARAM", "FUNCTION_PARAM"]);
+    for (const obj of allObjects) {
+      if (obj.objectType === "FUNCTION") {
+        const name = String(obj.extras?.function?.name || "").toUpperCase();
+        functions.set(name, functions.has(name) ? null : obj);
+      }
+    }
+    for (const scope of declByScope.values()) {
+      for (const decl of scope.values()) {
+        if (paramKinds.has(decl.objectType)) states.set(decl, { roots: new Map(), incomplete: false });
+      }
     }
 
-    const performCalls = (allObjects || []).filter(
-      (obj) => obj && obj.objectType === "PERFORM" && obj.extras && obj.extras.performCall
-    );
-    function getOriginsForFormParamDecl(decl) {
-      if (!decl || decl.objectType !== "FORM_PARAM" || !decl.id || !decl.name) {
-        return new Map();
+    for (const obj of allObjects) {
+      const extras = obj.extras || {};
+      if (extras.callMethod) bindings.push(...buildMethodCallBindings(obj, extras.callMethod, context));
+      if (extras.callFunction) bindings.push(...buildFunctionCallBindings(extras.callFunction, functions, declByScope));
+      const call = extras.performCall;
+      if (!call || call.program) continue;
+      const form = forms.get(String(call.form || "").toUpperCase());
+      if (!form) continue;
+      for (const section of ["using", "changing", "tables"]) {
+        const params = form.extras.form.params.filter(param => param.section === section.toUpperCase());
+        for (const [index, param] of params.entries()) {
+          bindings.push({ param: declByScope.get(form.id)?.get(param.name.toUpperCase()), actual: call[section]?.[index] });
+        }
       }
-      const byParam = originsByFormIdAndParamUpper.get(decl.id);
-      if (!byParam) {
-        return new Map();
-      }
-      return byParam.get(decl.name.toUpperCase()) || new Map();
     }
 
-    function originsFromValueDecl(valueDecl) {
-      if (!valueDecl) {
-        return new Map();
+    function visitOrigins(decl, accept) {
+      if (!decl) return false;
+      const fieldOfParam = decl.objectType === "STRUCT_FIELD" && paramKinds.has(decl.structObjectType);
+      if (!fieldOfParam && !paramKinds.has(decl.objectType)) {
+        accept(decl);
+        return true;
       }
-      if (valueDecl.objectType === "FORM_PARAM") {
-        return new Map(getOriginsForFormParamDecl(valueDecl));
+      const baseName = fieldOfParam ? decl.structName : decl.name;
+      const formal = declByScope.get(decl.scopeId)?.get(baseName.toUpperCase());
+      const state = states.get(formal);
+      if (!state) return false;
+      let complete = !state.incomplete;
+      for (const root of state.roots.values()) {
+        const origin = fieldOfParam ? projectPerformOriginField(root, decl, declByScope) : root;
+        if (origin) accept(origin);
+        else complete = false;
       }
-      if (valueDecl.objectType === "STRUCT_FIELD"
-        && String(valueDecl.structObjectType || "").toUpperCase() === "FORM_PARAM") {
-        const formParam = {
-          id: valueDecl.structId,
-          objectType: "FORM_PARAM",
-          name: valueDecl.structName
-        };
-        const baseOrigins = getOriginsForFormParamDecl(formParam);
-        const projected = new Map();
-        for (const origin of baseOrigins.values()) {
-          const field = projectPerformOriginField(origin, valueDecl, declByScope);
-          const key = declIdentityKey(field);
-          if (key && !projected.has(key)) {
-            projected.set(key, field);
-          }
-        }
-        return projected;
-      }
-      const key = declIdentityKey(valueDecl);
-      return key ? new Map([[key, valueDecl]]) : new Map();
+      return complete;
     }
 
-    function unionInto(target, source) {
-      if (!target || !source) {
-        return false;
-      }
-      let changed = false;
-      for (const [key, decl] of source.entries()) {
-        if (!target.has(key)) {
-          target.set(key, decl);
-          changed = true;
-        }
-      }
-      return changed;
-    }
-
-    // Origins only accumulate declarations from the finite source catalog.
-    let changed;
-    do {
-      changed = false;
-
-      for (const callObj of performCalls) {
-        const call = callObj.extras.performCall;
-        if (String(call.program || "").trim()) {
-          continue;
-        }
-        const formNameUpper = String(call.form || "").toUpperCase();
-        if (!formNameUpper) {
-          continue;
-        }
-
-        const calleeForm = formsByNameUpper.get(formNameUpper);
-        if (!calleeForm || !calleeForm.id) {
-          continue;
-        }
-
-        const calleeInfo = formParamsByFormId.get(calleeForm.id);
-        if (!calleeInfo) {
-          continue;
-        }
-
-        const calleeOrigins = originsByFormIdAndParamUpper.get(calleeForm.id);
-        if (!calleeOrigins) {
-          continue;
-        }
-
-        for (const section of ["USING", "CHANGING", "TABLES"]) {
-          const formalParams = calleeInfo.bySection[section] || [];
-          const actualArgs = Array.isArray(call[section.toLowerCase()]) ? call[section.toLowerCase()] : [];
-          const max = Math.min(formalParams.length, actualArgs.length);
-
-          for (let index = 0; index < max; index += 1) {
-            const formal = formalParams[index];
-            const actual = actualArgs[index];
-            if (!formal || !formal.name || !actual) {
-              continue;
-            }
-
-            const target = calleeOrigins.get(formal.name.toUpperCase());
-            if (!target) {
-              continue;
-            }
-
-            const sourceOrigins = originsFromValueDecl(actual.valueDecl);
-            if (unionInto(target, sourceOrigins)) {
+    // A parameter can acquire only roots from the source catalog. Complete the
+    // sets before treating an empty set as an unresolved caller (including cycles).
+    function propagate() {
+      let changed;
+      do {
+        changed = false;
+        for (const { param, actual } of bindings) {
+          const state = states.get(param);
+          if (!state) continue;
+          const simple = actual && (normalizeIdentifierCandidate(actual.value) ||
+            /^(?:DATA|FINAL)\(\w+\)$/i.test(actual.value));
+          const complete = simple && visitOrigins(actual.valueDecl, origin => {
+            const key = declIdentityKey(origin);
+            if (!state.roots.has(key)) {
+              state.roots.set(key, origin);
               changed = true;
             }
+          });
+          if (!complete && !state.incomplete) {
+            state.incomplete = true;
+            changed = true;
           }
         }
-      }
-
-    } while (changed);
-
-    for (const form of forms) {
-      const originByParam = originsByFormIdAndParamUpper.get(form.id);
-      if (!originByParam) {
-        continue;
-      }
-
-      for (const param of form.extras.form.params) {
-        if (!param || !param.name || !formParamSections.has(param.section)) {
-          continue;
-        }
-        const originMap = originByParam.get(param.name.toUpperCase());
-        param.originDecls = originMap ? Array.from(originMap.values()) : [];
+      } while (changed);
+    }
+    propagate();
+    let unresolved = false;
+    for (const state of states.values()) {
+      if (!state.roots.size && !state.incomplete) {
+        state.incomplete = true;
+        unresolved = true;
       }
     }
+    if (unresolved) propagate();
 
-    for (const callObj of performCalls) {
-      const call = callObj.extras.performCall;
-      for (const sectionName of ["using", "changing", "tables"]) {
-        const list = Array.isArray(call[sectionName]) ? call[sectionName] : [];
-        for (const entry of list) {
-          entry.originDecls = Array.from(originsFromValueDecl(entry.valueDecl).values());
-        }
+    const localActuals = new Set(bindings.map(binding => binding.actual).filter(Boolean));
+    function annotate(target, decl) {
+      const roots = [];
+      const complete = visitOrigins(decl, root => roots.push(root));
+      target.originDecls = roots;
+      if (!complete && (roots.length || localActuals.has(target))) target.originIncomplete = true;
+    }
+    for (const scope of declByScope.values()) {
+      for (const decl of scope.values()) {
+        const type = decl.objectType === "STRUCT_FIELD" ? decl.structObjectType : decl.objectType;
+        if (type === "METHOD_PARAM" || type === "FUNCTION_PARAM") annotate(decl, decl);
       }
     }
-
-    for (const obj of allObjects || []) {
-      if (!obj || !obj.extras) {
-        continue;
+    for (const obj of allObjects) {
+      const extras = obj.extras || {};
+      const signature = extras.form || extras.function || extras.methodSignature;
+      for (const param of signature?.params || []) {
+        annotate(param, declByScope.get(obj.id)?.get(param.name.toUpperCase()));
       }
-
-      if (obj.extras.callFunction) {
-        for (const sectionName of ["exporting", "importing", "changing", "tables", "exceptions"]) {
-          const list = Array.isArray(obj.extras.callFunction[sectionName]) ? obj.extras.callFunction[sectionName] : [];
-          for (const entry of list) {
-            entry.originDecls = Array.from(originsFromValueDecl(entry.valueDecl).values());
-          }
-        }
-      }
-
-      if (obj.extras.callMethod) {
-        for (const sectionName of ["exporting", "importing", "changing", "receiving", "exceptions"]) {
-          const list = Array.isArray(obj.extras.callMethod[sectionName]) ? obj.extras.callMethod[sectionName] : [];
-          for (const entry of list) {
-            entry.originDecls = Array.from(originsFromValueDecl(entry.valueDecl).values());
-          }
+      const call = extras.performCall || extras.callFunction || extras.callMethod;
+      if (!call) continue;
+      for (const section of ["using", "changing", "tables", "exporting", "importing", "receiving", "exceptions", "positional"]) {
+        for (const entry of call[section] || []) {
+          if (section !== "positional" || entry.valueDecl) annotate(entry, entry.valueDecl);
         }
       }
     }
   }
+
+  function buildFunctionCallBindings(call, functionsByNameUpper, declByScope) {
+    const rawName = String(call && call.name || "").trim();
+    if (!/^['`][^'`]+['`]$/.test(rawName)) {
+      return [];
+    }
+    if (String(call && call.destination || "").trim()
+      || call.inBackgroundTask
+      || call.inUpdateTask
+      || call.startingNewTask
+      || call.asSeparateUnit
+      || String(call && call.task || "").trim()) {
+      return [];
+    }
+    const normalizeFunctionName = (value) => String(value || "")
+      .trim()
+      .replace(/^['`]|['`]$/g, "")
+      .toUpperCase();
+    const functionObj = functionsByNameUpper instanceof Map
+      ? functionsByNameUpper.get(normalizeFunctionName(call && call.name))
+      : null;
+    if (!functionObj || !functionObj.extras || !functionObj.extras.function) {
+      return [];
+    }
+
+    const declMap = declByScope && declByScope.get(functionObj.id);
+    if (!declMap) {
+      return [];
+    }
+    const bindings = [];
+    const mappings = [
+      ["exporting", "IMPORTING"],
+      ["importing", "EXPORTING"],
+      ["changing", "CHANGING"],
+      ["tables", "TABLES"]
+    ];
+    for (const [callSection, formalSection] of mappings) {
+      const actuals = Array.isArray(call && call[callSection]) ? call[callSection] : [];
+      const formals = functionObj.extras.function.params
+        .filter((param) => param && param.section === formalSection);
+      for (let index = 0; index < formals.length; index += 1) {
+        const param = formals[index];
+        const formalDecl = declMap.get(String(param.name || "").toUpperCase()) || null;
+        if (!formalDecl) {
+          continue;
+        }
+        const actual = actuals.find((entry) => entry
+          && String(entry.name || "").toUpperCase() === String(param.name || "").toUpperCase()) || null;
+        bindings.push({
+          param: formalDecl,
+          actual
+        });
+      }
+    }
+    return bindings;
+  }
+
 
   function projectPerformOriginField(baseDecl, valueDecl, declByScope) {
     if (!baseDecl || !valueDecl) {
@@ -4781,11 +4941,11 @@
     }
 
     if (extras.callFunction) {
-      annotateCallFunctionExtras(extras.callFunction, context);
+      annotateNamedCallExtras(extras.callFunction, context);
     }
 
     if (extras.callMethod) {
-      annotateCallMethodExtras(extras.callMethod, context);
+      annotateNamedCallExtras(extras.callMethod, context);
     }
 
     if (extras.performCall) {
@@ -4950,36 +5110,20 @@
     }
   }
 
-  function annotateCallFunctionExtras(callFunction, context) {
-    for (const sectionName of ["exporting", "importing", "changing", "tables", "exceptions"]) {
-      const list = callFunction && Array.isArray(callFunction[sectionName]) ? callFunction[sectionName] : [];
-      for (const entry of list) {
-        if (!entry || !entry.value) {
-          continue;
-        }
+  function annotateNamedCallExtras(call, context) {
+    for (const section of ["exporting", "importing", "changing", "receiving", "tables", "exceptions", "positional"]) {
+      for (const entry of call[section] || []) {
         const ref = extractFirstIdentifierFromExpression(entry.value);
-        if (!ref) {
-          continue;
+        const decl = ref && (resolveDecl(ref, context) || buildPerformFormParamFieldDecl(ref, context));
+        if (ref && (decl || section !== "positional")) {
+          entry.valueRef = ref;
+          entry.valueDecl = decl;
         }
-        entry.valueRef = ref;
-        entry.valueDecl = resolveDecl(ref, context);
-      }
-    }
-  }
-
-  function annotateCallMethodExtras(callMethod, context) {
-    for (const sectionName of ["exporting", "importing", "changing", "receiving", "exceptions"]) {
-      const list = callMethod && Array.isArray(callMethod[sectionName]) ? callMethod[sectionName] : [];
-      for (const entry of list) {
-        if (!entry || !entry.value) {
-          continue;
+        if (section === "exporting" || section === "positional") {
+          const decls = extractIdentifierCandidatesFromExpression(entry.value)
+            .map(name => resolveDecl(name, context)).filter(Boolean);
+          if (decls.length > 1 || (!decl && decls.length)) entry.decls = decls;
         }
-        const ref = extractFirstIdentifierFromExpression(entry.value);
-        if (!ref) {
-          continue;
-        }
-        entry.valueRef = ref;
-        entry.valueDecl = resolveDecl(ref, context);
       }
     }
   }
@@ -5228,9 +5372,41 @@
       if (!declarations) continue;
       if (declarations.has(upper)) return declarations.get(upper);
       // The nearest declaration owns every component of its structure.
-      if (base && declarations.has(base)) return null;
+      if (base && declarations.has(base)) {
+        const baseDecl = declarations.get(base);
+        if (baseDecl && ["METHOD_PARAM", "FUNCTION_PARAM"].includes(baseDecl.objectType)) {
+          const scopeMap = context.declByScope && context.declByScope.get(baseDecl.scopeId);
+          const field = scopeMap && scopeMap.get(upper);
+          if (field) return field;
+          const synthetic = buildMethodParamFieldDecl(baseDecl, normalized.slice(separator + 1));
+          if (scopeMap && synthetic) scopeMap.set(upper, synthetic);
+          return synthetic;
+        }
+        return null;
+      }
     }
     return buildSystemDeclInfo(normalized);
+  }
+
+  function buildMethodParamFieldDecl(baseDecl, fieldPath) {
+    const path = normalizeIdentifierCandidate(fieldPath);
+    if (!baseDecl || !path) return null;
+    return {
+      ...baseDecl,
+      id: null,
+      objectType: "STRUCT_FIELD",
+      name: `${baseDecl.name}-${path}`,
+      structId: baseDecl.id || null,
+      structName: baseDecl.name,
+      structObjectType: baseDecl.objectType,
+      structLineStart: baseDecl.lineStart || null,
+      structRaw: baseDecl.raw || "",
+      structComment: baseDecl.comment || "",
+      fieldPath: path,
+      methodSignatureKey: baseDecl.methodSignatureKey,
+      synthetic: true,
+      sourceUnknown: true
+    };
   }
 
   function buildSystemDeclInfo(identifier) {
@@ -5737,6 +5913,69 @@
       exceptions,
       namesUpper
     };
+  }
+
+  function parseFunctionInterfaceComment(commentLines) {
+    const params = [];
+    const exceptions = [];
+    let section = "";
+    let hasLocalInterface = false;
+
+    for (const rawLine of commentLines || []) {
+      const lineInfo = rawLine && typeof rawLine === "object"
+        ? rawLine
+        : { text: rawLine, line: null, raw: rawLine };
+      const text = String(lineInfo.text || "")
+        .replace(/^[*"]+/, "")
+        .trim();
+      if (!text) {
+        continue;
+      }
+      if (/LOCAL\s+INTERFACE\s*:/i.test(text)) {
+        hasLocalInterface = true;
+        continue;
+      }
+
+      const sectionMatch = text.match(/^(IMPORTING|EXPORTING|CHANGING|TABLES|EXCEPTIONS)\s*:?$/i);
+      if (sectionMatch) {
+        section = sectionMatch[1].toUpperCase();
+        continue;
+      }
+      if (!section) {
+        continue;
+      }
+
+      if (section === "EXCEPTIONS") {
+        const exception = text.match(/^([A-Za-z_][A-Za-z0-9_-]*)(?:\s+(.*))?$/);
+        if (exception) {
+          exceptions.push({ name: exception[1], value: String(exception[2] || "").trim() });
+        }
+        continue;
+      }
+
+      const param = text.match(/^(?:VALUE\(([^)]+)\)|REFERENCE\(([^)]+)\)|([A-Za-z_][A-Za-z0-9_]*))\s*(.*)$/i);
+      if (!param) {
+        continue;
+      }
+      const name = String(param[1] || param[2] || param[3] || "").trim();
+      if (!name) {
+        continue;
+      }
+      const trailing = String(param[4] || "").trim();
+      const tokens = trailing ? tokenize(`${trailing}.`) : [];
+      const typingIndex = tokens.findIndex((token) => ["TYPE", "LIKE", "STRUCTURE"].includes(token.upper));
+      const typing = typingIndex >= 0 ? readTyping(tokens, typingIndex) : null;
+      params.push({
+        section,
+        name,
+        typing,
+        lineStart: Number(lineInfo.line || 0) || null,
+        raw: String(lineInfo.raw || lineInfo.text || ""),
+        doc: null
+      });
+    }
+
+    return { params, exceptions, hasLocalInterface };
   }
 
   function parseFormParamDefs(section, segmentRaw) {

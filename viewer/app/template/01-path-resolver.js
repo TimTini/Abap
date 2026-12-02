@@ -81,6 +81,7 @@
   const isDeclLikeObject = runtime.requireServiceMethod("descriptions", "isDeclLikeObject");
   const hasValueLevelDescFields = runtime.requireServiceMethod("descriptions", "hasValueLevelDescFields");
   const resolveValueLevelFinalDesc = runtime.requireServiceMethod("descriptions", "resolveValueLevelFinalDesc");
+  const getNamedCallTrace = runtime.requireServiceMethod("descriptions", "getNamedCallTrace");
   const createPerformSourceControl = runtime.requireServiceMethod("performSources", "createPerformSourceControl");
   const projectPerformTraceField = runtime.requireServiceMethod("performSources", "projectPerformTraceField");
   const renderActiveRightPanel = runtime.requireServiceMethod("uiNavigation", "renderActiveRightPanel");
@@ -976,6 +977,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   }
 
   function remapTemplateDeclForPerformSource(value, ownerContext) {
+    const direct = getNamedCallTrace(value);
+    if (direct) return direct.root || value;
     if (isDeclLikeObject(value) && isPerformSourceTemplateTraceableDecl(value)) {
       const directTraceDecls = resolvePerformSourceTemplateTraceDecls(ownerContext, value);
       return selectPerformSourceTemplateRootDecl(directTraceDecls) || value;
@@ -983,7 +986,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
     if (Array.isArray(value?.decls) && value.value !== undefined && !value.declRefs) {
       const mapped = value.decls.map((decl) =>
-        selectPerformSourceTemplateRootDecl(resolvePerformSourceTemplateTraceDecls(ownerContext, decl)) || decl);
+        getNamedCallTrace(decl)?.root || selectPerformSourceTemplateRootDecl(resolvePerformSourceTemplateTraceDecls(ownerContext, decl)) || decl);
       if (mapped.some((decl, i) => decl !== value.decls[i])) {
         value = { ...value, declRefs: value.decls.map((decl) => decl.name), decls: mapped };
       }
@@ -993,6 +996,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
 
     const localDecl = value.decl;
+    const named = getNamedCallTrace(localDecl);
+    if (named) return { ...value, decl: named.root || localDecl, originDecls: named.roots };
     if (!isDeclLikeObject(localDecl) || !isPerformSourceTemplateTraceableDecl(localDecl)) {
       return value;
     }
@@ -1345,6 +1350,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (!decl || typeof decl !== "object") {
       return [];
     }
+    const named = getNamedCallTrace(decl);
+    if (named) return named.root ? [named.root] : [decl, ...named.roots];
     const traceDecls = resolvePerformSourceTemplateTraceDecls(ownerContext, decl);
     const rootDecl = selectPerformSourceTemplateRootDecl(traceDecls) || decl;
     const scopedLocalDecl = typeof cloneDeclWithPerformChainOverride === "function"
@@ -1663,6 +1670,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       const positional = Array.isArray(extras.callMethod.positional) ? extras.callMethod.positional : [];
       for (const entry of positional) {
         if (!entry || !String(entry.value || "").trim()) continue;
+        if (entry.valueDecl || entry.decls?.length) {
+          rows.push({ ...buildTemplateSemanticValueRow(entry, ownerContext), keyword: "Argument" });
+          continue;
+        }
         rows.push(createTemplateExpandedRow(entry.value, [], {
           status: "not_applicable",
           reasonCode: "NON_DECL_SCHEMA_VALUE"

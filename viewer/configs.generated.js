@@ -1582,6 +1582,31 @@
       ]
     },
     {
+      "_sourceFile": "function.json",
+      "object": "FUNCTION",
+      "match": {
+        "startKeyword": "FUNCTION"
+      },
+      "block": {
+        "endKeyword": "ENDFUNCTION"
+      },
+      "extras": {
+        "type": "function"
+      },
+      "keywordLabels": {
+        "FUNCTION": "stmt"
+      },
+      "keywordPhrases": {},
+      "captureRules": [
+        {
+          "after": "FUNCTION",
+          "name": "name",
+          "label": "function-name",
+          "descKey": "name"
+        }
+      ]
+    },
+    {
       "_sourceFile": "if.json",
       "object": "IF",
       "match": {

@@ -12,6 +12,7 @@ const entries = [
   { file: "tests/parser-lexer.test.js", suites: ["parser", "fast", "full"], labels: [] },
   { file: "tests/parser-grammar.test.js", suites: ["parser", "fast", "full"], labels: [] },
   { file: "tests/parser-calls.test.js", suites: ["parser", "fast", "full"], labels: [] },
+  { file: "tests/parser-functions.test.js", suites: ["parser", "fast", "full"], labels: [] },
   { file: "tests/parser-contracts.test.js", suites: ["parser", "contracts", "fast", "full"], labels: ["parser-contracts"] },
   { file: "tests/runtime-contracts.loader.test.js", suites: ["runtime", "contracts", "fast", "full"], labels: ["loader"] },
   { file: "tests/runtime-contracts.offline.test.js", suites: ["runtime", "contracts", "fast", "full"], labels: ["offline"] },

@@ -243,6 +243,7 @@
     const preferredScopes = contextScopeLabel && contextScopeLabel !== "UNKNOWN"
       ? [
         String(context.scopeLabel || "").trim(),
+        String(context.signatureScopeLabel || "").trim(),
         String(context.classScopeLabel || "").trim()
       ].filter(Boolean)
       : context && context.scopeHints instanceof Set
@@ -481,6 +482,10 @@
     const targetProp = String(options.targetProp || "decl");
     const currentDecl = entry[targetProp];
     const currentDeclType = String(currentDecl && currentDecl.objectType || "").trim().toUpperCase();
+    if (currentDeclType === "STRUCT_FIELD" && ["METHOD_PARAM", "FUNCTION_PARAM"].includes(currentDecl.structObjectType)
+      && index.byScopeName.has(makeDeclScopeNameKeyForSynthetic(currentDecl.scopeLabel, currentDecl.name))) {
+      return false;
+    }
     const replaceableConditionPlaceholder = (
       (targetProp === "leftOperandDecl" || targetProp === "rightOperandDecl")
       && currentDeclType === "CONDITION_VALUE"
@@ -571,6 +576,10 @@
     const createdDecls = [];
     const objectsById = new Map();
     const classIdsByName = new Map();
+    const methodSignatureIds = new Map();
+    for (const decl of data.decls || []) {
+      if (decl.objectType === "METHOD_PARAM") methodSignatureIds.set(decl.scopeLabel.toUpperCase(), decl.scopeId);
+    }
     walkObjects(data.objects, (obj) => {
       if (obj && obj.id) {
         objectsById.set(String(obj.id), obj);
@@ -593,7 +602,7 @@
       const scopeIds = new Set([0]);
       let current = obj;
       while (current) {
-        if (["FORM", "METHOD", "CLASS"].includes(String(current.objectType || "").toUpperCase()) && current.id) {
+        if (["FORM", "METHOD", "FUNCTION", "CLASS"].includes(String(current.objectType || "").toUpperCase()) && current.id) {
           scopeIds.add(Number(current.id));
           if (String(current.objectType || "").trim().toUpperCase() === "CLASS") {
             const className = String(
@@ -619,11 +628,12 @@
       let classScopeLabel = "";
       while (current) {
         const objectType = String(current.objectType || "").trim().toUpperCase();
-        if (["FORM", "METHOD", "CLASS"].includes(objectType)) {
+        if (["FORM", "METHOD", "FUNCTION", "CLASS"].includes(objectType)) {
           const scopeName = String(
             current.scopeName
               || (current.extras && current.extras.form && current.extras.form.name)
               || (current.extras && current.extras.methodSignature && current.extras.methodSignature.name)
+              || current.values?.name?.value
               || ""
           ).trim();
           const scopeLabel = String(current.scopeLabel || (
@@ -710,11 +720,16 @@
         }
 
         const scopeMeta = collectScopeMeta(obj);
+        const scopeIds = collectScopeIds(obj);
+        const signatureScopeLabel = scopeMeta.scopeType === "METHOD"
+          ? `METHODSIG:${scopeMeta.classScopeLabel.slice("CLASS:".length)}=>${scopeMeta.scopeName}`.toUpperCase() : "";
+        if (methodSignatureIds.has(signatureScopeLabel)) scopeIds.add(methodSignatureIds.get(signatureScopeLabel));
         const context = {
           file: String(obj.file || ""),
           lineStart: Number(obj.lineStart || 0) || 0,
           scopeHints: collectScopeHintsFromObjectForSynthetic(obj),
-          scopeIds: collectScopeIds(obj),
+          scopeIds,
+          signatureScopeLabel,
           scopeLabel: scopeMeta.scopeLabel,
           scopeType: scopeMeta.scopeType,
           scopeName: scopeMeta.scopeName,
