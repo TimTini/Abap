@@ -1917,6 +1917,14 @@ async function assertTemplateMultiSelectionAndClipboardSpacing() {
   tableHost.innerHTML = tablePayload.html;
   assert.strictEqual(tableHost.querySelectorAll("table").length, 1, "Expected one combined table for Excel paste.");
   assert.strictEqual(tableHost.querySelectorAll("tr[data-template-spacer]").length, 2, "Expected N-1 spacer rows.");
+  const firstContentRow = tableHost.querySelector("tr:not([data-template-spacer])");
+  const expectedSpacerWidth = Array.from(firstContentRow.cells)
+    .reduce((sum, cell) => sum + Math.max(1, Number(cell.colSpan) || 1), 0);
+  for (const spacer of tableHost.querySelectorAll("tr[data-template-spacer]")) {
+    assert(!spacer.querySelector("td[colspan]"), "Spacer rows must not merge cells.");
+    assert.strictEqual(spacer.querySelectorAll("td").length, expectedSpacerWidth, "Spacer rows must retain the full table width as independent blank cells.");
+    assert(Array.from(spacer.querySelectorAll("td")).every((cell) => !cell.textContent.trim()), "Spacer cells must be blank.");
+  }
   assert(!tableHost.querySelector("tr:last-child").hasAttribute("data-template-spacer"), "Expected no trailing spacer row.");
   assert.strictEqual(tablePayload.text.split("\n\n").length, 3, "Expected one blank plain-text line between templates.");
 
@@ -1936,6 +1944,48 @@ async function assertTemplateMultiSelectionAndClipboardSpacing() {
   const allHost = window.document.createElement("div");
   allHost.innerHTML = allPayload.html;
   assert.strictEqual(allHost.querySelectorAll("tr[data-template-spacer]").length, virtual.items.length - 1, "Expected Copy All builder to use the same spacing rule.");
+  assert(!allHost.querySelector("tr[data-template-spacer] td[colspan]"), "Copy All spacer rows must not merge cells.");
+
+  const nestedDom = await renderFixture([
+    "DATA lv_value TYPE i.",
+    "DATA lt_values TYPE TABLE OF i.",
+    "IF lv_value = lv_value.",
+    "LOOP AT lt_values INTO lv_value.",
+    "WRITE lv_value.",
+    "ENDLOOP.",
+    "ENDIF."
+  ].join("\n"));
+  try {
+    const nestedRuntime = nestedDom.window.AbapViewerRuntime;
+    const nestedItems = nestedRuntime.services.template.getRenderableObjectListForTemplate();
+    const nestedIndexes = nestedItems.map((_, index) => index);
+    const nestedPayload = nestedRuntime.api.buildTemplateCollectionCopyPayload(
+      nestedItems,
+      nestedIndexes,
+      nestedRuntime.state.templateConfig,
+      true
+    );
+    const nestedHost = nestedDom.window.document.createElement("div");
+    nestedHost.innerHTML = nestedPayload.html;
+    const childRow = Array.from(nestedHost.querySelectorAll("tr"))
+      .find((row) => row.textContent.includes("WRITE"));
+    assert(childRow, "Expected a nested Template row in the copied table.");
+    assert.deepStrictEqual(Array.from(childRow.cells).slice(0, 3).map(cell => cell.textContent.trim()), ["", "", "WRITE"]);
+    assert(childRow.cells[0].colSpan === 1 && childRow.cells[1].colSpan === 1);
+    const childIndex = nestedItems.findIndex((item) => Number(item.depth) === 2);
+    assert(childIndex >= 0, "Expected a Template item nested two levels deep.");
+    const childOnly = nestedRuntime.api.buildTemplateCollectionCopyPayload(
+      nestedItems,
+      [childIndex],
+      nestedRuntime.state.templateConfig,
+      true
+    );
+    const childLines = String(childOnly.text || "").split("\n");
+    assert(childLines.length > 0 && childLines.every((line) => line.startsWith("\t\t")), "A depth-two Template copy must start every TSV row in column C.");
+    assert(childLines.some((line) => line.includes("WRITE")), "A depth-two Template copy must retain its row text.");
+  } finally {
+    nestedDom.window.close();
+  }
 
   window.__clipboardWrites.length = 0;
   els.templateCopyAllBtn.click();

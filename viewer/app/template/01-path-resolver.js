@@ -3859,6 +3859,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const table = el("table", {
       className: "template-preview-table",
       attrs: {
+        "data-template-columns": String(model.maxCol),
         style: squareCells
           ? "border-collapse:collapse;table-layout:fixed;width:max-content;min-width:max-content;"
           : "border-collapse:collapse;table-layout:auto;width:max-content;min-width:100%;"
@@ -3877,6 +3878,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         }
 
         const td = document.createElement("td");
+        td.setAttribute("data-template-grid-col", String(colIndex));
         if (cell.rowspan > 1) {
           td.rowSpan = cell.rowspan;
         }
@@ -3963,7 +3965,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           hasEditableTabStop = true;
           td.setAttribute("role", "button");
           td.setAttribute("data-template-grid-row", String(rowIndex));
-          td.setAttribute("data-template-grid-col", String(colIndex));
           td.setAttribute("title", "Double-click to edit this template cell");
           const coordinate = getTemplateCellCoordinate(rowIndex, colIndex);
           const accessibleText = cellText.trim();
@@ -4160,31 +4161,28 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     return Boolean(els.templateCopyTableOnly && els.templateCopyTableOnly.checked);
   }
 
-  function buildTemplateCopyPayloadFromBlock(block) {
-    if (!block || typeof block.cloneNode !== "function") {
-      return { node: null, text: "" };
-    }
-
-    const clone = block.cloneNode(true);
-    const actionButtons = clone.querySelectorAll("[data-template-action]");
-    for (const actionBtn of Array.from(actionButtons)) {
-      actionBtn.remove();
-    }
-
-    if (isTemplateCopyTableOnlyEnabled()) {
-      const table = clone.querySelector(".template-preview-table");
-      if (table) {
-        return {
-          node: table.cloneNode(true),
-          text: buildTemplatePlainTextFromBlock(table)
-        };
+  function buildTemplateCopyPayloadFromBlock(block, tableOnly) {
+    if (!block) return { node: null, text: "" };
+    const sourceTable = tableOnly && block.querySelector(".template-preview-table");
+    const node = (sourceTable || block).cloneNode(true);
+    for (const button of node.querySelectorAll("[data-template-action]")) button.remove();
+    if (sourceTable) {
+      const depth = Number(block.dataset.depth) || 0;
+      const width = depth + Number(sourceTable.dataset.templateColumns);
+      const lines = [];
+      for (const row of node.rows) {
+        const values = Array(width).fill("");
+        for (const cell of row.cells) {
+          const value = cell.textContent || "";
+          values[depth + Number(cell.dataset.templateGridCol)] = /[\t\r\n"]/.test(value)
+            ? '"' + value.replace(/"/g, '""') + '"' : value;
+        }
+        for (let i = 0; i < depth; i++) row.insertCell(0);
+        lines.push(values.join("\t"));
       }
+      return { node, width, text: lines.join("\n") };
     }
-
-    return {
-      node: clone,
-      text: buildTemplatePlainTextFromBlock(clone)
-    };
+    return { node, text: buildTemplatePlainTextFromBlock(node) };
   }
 
   function syncTemplateEditorFromState() {
@@ -4456,13 +4454,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       blockAttrs["data-line-start"] = String(lineStart);
     }
     const block = el("div", { className: `template-block${selected ? " selected" : ""}`, attrs: blockAttrs });
-    const indentPx = Math.min(120, depth * 12);
-    if (indentPx > 0) {
-      block.style.marginLeft = `${indentPx}px`;
-    } else {
-      block.style.marginLeft = "";
+    if (depth) {
+      const columnWidth = resolved.options.squareCells === false ? 56 : resolved.options.squareCellSize;
+      block.style.marginLeft = `${depth * columnWidth}px`;
     }
-
     const header = el("div", { className: "template-block-header" });
     const left = el("div");
     const label = getObjectLabel(obj);
@@ -4513,7 +4508,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           ev.stopPropagation();
         }
         try {
-          const payload = buildTemplateCopyPayloadFromBlock(block);
+          const payload = buildTemplateCopyPayloadFromBlock(block, isTemplateCopyTableOnlyEnabled());
           if (!payload.node) {
             setError("Nothing to copy.");
             return;
@@ -4848,34 +4843,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     return block;
   }
 
-  function buildTemplateBlockCopyPayload(item, absIndex, config, tableOnly) {
-    const block = buildTemplateBlockElement(item, absIndex, config, false);
-    if (!block || typeof block.cloneNode !== "function") {
-      return { node: null, text: "" };
-    }
-
-    const clone = block.cloneNode(true);
-    const actionButtons = clone.querySelectorAll("[data-template-action]");
-    for (const actionBtn of Array.from(actionButtons)) {
-      actionBtn.remove();
-    }
-
-    if (tableOnly) {
-      const table = clone.querySelector(".template-preview-table");
-      if (table) {
-        return {
-          node: table.cloneNode(true),
-          text: buildTemplatePlainTextFromBlock(table)
-        };
-      }
-    }
-
-    return {
-      node: clone,
-      text: buildTemplatePlainTextFromBlock(clone)
-    };
-  }
-
   function normalizeTemplateCopyIndexes(indexes, itemCount) {
     const total = Math.max(0, Number(itemCount) || 0);
     return Array.from(new Set((Array.isArray(indexes) ? indexes : [])
@@ -4889,7 +4856,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const orderedIndexes = normalizeTemplateCopyIndexes(indexes, sourceItems.length);
     const payloads = [];
     for (const index of orderedIndexes) {
-      const payload = buildTemplateBlockCopyPayload(sourceItems[index], index, config, Boolean(tableOnly));
+      const block = buildTemplateBlockElement(sourceItems[index], index, config, false);
+      const payload = buildTemplateCopyPayloadFromBlock(block, tableOnly);
       if (payload && payload.node) {
         payloads.push(payload);
       }
@@ -4899,29 +4867,22 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return { node: null, html: "", text: "", count: 0, spacerCount: 0 };
     }
 
-    const plainText = payloads.map((payload) => String(payload.text || "").trim()).join("\n\n");
+    const plainText = payloads.map((payload) => payload.text).join("\n\n");
     if (tableOnly) {
       const combinedTable = payloads[0].node.cloneNode(false);
       const tbody = document.createElement("tbody");
-      let maxColumns = 1;
-      for (const payload of payloads) {
-        for (const row of Array.from(payload.node.querySelectorAll("tr"))) {
-          const columnCount = Array.from(row.children).reduce((sum, cell) => sum + Math.max(1, Number(cell.colSpan) || 1), 0);
-          maxColumns = Math.max(maxColumns, columnCount);
-        }
-      }
+      const maxColumns = payloads.reduce((max, payload) => Math.max(max, payload.width || 1), 1);
       payloads.forEach((payload, payloadIndex) => {
         if (payloadIndex > 0) {
           const spacerRow = document.createElement("tr");
           spacerRow.setAttribute("data-template-spacer", "true");
-          const spacerCell = document.createElement("td");
-          spacerCell.colSpan = maxColumns;
-          spacerCell.setAttribute("data-template-spacer-cell", "true");
-          spacerRow.appendChild(spacerCell);
+          for (let column = 0; column < maxColumns; column++) {
+            spacerRow.insertCell().setAttribute("data-template-spacer-cell", "true");
+          }
           tbody.appendChild(spacerRow);
         }
         for (const row of Array.from(payload.node.querySelectorAll("tr"))) {
-          tbody.appendChild(row.cloneNode(true));
+          tbody.appendChild(row);
         }
       });
       combinedTable.appendChild(tbody);
@@ -5618,42 +5579,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   }
 
   async function copyAllTemplateBlocks() {
-    const virtual = getTemplateVirtualState();
-    const items = Array.isArray(virtual.items) && virtual.items.length
-      ? virtual.items
-      : getRenderableObjectListForTemplate();
-    if (!items.length) {
-      setError("Nothing to copy.");
-      return;
-    }
-
-    const config = virtual.config && typeof virtual.config === "object"
-      ? virtual.config
-      : (state.templateConfig && typeof state.templateConfig === "object"
-        ? state.templateConfig
-        : getDefaultTemplateConfig());
-
-    const wrapper = document.createElement("div");
-    const plainLines = [];
-    const tableOnly = isTemplateCopyTableOnlyEnabled();
-    for (let index = 0; index < items.length; index += 1) {
-      const payload = buildTemplateBlockCopyPayload(items[index], index, config, tableOnly);
-      if (!payload.node) {
-        continue;
-      }
-      wrapper.appendChild(payload.node);
-      if (tableOnly) {
-        wrapper.appendChild(document.createElement("br"));
-      }
-      plainLines.push(payload.text);
-    }
-
-    if (!wrapper.childNodes.length) {
-      setError("Nothing to copy.");
-      return;
-    }
-
-    await copyHtmlWithFallback(wrapper.innerHTML, plainLines.filter(Boolean).join("\n\n"));
+    await copyTemplateBlocksByIndexes();
   }
 
 
@@ -6808,13 +6734,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       setError("Nothing to copy.");
       return;
     }
-    const tableOnly = typeof isTemplateCopyTableOnlyEnabled === "function"
-      ? isTemplateCopyTableOnlyEnabled()
-      : Boolean(els.templateCopyTableOnly && els.templateCopyTableOnly.checked);
-    if (typeof buildTemplateCollectionCopyPayload !== "function") {
-      throw new Error("Template clipboard builder is unavailable.");
-    }
-    const payload = buildTemplateCollectionCopyPayload(items, indexes, config, tableOnly);
+    const selected = indexes ?? items.map((_, index) => index);
+    const payload = buildTemplateCollectionCopyPayload(items, selected, config, isTemplateCopyTableOnlyEnabled());
     if (!payload || !payload.node) {
       setError("Nothing to copy.");
       return;

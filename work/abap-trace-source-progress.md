@@ -52,3 +52,7 @@
 - Xác minh trên r109 bằng Chromium offline: cùng dòng khai báo hai struct alpha và beta có cùng đoạn zip TYPE i. Qua PERFORM → CALL METHOD → CALL FUNCTION, sau 10 lần đổi nguồn (seed 109), click ID ở Data chọn đúng cột; Template WRITE hiển thị đúng mô tả đã sửa riêng. Kiểm nút Code cho từng khai báo và lời gọi, clipboard Excel và viewport 390/1440 px. Không có lỗi JavaScript hoặc request HTTP(S) trong ca trace.
 - Đối chiếu 512 vị trí field với chuỗi nguồn ở 128 mẫu (seed 109), gồm CRLF, tab, dấu câu trong literal và tên field có chung tiền tố. Kiểm thêm biến dùng cùng một TYPES: dùng đúng tên instance, nhảy về field trong định nghĩa TYPES. Kiểm syntax, config/sample/inline freshness và review độc lập.
 - Nếu có biến struct nhưng thiếu khai báo component, Data chọn đúng phần khai báo của biến cha cùng dòng. Bộ parser 153/153, fast 303/303, full 313/313, exit 0; đã kiểm lại Chromium offline và freshness trước khi đồng bộ main.
+
+## Copy Template sang Excel — r110
+- r109 dùng một td colspan trên dòng trống khi Copy Selected. Kiểm ba điểm vào Copy, Copy Selected và Copy All; đối chiếu cấu trúc ô trong HTML, TSV, cấp lồng và merge trong nội dung.
+- Copy Selected và Copy All xuất chung một bảng; dòng trống gồm các ô đơn. Preview và bảng Excel thụt theo độ sâu nguồn; HTML/TSV dùng chung tọa độ cột. Chromium offline kiểm clipboard thật trên Copy riêng, Selected, All: A/B/C, đúng số dòng trống và merge nội dung giữ nguyên. Fast 303/303, full 313/313; inline/config/sample freshness đạt. Không có Excel desktop để kiểm paste trực tiếp.
