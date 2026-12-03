@@ -60,3 +60,9 @@
 ## Copy toàn block theo cấp lệnh — r111
 - Cả hai trạng thái Copy table only dùng chung bảng Excel, cấp thụt và dòng trống. Khi bỏ chọn, thêm các dòng tiêu đề và thông tin nguồn. Kiểm clipboard thật cho từng nút copy và kiểm cây lệnh từ parser đến Viewer.
 - Chromium offline kiểm clipboard HTML và TSV cho 15 tổ hợp chọn ở cả hai chế độ (30 ca), Copy riêng và Copy All. Đối chiếu cột, dòng tiêu đề/nguồn, spacer và merge gốc. Fast 304, full 314, exit 0; inline/config/sample freshness đạt. Đã kiểm cây FORM/IF/DO/ELSE, CLASS/METHOD và FUNCTION. Chưa kiểm trên Excel desktop.
+
+## Cột Excel cho các nhánh lồng nhau — r112
+- r111 đặt thân WHEN ngang WHEN, thụt CATCH/CLEANUP so với TRY, ELSE của ON CHANGE OF so với ON CHANGE OF và để thân SELECT ngang SELECT. Sửa tại danh sách Template dùng chung cho preview và các chế độ copy. Ghép SELECT với ENDSELECT, dùng cùng điều kiện nhận diện vòng SQL với parser. Chuỗi literal và truy vấn con được loại khỏi xét câu lệnh ngoài.
+- Test hồi quy kiểm cả HTML và TSV với tất cả block và với riêng các WRITE, gồm IF/ELSE bên trong ON CHANGE OF và hai SELECT lồng có SELECT SINGLE/INTO TABLE xen giữa. Parser kiểm literal và subquery chứa từ khóa SQL. Fixture sinh tự động đối chiếu 36 cặp và 32 bộ ba (seed 112), tổng 747 vị trí lệnh qua Viewer.
+- Chromium mở trực tiếp bản inline offline. Hai chế độ × Copy riêng, Selected và All đúng cột A–D, đúng dòng trống ô đơn. 30 tổ hợp chọn của r111 cũng đạt. Smoke trace FORM, cập nhật Data/Template, clipboard editor và hai viewport 390/1440 px đạt. Máy không đăng ký Excel.Application để xác minh paste trong Excel desktop.
+- Review độc lập phát hiện phần tử primitive trong JSON nhập có thể tạo block rỗng. Đã sửa và kiểm hồi quy. Parser 154/154, fast 306/306, full 316/316, exit 0. Kiểm freshness inline, config, sample và diff đạt.

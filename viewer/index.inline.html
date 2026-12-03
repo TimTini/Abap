@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.03-r111">
-  <meta name="abap-viewer-updated-at" content="2026-12-03T08:14:07+07:00">
-  <meta name="abap-viewer-updated-note" content="Keep Excel indentation and unmerged spacer rows in both copy modes, including block titles and source details in full copies.">
+  <meta name="abap-viewer-version" content="v2026.12.03-r112">
+  <meta name="abap-viewer-updated-at" content="2026-12-03T08:25:40+07:00">
+  <meta name="abap-viewer-updated-note" content="Align nested ABAP branches and SELECT loop bodies in both Excel copy modes.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -3361,7 +3361,19 @@
   }
 
   function isSelectLoopHeader(statementText) {
-    const text = String(statementText || "");
+    // Only outer SQL clauses determine whether ENDSELECT owns a body.
+    const outer = [];
+    let depth = 0;
+    let subqueryDepth = 0;
+    for (const token of lexAbapSource(statementText).tokens) {
+      if (token.kind === "comment") continue;
+      if (depth && token.upper === "SELECT" && !subqueryDepth) subqueryDepth = depth;
+      if (!subqueryDepth) outer.push(token.kind === "literal" ? "?" : token.upper);
+      if (token.raw === "(") depth++;
+      if (token.raw === ")" && depth) depth--;
+      if (depth < subqueryDepth) subqueryDepth = 0;
+    }
+    const text = outer.join(" ");
     if (/\bSELECT\s+SINGLE\b/i.test(text)) return false;
     if (/\b(?:COUNT|SUM|MIN|MAX|AVG)\s*\(/i.test(text) && !/\bGROUP\s+BY\b/i.test(text)) return false;
     if (/\b(?:INTO|APPENDING)\s+(?:CORRESPONDING\s+FIELDS\s+OF\s+)?TABLE\b/i.test(text)
@@ -9706,6 +9718,7 @@
     getConfigs,
     parseAbapText,
     parseAbapTextDetailed,
+    isSelectLoopHeader,
     lexAbapSource,
     splitStatements
   };
@@ -29506,25 +29519,41 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const out = [];
     const roots = Array.isArray(state.renderObjects) ? state.renderObjects : [];
 
-    const appendNode = (obj, depth) => {
-      if (!obj || typeof obj !== "object") {
-        return;
+    function appendSiblings(objects, baseDepth, parentType) {
+      // Legacy SELECT loops are flat. Pair only closed loops before assigning columns.
+      const selectLoops = new Set();
+      let pendingEnds = 0;
+      for (let i = objects.length - 1; i >= 0; i--) {
+        const obj = objects[i];
+        if (obj?.objectType === "ENDSELECT") pendingEnds++;
+        if (pendingEnds && obj?.objectType === "SELECT" && window.AbapParser.isSelectLoopHeader(obj.raw)) {
+          selectLoops.add(obj);
+          pendingEnds--;
+        }
       }
 
-      if (includeHidden || isTemplateObjectTypeVisibleForGui(obj.objectType)) {
-        out.push({ obj, depth: Math.max(0, Number(depth) || 0) });
+      let selectDepth = 0;
+      let inWhen = false;
+      for (const obj of objects) {
+        if (!obj || typeof obj !== "object") continue;
+        const type = obj.objectType;
+        if (type === "ENDSELECT" && selectDepth) selectDepth--;
+        let depth = baseDepth + selectDepth;
+        if (parentType === "CASE") {
+          if (type === "WHEN") inWhen = true;
+          else if (inWhen) depth++;
+        }
+        if ((parentType === "TRY" && (type === "CATCH" || type === "CLEANUP")) ||
+            (parentType === "ON_CHANGE_OF" && type === "ELSE" && !obj.block)) {
+          depth--;
+        }
+        if (includeHidden || isTemplateObjectTypeVisibleForGui(type)) out.push({ obj, depth });
+        if (Array.isArray(obj.children) && obj.children.length) appendSiblings(obj.children, depth + 1, type);
+        if (selectLoops.has(obj)) selectDepth++;
       }
-
-      const children = Array.isArray(obj.children) ? obj.children : [];
-      for (const child of children) {
-        appendNode(child, (Number(depth) || 0) + 1);
-      }
-    };
-
-    for (const root of roots) {
-      appendNode(root, 0);
     }
 
+    appendSiblings(roots, 0, "");
     return out;
   }
 

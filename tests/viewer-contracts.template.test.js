@@ -2066,6 +2066,50 @@ async function assertTemplateClipboardModesShareExcelGrid() {
   }
 }
 
+async function assertNestedBranchClipboardColumns() {
+  // Leading spaces specify the expected Excel column independently of the parser.
+  const fixture = [
+    "CASE n.", " WHEN 1.", "  TRY.", "   WRITE n.", "  CATCH cx_root.",
+    "   SELECT carrid FROM scarr INTO x.", "    SELECT SINGLE carrid FROM scarr INTO y.",
+    "    SELECT carrid FROM scarr INTO y.", "     SELECT carrid FROM scarr INTO TABLE t.",
+    "     WRITE y.", "    ENDSELECT.", "    WRITE x.", "   ENDSELECT.",
+    "  CLEANUP.", "   WRITE n.", "ENDTRY.", " WHEN OTHERS.", "  ON CHANGE OF n.",
+    "   IF n = 0.", "    WRITE n.", "   ELSE.", "    WRITE x.", "ENDIF.",
+    "  ELSE.", "   WRITE y.", "ENDON.", "ENDCASE.", "WRITE n."
+  ];
+  const dom = await renderFixture(fixture.map(line => line.trim()).join("\n"));
+  try {
+    const runtime = dom.window.AbapViewerRuntime;
+    // Imported legacy JSON can contain stray scalar entries.
+    runtime.state.renderObjects.push("stray entry");
+    const items = runtime.services.template.getRenderableObjectListForTemplate({ includeHidden: true });
+    const indexes = Array.from(items.keys());
+    const expected = fixture.flatMap((line, index) => /^(?:ENDTRY|ENDIF|ENDON|ENDCASE)\./.test(line)
+      ? [] : [[index + 1, line.length - line.trimStart().length]]);
+    assert.deepEqual(Array.from(items, item => [item.obj.lineStart, item.depth]), expected);
+    for (const tableOnly of [true, false]) {
+      for (const selected of [indexes, indexes.filter(i => items[i].obj.objectType === "WRITE")]) {
+        const payload = runtime.api.buildTemplateCollectionCopyPayload(items, selected, runtime.state.templateConfig, tableOnly);
+        const host = dom.window.document.createElement("div");
+        host.innerHTML = payload.html;
+        const rows = Array.from(host.querySelector("table").rows);
+        const starts = rows.filter((row, i) => i === 0 || rows[i - 1].hasAttribute("data-template-spacer"));
+        const text = payload.text.split("\n\n");
+        assert.equal(starts.length, selected.length);
+        assert.equal(text.length, selected.length);
+        selected.forEach((index, i) => {
+          const depth = expected[index][1];
+          const cells = Array.from(starts[i].cells);
+          assert.equal(cells.findIndex(cell => cell.textContent.trim()), depth);
+          assert.equal(text[i].match(/^\t*/)[0].length, depth);
+        });
+      }
+    }
+  } finally {
+    dom.window.close();
+  }
+}
+
 async function assertMessageAndWriteViewerContracts() {
   const source = [
     "DATA lv_message TYPE string. \"Message text",
@@ -2528,6 +2572,10 @@ assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("both clipboard modes share one indented Excel grid", async () => {
     await assertTemplateClipboardModesShareExcelGrid();
+  });
+
+  await t.test("nested branches and SELECT loops keep their Excel columns in both modes", async () => {
+    await assertNestedBranchClipboardColumns();
   });
 });
 

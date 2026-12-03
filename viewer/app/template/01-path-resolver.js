@@ -6671,25 +6671,41 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const out = [];
     const roots = Array.isArray(state.renderObjects) ? state.renderObjects : [];
 
-    const appendNode = (obj, depth) => {
-      if (!obj || typeof obj !== "object") {
-        return;
+    function appendSiblings(objects, baseDepth, parentType) {
+      // Legacy SELECT loops are flat. Pair only closed loops before assigning columns.
+      const selectLoops = new Set();
+      let pendingEnds = 0;
+      for (let i = objects.length - 1; i >= 0; i--) {
+        const obj = objects[i];
+        if (obj?.objectType === "ENDSELECT") pendingEnds++;
+        if (pendingEnds && obj?.objectType === "SELECT" && window.AbapParser.isSelectLoopHeader(obj.raw)) {
+          selectLoops.add(obj);
+          pendingEnds--;
+        }
       }
 
-      if (includeHidden || isTemplateObjectTypeVisibleForGui(obj.objectType)) {
-        out.push({ obj, depth: Math.max(0, Number(depth) || 0) });
+      let selectDepth = 0;
+      let inWhen = false;
+      for (const obj of objects) {
+        if (!obj || typeof obj !== "object") continue;
+        const type = obj.objectType;
+        if (type === "ENDSELECT" && selectDepth) selectDepth--;
+        let depth = baseDepth + selectDepth;
+        if (parentType === "CASE") {
+          if (type === "WHEN") inWhen = true;
+          else if (inWhen) depth++;
+        }
+        if ((parentType === "TRY" && (type === "CATCH" || type === "CLEANUP")) ||
+            (parentType === "ON_CHANGE_OF" && type === "ELSE" && !obj.block)) {
+          depth--;
+        }
+        if (includeHidden || isTemplateObjectTypeVisibleForGui(type)) out.push({ obj, depth });
+        if (Array.isArray(obj.children) && obj.children.length) appendSiblings(obj.children, depth + 1, type);
+        if (selectLoops.has(obj)) selectDepth++;
       }
-
-      const children = Array.isArray(obj.children) ? obj.children : [];
-      for (const child of children) {
-        appendNode(child, (Number(depth) || 0) + 1);
-      }
-    };
-
-    for (const root of roots) {
-      appendNode(root, 0);
     }
 
+    appendSiblings(roots, 0, "");
     return out;
   }
 

@@ -454,7 +454,19 @@
   }
 
   function isSelectLoopHeader(statementText) {
-    const text = String(statementText || "");
+    // Only outer SQL clauses determine whether ENDSELECT owns a body.
+    const outer = [];
+    let depth = 0;
+    let subqueryDepth = 0;
+    for (const token of lexAbapSource(statementText).tokens) {
+      if (token.kind === "comment") continue;
+      if (depth && token.upper === "SELECT" && !subqueryDepth) subqueryDepth = depth;
+      if (!subqueryDepth) outer.push(token.kind === "literal" ? "?" : token.upper);
+      if (token.raw === "(") depth++;
+      if (token.raw === ")" && depth) depth--;
+      if (depth < subqueryDepth) subqueryDepth = 0;
+    }
+    const text = outer.join(" ");
     if (/\bSELECT\s+SINGLE\b/i.test(text)) return false;
     if (/\b(?:COUNT|SUM|MIN|MAX|AVG)\s*\(/i.test(text) && !/\bGROUP\s+BY\b/i.test(text)) return false;
     if (/\b(?:INTO|APPENDING)\s+(?:CORRESPONDING\s+FIELDS\s+OF\s+)?TABLE\b/i.test(text)
@@ -6799,6 +6811,7 @@
     getConfigs,
     parseAbapText,
     parseAbapTextDetailed,
+    isSelectLoopHeader,
     lexAbapSource,
     splitStatements
   };

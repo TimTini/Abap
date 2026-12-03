@@ -110,13 +110,23 @@ test("SELECT loop closes at its own ENDSELECT and groups body nodes", () => {
   assert.ok(!result.diagnostics.some((entry) => entry.code === "UNMATCHED_BLOCK_END" || entry.code === "UNTERMINATED_BLOCK"));
 });
 
+test("SELECT loop detection ignores SQL keywords in literals and nested queries", () => {
+  for (const where of ["carrid = 'SELECT SINGLE'", "seatsocc > ( SELECT AVG( seatsocc ) FROM sflight )"]) {
+    const source = `SELECT carrid FROM sflight WHERE ${where} INTO @DATA(row). WRITE row. ENDSELECT.`;
+    const select = parseAbapTextDetailed(source, configs, "select-loop.abap").ast.children[0];
+    assert.equal(select.terminator?.kind, "ENDSELECT", where);
+    assert.deepEqual(select.children.map((node) => node.kind), ["Write"]);
+  }
+});
+
 test("SELECT table-output variants are not diagnosed as unterminated loops", () => {
   const source = [
     "SELECT carrid FROM scarr INTO CORRESPONDING FIELDS OF TABLE lt_rows.",
-    "SELECT carrid FROM scarr APPENDING CORRESPONDING FIELDS OF TABLE lt_rows."
+    "SELECT carrid FROM scarr APPENDING CORRESPONDING FIELDS OF TABLE lt_rows.",
+    "SELECT abs( SUM( seatsocc ) ) FROM sflight INTO @DATA(total)."
   ].join("\n");
   const result = parseAbapTextDetailed(source, configs, "select-table-output.abap");
-  assert.equal(result.objects.filter((object) => object.objectType === "SELECT").length, 2);
+  assert.equal(result.objects.filter((object) => object.objectType === "SELECT").length, 3);
   assert.ok(!result.diagnostics.some((entry) => entry.code === "UNTERMINATED_BLOCK"));
   assert.ok(result.ast.children.every((node) => !node.terminator));
 });
