@@ -177,6 +177,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         id: baseDecl.structId || baseDecl.id || null,
         objectType: String(baseDecl.structObjectType || "STRUCT"),
         name: rootStructName,
+        sourceRange: baseDecl.structSourceRange,
         lineStart: Number(baseDecl.structLineStart || baseDecl.lineStart) || null,
         raw: String(baseDecl.structRaw || baseDecl.raw || ""),
         comment: String(baseDecl.structComment || baseDecl.comment || "")

@@ -146,7 +146,13 @@
       "extras": {
         "statementChain": {
           "index": 1,
-          "prefixLine": 6
+          "prefixLine": 6,
+          "sourceRange": {
+            "columnEnd": 24,
+            "columnStart": 8,
+            "lineEnd": 6,
+            "lineStart": 6
+          }
         },
         "structDef": {
           "depth": 1,
@@ -206,7 +212,13 @@
       "extras": {
         "statementChain": {
           "index": 2,
-          "prefixLine": 6
+          "prefixLine": 6,
+          "sourceRange": {
+            "columnEnd": 28,
+            "columnStart": 10,
+            "lineEnd": 7,
+            "lineStart": 7
+          }
         },
         "structDef": {
           "depth": 1,
@@ -254,7 +266,13 @@
       "extras": {
         "statementChain": {
           "index": 3,
-          "prefixLine": 6
+          "prefixLine": 6,
+          "sourceRange": {
+            "columnEnd": 31,
+            "columnStart": 10,
+            "lineEnd": 8,
+            "lineStart": 8
+          }
         },
         "structDef": {
           "depth": 1,
@@ -302,7 +320,13 @@
       "extras": {
         "statementChain": {
           "index": 4,
-          "prefixLine": 6
+          "prefixLine": 6,
+          "sourceRange": {
+            "columnEnd": 26,
+            "columnStart": 10,
+            "lineEnd": 9,
+            "lineStart": 9
+          }
         },
         "structDef": {
           "depth": 1,
@@ -350,7 +374,13 @@
       "extras": {
         "statementChain": {
           "index": 5,
-          "prefixLine": 6
+          "prefixLine": 6,
+          "sourceRange": {
+            "columnEnd": 22,
+            "columnStart": 8,
+            "lineEnd": 10,
+            "lineStart": 10
+          }
         },
         "structDef": {
           "depth": 1,
@@ -831,7 +861,13 @@
       "extras": {
         "statementChain": {
           "index": 1,
-          "prefixLine": 16
+          "prefixLine": 16,
+          "sourceRange": {
+            "columnEnd": 39,
+            "columnStart": 7,
+            "lineEnd": 16,
+            "lineStart": 16
+          }
         }
       },
       "file": "legacy-core.abap",
@@ -903,7 +939,13 @@
       "extras": {
         "statementChain": {
           "index": 2,
-          "prefixLine": 16
+          "prefixLine": 16,
+          "sourceRange": {
+            "columnEnd": 37,
+            "columnStart": 7,
+            "lineEnd": 17,
+            "lineStart": 17
+          }
         }
       },
       "file": "legacy-core.abap",

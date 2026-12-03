@@ -40,6 +40,9 @@ async function assertViewerFixture(fileName) {
   assert.deepStrictEqual(diffs, [], `${fileName}: viewer contract mismatch.\n${JSON.stringify(diffs.slice(0, 20), null, 2)}`);
 
   if (fileName === "multi-statement-navigation.abap") {
+    const dotted = "WRITE `x.y`. DATA a TYPE i. DATA b TYPE i.";
+    assert.deepEqual(Array.from(window.AbapViewerRuntime.api.getSegmentRangesForLineText(dotted),
+      range => dotted.slice(range.start, range.end)), ["WRITE `x.y`.", "DATA a TYPE i.", "DATA b TYPE i."]);
     const dataObjects = Array.isArray(state.renderObjects)
       ? state.renderObjects.filter((obj) => obj && obj.objectType === "DATA")
       : [];

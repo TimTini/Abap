@@ -6930,7 +6930,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (typeof ev.stopImmediatePropagation === "function") {
       ev.stopImmediatePropagation();
     }
-    jumpInputToCodeRange(lineStart, lineEnd, segmentIndex);
+    jumpInputToCodeRange(lineStart, lineEnd, segmentIndex, obj?.extras?.statementChain?.sourceRange);
   }
 
 

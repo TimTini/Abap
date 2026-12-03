@@ -15,6 +15,8 @@
     "REF TO": "ref-to"
   },
   "captureRules": [
+    { "after": "STATICS BEGIN OF", "name": "name", "label": "struct-name", "descKey": "name" },
+    { "after": "STATICS END OF", "name": "name", "label": "struct-name", "descKey": "name" },
     { "after": "STATICS", "name": "name", "label": "var-name", "descKey": "name" },
     { "after": "TYPE REF TO", "name": "refTo", "label": "ref-to", "descKey": "refTo", "capture": "rest", "stopTokens": ["VALUE", "LENGTH", "DECIMALS"] },
     { "after": "TYPE", "name": "type", "label": "type-name", "descKey": "type", "capture": "rest", "stopTokens": ["VALUE", "LENGTH", "DECIMALS"] },

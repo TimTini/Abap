@@ -1147,14 +1147,14 @@
 
         const statementText = source.slice(segmentStart, index + 1).trim();
         if (statementText) {
-          segments.push({ code: statementText, terminated: true });
+          segments.push({ code: statementText, start: source.indexOf(statementText, segmentStart), terminated: true });
         }
         segmentStart = index + 1;
       }
 
       const trailing = source.slice(segmentStart).trim();
       if (trailing) {
-        segments.push({ code: trailing, terminated: inSingleQuote || inBacktick });
+        segments.push({ code: trailing, start: source.indexOf(trailing, segmentStart), terminated: inSingleQuote || inBacktick });
       }
 
       segments.literalState = { inSingleQuote, inPipe, inBacktick };
@@ -1236,8 +1236,8 @@
             segmentIndex: 0
           });
           finalizeCurrentStatement();
-          regularLine = rawCode.slice(endOffset).trim();
-          if (!regularLine) {
+          regularLine = rawLine.slice(rawLine.indexOf(rawCode) + endOffset);
+          if (!regularLine.trim()) {
             continue;
           }
         } else {
@@ -1287,6 +1287,7 @@
         current.lineEntries.push({
           line: lineNumber,
           code: codeTrim,
+          columnStart: rawLine.length - regularLine.length + segment.start + 1,
           comment: entryComment || "",
           segmentIndex: segmentIndex
         });
@@ -3642,7 +3643,7 @@
 
     for (const statement of statements || []) {
       const startKeyword = getStatementStartKeyword(statement.raw || "");
-      if (startKeyword !== "DATA" && startKeyword !== "TYPES") {
+      if (!["DATA", "TYPES", "CLASS-DATA", "STATICS", "CONSTANTS"].includes(startKeyword)) {
         continue;
       }
 
@@ -3658,6 +3659,7 @@
             code: segment && segment.raw
               ? String(segment.raw).replace(new RegExp(`^\\s*${escapeRegExp(startKeyword)}\\s+`, "i"), "")
               : "",
+            sourceRange: segment.statementChain?.sourceRange,
             comment: segment && segment.comment ? segment.comment : ""
           }))
         : lineEntries;
@@ -3676,7 +3678,7 @@
         scopeInfo
       });
 
-      const target = startKeyword === "DATA" ? dataByScope : typeByScope;
+      const target = startKeyword === "TYPES" ? typeByScope : dataByScope;
       ensureStructDefScopeMap(target, scopeId);
       const scopeMap = target.get(scopeId);
 
@@ -3733,6 +3735,7 @@
           typeNameUpper: typeName ? typeName.toUpperCase() : "",
           file: fileName || "",
           lineStart: info && info.lineStart ? info.lineStart : null,
+          sourceRange: info.sourceRange,
           raw: info && info.raw ? info.raw : "",
           comment: info && info.comment ? info.comment : ""
         });
@@ -3771,6 +3774,7 @@
               scopeId,
               scopeLabel: scopeInfo ? scopeInfo.scopeLabel : "",
               lineStart,
+              sourceRange: entry.sourceRange,
               rawStart: segment,
               comment: String(comment || "").trim() || leadingText,
               fields: new Map()
@@ -3783,6 +3787,7 @@
           const path = prefix ? `${prefix}-${name}` : name;
           addField(path, {
             lineStart,
+            sourceRange: entry.sourceRange,
             raw: segment,
             comment: String(comment || "").trim(),
             typeName: extractStructFieldTypeName(segment)
@@ -3825,6 +3830,7 @@
         const path = prefix ? `${prefix}-${fieldName}` : fieldName;
         addField(path, {
           lineStart,
+          sourceRange: entry.sourceRange,
           raw: segment,
           comment: String(comment || "").trim(),
           typeName: extractStructFieldTypeName(segment)
@@ -4078,6 +4084,7 @@
             name: fullName,
             file: fileName || "",
             lineStart: field.lineStart || null,
+            ...(field.sourceRange && { sourceRange: field.sourceRange }),
             raw: field.raw || "",
             comment: field.comment || "",
             scopeId,
@@ -4088,6 +4095,7 @@
             fieldPath: field.path,
             structObjectType: def.kind || "DATA",
             structLineStart: def.lineStart || null,
+            ...(def.sourceRange && { structSourceRange: def.sourceRange }),
             structRaw: def.rawStart || "",
             structComment: def.comment || ""
           });
@@ -4143,6 +4151,7 @@
           name: fullName,
           file: fileName || "",
           lineStart: field.lineStart || null,
+          ...(field.sourceRange && { sourceRange: field.sourceRange }),
           raw: field.raw || "",
           comment: field.comment || "",
           scopeId,
@@ -4154,6 +4163,7 @@
           structObjectType: obj.objectType || "DATA",
           structId: obj.id || null,
           structLineStart: obj.lineStart || null,
+          ...(obj.extras?.statementChain && { structSourceRange: obj.extras.statementChain.sourceRange }),
           structRaw: obj.raw || "",
           structComment: obj.comment || "",
           structTypeName: typeDef.name || typeName,
@@ -4415,6 +4425,7 @@
       file: obj.file || "",
       lineStart: obj.lineStart || null,
       raw: obj.raw || "",
+      ...(obj.extras?.statementChain && { sourceRange: obj.extras.statementChain.sourceRange }),
       comment: obj.comment || "",
       scopeId: scope.scopeId,
       scopeLabel: scope.scopeLabel,
@@ -6249,10 +6260,17 @@
       const comment = inline || leading || "";
       const suffix = body.slice(first.offsetStart, last.offsetEnd).replace(/\s*\n\s*/g, " ");
       const raw = prefix + " " + suffix + ".";
+      const lastEntry = entries[last.lineEnd - 1];
+      const sourceRange = {
+        lineStart: start.line,
+        columnStart: start.columnStart + first.columnStart - 1,
+        lineEnd: lastEntry.line,
+        columnEnd: lastEntry.columnStart + last.columnEnd - 1
+      };
       return { raw, lineStart: start.line, segmentIndex: statement.segmentIndex,
         comment, commentLines: comment ? [comment] : [], leadingComments: [],
         lineEntries: [{ line: start.line, code: raw, comment }],
-        statementChain: { index: index + 1, prefixLine: statement.lineStart } };
+        statementChain: { index: index + 1, prefixLine: statement.lineStart, sourceRange } };
     });
     // Structured declarations need the whole list to track nested BEGIN/END OF.
     if (/^(?:DATA|TYPES|STATICS|CONSTANTS|CLASS-DATA)$/i.test(prefix)

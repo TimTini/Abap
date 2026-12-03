@@ -159,7 +159,7 @@ async function assertSyntheticStructFieldScopeAndUnknownFallback() {
     "TYPES: BEGIN OF ty_address,",
     "         inner TYPE ty_inner,",
     "       END OF ty_address.",
-    "DATA addr TYPE ty_address.",
+    "DATA: other TYPE ty_address, addr TYPE ty_address.",
     "DATA out TYPE i.",
     "out = addr-inner-zip + amount.",
     "out = addr-typo.",
@@ -195,6 +195,8 @@ async function assertSyntheticStructFieldScopeAndUnknownFallback() {
   assert(unknownFieldRow, "Expected the synthetic unresolved field row in Data.");
   assert.notStrictEqual(unknownFieldRow.getAttribute("data-line-start"), "11");
   assert.strictEqual(unknownFieldRow.querySelector("td:nth-child(2) > div > div").style.cursor, "pointer");
+  unknownFieldRow.querySelector("td:nth-child(2) > div > div").click();
+  assert.equal(els.inputText.value.slice(els.inputText.selectionStart, els.inputText.selectionEnd), "addr TYPE ty_address");
   dom.window.close();
 
   const unknownDom = await renderFixture("IF gs_unknown-field = 1.\nENDIF.");
@@ -332,6 +334,51 @@ assertViewerFixtureDirectoriesStayInSync();
   });
   await t.test("data catalog groups every source declaration", async () => {
     await assertDataCatalogGroupsEverySourceDeclaration();
+  });
+  await t.test("FORM to METHOD to FUNCTION keeps identical field names at distinct columns", async () => {
+    const declaration = "DATA: BEGIN OF alpha, zip TYPE i, END OF alpha, BEGIN OF beta, zip TYPE i, END OF beta.";
+    const source = [
+      declaration,
+      "CLASS lcl DEFINITION.", "PUBLIC SECTION.", "CLASS-METHODS relay IMPORTING code TYPE i.", "ENDCLASS.",
+      "CLASS lcl IMPLEMENTATION.", "METHOD relay.", "CALL FUNCTION 'Z_HUB' EXPORTING id = code.",
+      "ENDMETHOD.", "ENDCLASS.",
+      "PERFORM forward USING: alpha-zip, beta-zip.",
+      "FORM forward USING item TYPE i.", "CALL METHOD lcl=>relay EXPORTING code = item.", "ENDFORM.",
+      "FUNCTION z_hub.", '*"*"Local Interface:', '*" IMPORTING', '*" VALUE(ID) TYPE I', '*"------',
+      "WRITE id.", "ENDFUNCTION."
+    ].join("\n");
+    const dom = await renderFixture(source);
+    try {
+      const { window } = dom;
+      const { els, state, api } = window.AbapViewerRuntime;
+      Object.defineProperty(els.templatePreviewOutput, "clientHeight", { configurable: true, value: 20000 });
+      for (const index of [1, 0, 1]) {
+        els.rightTabDescBtn.click();
+        await waitForViewerUi(window);
+        const picker = els.declDescPanel.querySelector('select[data-perform-form="FORWARD"]');
+        picker.value = state.performSourceRegistry.getActiveCandidates("FORWARD")[index].key;
+        picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+        await waitForViewerUi(window);
+        const root = index ? "beta" : "alpha";
+        const expectedStart = declaration.indexOf("zip TYPE i", declaration.indexOf("BEGIN OF " + root));
+        const row = findDataDeclRow(findDataDeclGroup(els, "FUNCTION:Z_HUB"), "ID");
+        assert(row.querySelector('[data-column="trace"]').textContent.toLowerCase().endsWith(root + "-zip"));
+        row.querySelector("td:nth-child(2) > div > div").click();
+        assert.equal(els.inputText.selectionStart, expectedStart);
+        assert.equal(els.inputText.selectionEnd, expectedStart + "zip TYPE i".length);
+        row.querySelector('button[data-action="edit-description"]').click();
+        els.editDesc.value = "Postal " + root;
+        els.editSaveBtn.click();
+        els.rightTabTemplateBtn.click();
+        api.renderTemplatePreview();
+        await waitForViewerUi(window);
+        const table = els.templatePreviewOutput.querySelector('table[data-object-type="WRITE"]');
+        assert(table.textContent.includes("Postal " + root));
+        assert(!table.textContent.includes("Postal " + (index ? "alpha" : "beta")));
+      }
+    } finally {
+      dom.window.close();
+    }
   });
   await t.test("Data method picker and Template function picker switch nested component sources", async () => {
     const source = [

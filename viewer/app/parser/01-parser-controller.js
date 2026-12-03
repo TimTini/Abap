@@ -342,6 +342,7 @@
       structId: baseDecl.id || null,
       structName: String(baseDecl.name || candidate.structName || ""),
       structObjectType: String(baseDecl.objectType || "STRUCT"),
+      structSourceRange: baseDecl.sourceRange,
       structLineStart: Number(baseDecl.lineStart || 0) || null,
       structRaw: String(baseDecl.raw || ""),
       structComment: String(baseDecl.comment || ""),

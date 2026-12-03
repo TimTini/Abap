@@ -869,6 +869,53 @@ async function assertSpacedChainedDataKeepsNestedPerformDescriptions() {
   dom.window.close();
 }
 
+async function assertSameLineDeclarationsTraceIndependentlyAcrossCalls() {
+  const source = [
+    "DATA: gv_alpha TYPE string, gv_beta TYPE string.",
+    "PERFORM: pair USING gv_alpha gv_beta, pair USING gv_beta gv_alpha.",
+    "FORM pair USING first TYPE string second TYPE string.", "WRITE first.", "ENDFORM.",
+    "CALL METHOD lcl=>relay EXPORTING first = gv_beta second = gv_alpha.",
+    "CALL FUNCTION 'Z_PAIR' EXPORTING first = gv_alpha second = gv_beta."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  try {
+    const { window } = dom;
+    const { els, state, api } = window.AbapViewerRuntime;
+    Object.defineProperty(els.templatePreviewOutput, "clientHeight", { configurable: true, value: 20000 });
+    const globals = state.data.objects.filter(obj => obj.objectType === "DATA");
+    const [alpha, beta] = globals.map(obj => obj.values.name.decl.id);
+    assert.notStrictEqual(alpha, beta);
+    const method = state.data.objects.find(obj => obj.objectType === "CALL_METHOD");
+    const func = state.data.objects.find(obj => obj.objectType === "CALL_FUNCTION");
+    assert.deepEqual(Array.from(method.extras.callMethod.exporting, entry => entry.valueDecl.id), [beta, alpha]);
+    assert.deepEqual(Array.from(func.extras.callFunction.exporting, entry => entry.valueDecl.id), [alpha, beta]);
+
+    els.rightTabDescBtn.click();
+    await waitForViewerUi(window);
+    const picker = findDataDeclGroup(els, "FORM:PAIR").querySelector("select.data-perform-source-select");
+    picker.value = state.performSourceRegistry.getActiveCandidates("PAIR")[1].key;
+    picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await waitForViewerUi(window);
+    const row = findDataDeclRow(findDataDeclGroup(els, "FORM:PAIR"), "first");
+    row.querySelector("td:nth-child(2) > div > div").click();
+    const selected = () => els.inputText.value.slice(els.inputText.selectionStart, els.inputText.selectionEnd);
+    assert.equal(selected(), "gv_beta TYPE string");
+
+    els.rightTabTemplateBtn.click();
+    api.renderTemplatePreview();
+    await waitForViewerUi(window);
+    assert(els.templatePreviewOutput.querySelector('table[data-object-type="WRITE"]').textContent.includes("gv_beta"));
+    for (const obj of globals) {
+      const table = Array.from(els.templatePreviewOutput.querySelectorAll('table[data-object-type="DATA"]'))
+        .find(item => item.textContent.includes(obj.values.name.value));
+      table.closest(".template-block").querySelector('button[data-template-action="code"]').click();
+      assert.equal(selected(), obj.values.name.value + " TYPE string");
+    }
+  } finally {
+    dom.window.close();
+  }
+}
+
 async function assertScopedDescriptionOverridesDoNotBleedAcrossForms() {
   const dom = await loadViewerDom();
   const { window } = dom;
@@ -1561,6 +1608,10 @@ assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("spaced chained DATA descriptions survive nested PERFORM in Data and Template", async () => {
     await assertSpacedChainedDataKeepsNestedPerformDescriptions();
+  });
+
+  await t.test("same-line DATA declarations trace independently through PERFORM and calls", async () => {
+    await assertSameLineDeclarationsTraceIndependentlyAcrossCalls();
   });
 
   await t.test("data catalog source selector stays synchronized", async () => {

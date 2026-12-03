@@ -549,6 +549,18 @@
       },
       "captureRules": [
         {
+          "after": "CLASS-DATA BEGIN OF",
+          "name": "name",
+          "label": "struct-name",
+          "descKey": "name"
+        },
+        {
+          "after": "CLASS-DATA END OF",
+          "name": "name",
+          "label": "struct-name",
+          "descKey": "name"
+        },
+        {
           "after": "CLASS-DATA",
           "name": "name",
           "label": "attr-name",
@@ -941,6 +953,18 @@
         "REF TO": "ref-to"
       },
       "captureRules": [
+        {
+          "after": "CONSTANTS BEGIN OF",
+          "name": "name",
+          "label": "struct-name",
+          "descKey": "name"
+        },
+        {
+          "after": "CONSTANTS END OF",
+          "name": "name",
+          "label": "struct-name",
+          "descKey": "name"
+        },
         {
           "after": "CONSTANTS",
           "name": "name",
@@ -3315,6 +3339,18 @@
         "REF TO": "ref-to"
       },
       "captureRules": [
+        {
+          "after": "STATICS BEGIN OF",
+          "name": "name",
+          "label": "struct-name",
+          "descKey": "name"
+        },
+        {
+          "after": "STATICS END OF",
+          "name": "name",
+          "label": "struct-name",
+          "descKey": "name"
+        },
         {
           "after": "STATICS",
           "name": "name",

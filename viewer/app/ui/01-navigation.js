@@ -171,7 +171,12 @@
 
     let selectionStart = Number(offsets[start - 1]) || 0;
     let selectionEnd = Number(offsets[end]) || text.length;
-    if (segmentIndex !== null) {
+    const range = opts.sourceRange;
+    if (range && range.lineStart === start && Number.isInteger(range.columnStart)
+      && Number.isInteger(range.columnEnd) && range.lineEnd >= start && range.lineEnd <= totalLines) {
+      selectionStart += range.columnStart - 1;
+      selectionEnd = offsets[range.lineEnd - 1] + range.columnEnd - 1;
+    } else if (segmentIndex !== null) {
       const lineEndOffset = Number(offsets[start]) || text.length;
       const lineText = text.slice(selectionStart, lineEndOffset);
       const segmentRange = getSegmentRangeForLine(lineText, segmentIndex);
@@ -207,11 +212,12 @@
 
 
 
-  function jumpInputToCodeRange(lineStart, lineEnd, segmentIndex) {
+  function jumpInputToCodeRange(lineStart, lineEnd, segmentIndex, sourceRange) {
     return navigateInputRange({
       lineStart,
       lineEnd,
       segmentIndex,
+      sourceRange,
       anchorRatio: 0.28
     });
   }
@@ -254,55 +260,9 @@
 
   function getSegmentRangesForLineText(lineText) {
     const source = String(lineText || "");
-    const segments = [];
-    let inSingleQuote = false;
-    let inPipe = false;
-    let segmentStart = 0;
-
-    for (let index = 0; index < source.length; index += 1) {
-      const char = source[index];
-      const nextChar = index + 1 < source.length ? source[index + 1] : "";
-      const prevChar = index > 0 ? source[index - 1] : "";
-
-      if (char === "'" && !inPipe) {
-        if (inSingleQuote && nextChar === "'") {
-          index += 1;
-          continue;
-        }
-        inSingleQuote = !inSingleQuote;
-        continue;
-      }
-
-      if (char === "|" && !inSingleQuote) {
-        if (inPipe && nextChar === "|") {
-          index += 1;
-          continue;
-        }
-        inPipe = !inPipe;
-        continue;
-      }
-
-      if (char !== "." || inSingleQuote || inPipe) {
-        continue;
-      }
-
-      if (/\d/.test(prevChar) && /\d/.test(nextChar)) {
-        continue;
-      }
-
-      const piece = source.slice(segmentStart, index + 1).trim();
-      if (piece) {
-        segments.push({ start: segmentStart, end: index + 1, text: piece });
-      }
-      segmentStart = index + 1;
-    }
-
-    const trailing = source.slice(segmentStart).trim();
-    if (trailing) {
-      segments.push({ start: segmentStart, end: source.length, text: trailing });
-    }
-
-    return segments;
+    const parser = window.AbapParser;
+    return parser.splitStatements(parser.lexAbapSource(source).tokens, source)
+      .map(span => ({ start: span.offsetStart, end: span.offsetEnd, text: span.raw }));
   }
 
 

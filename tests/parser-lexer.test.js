@@ -82,3 +82,46 @@ test("a continued statement and two chains on one line use their own source span
     ["Clear", "CLEAR: x,"], ["Clear", "y."]
   ]);
 });
+
+test("same-line declarations preserve physical columns across nested struct types and data instances", () => {
+  const lines = [
+    "  WRITE 'x.y'. TYPES: BEGIN OF ty, zip TYPE i, zip_ext TYPE string, END OF ty.",
+    "  DATA: left TYPE ty, right TYPE ty, plain TYPE",
+    "          string. DATA: BEGIN OF item, zip TYPE i, END OF item."
+  ];
+  const { decls } = parseAbapText(lines.join("\r\n"), configs);
+  const rangeOf = name => decls.find(decl => decl.name === name).sourceRange;
+  for (const [name, line, text] of [
+    ["left", 2, "left TYPE ty"], ["right", 2, "right TYPE ty"],
+    ["left-zip", 1, "zip TYPE i"], ["right-zip", 1, "zip TYPE i"],
+    ["right-zip_ext", 1, "zip_ext TYPE string"], ["item-zip", 3, "zip TYPE i"]
+  ]) {
+    const columnStart = lines[line - 1].indexOf(text) + 1;
+    assert.deepEqual(rangeOf(name), { lineStart: line, columnStart, lineEnd: line, columnEnd: columnStart + text.length }, name);
+  }
+  assert.deepEqual(rangeOf("plain"), {
+    lineStart: 2, columnStart: lines[1].indexOf("plain") + 1, lineEnd: 3, columnEnd: lines[2].indexOf(".") + 1
+  });
+});
+
+test("same-line class attributes, static locals and constants bind their own struct field", () => {
+  const lines = [
+    "CLASS demo DEFINITION.", "PUBLIC SECTION.",
+    "CLASS-DATA: BEGIN OF store, a TYPE i, b TYPE i, END OF store.",
+    "CLASS-METHODS run.", "ENDCLASS.", "CLASS demo IMPLEMENTATION.", "METHOD run.",
+    "STATICS: BEGIN OF saved, a TYPE i, b TYPE i, END OF saved.",
+    "CONSTANTS: BEGIN OF fixed, a TYPE i VALUE 1, b TYPE i VALUE 2, END OF fixed.",
+    "CALL FUNCTION 'Z' EXPORTING x = store-b y = saved-b z = fixed-b.",
+    "ENDMETHOD.", "ENDCLASS."
+  ];
+  const parsed = parseAbapText(lines.join("\n"), configs);
+  const method = parsed.objects[1].children.find(obj => obj.objectType === "METHOD");
+  const call = method.children.find(obj => obj.objectType === "CALL_FUNCTION");
+  const roots = call.extras.callFunction.exporting.map(entry => entry.valueDecl);
+  assert.deepEqual(roots.map(root => root.name), ["store-b", "saved-b", "fixed-b"]);
+  for (const [index, root] of roots.entries()) {
+    const line = [3, 8, 9][index];
+    assert.equal(root.sourceRange.lineStart, line);
+    assert.equal(root.sourceRange.columnStart, lines[line - 1].indexOf("b TYPE") + 1);
+  }
+});

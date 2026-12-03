@@ -69,7 +69,13 @@
       "extras": {
         "statementChain": {
           "index": 1,
-          "prefixLine": 6
+          "prefixLine": 6,
+          "sourceRange": {
+            "columnEnd": 35,
+            "columnStart": 3,
+            "lineEnd": 7,
+            "lineStart": 7
+          }
         }
       },
       "file": "multiline-and-comments.abap",
@@ -141,7 +147,13 @@
       "extras": {
         "statementChain": {
           "index": 2,
-          "prefixLine": 6
+          "prefixLine": 6,
+          "sourceRange": {
+            "columnEnd": 33,
+            "columnStart": 3,
+            "lineEnd": 8,
+            "lineStart": 8
+          }
         }
       },
       "file": "multiline-and-comments.abap",

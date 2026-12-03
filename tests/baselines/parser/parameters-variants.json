@@ -270,7 +270,13 @@
       "extras": {
         "statementChain": {
           "index": 1,
-          "prefixLine": 5
+          "prefixLine": 5,
+          "sourceRange": {
+            "columnEnd": 36,
+            "columnStart": 3,
+            "lineEnd": 6,
+            "lineStart": 6
+          }
         }
       },
       "file": "parameters-variants.abap",
@@ -353,7 +359,13 @@
       "extras": {
         "statementChain": {
           "index": 2,
-          "prefixLine": 5
+          "prefixLine": 5,
+          "sourceRange": {
+            "columnEnd": 32,
+            "columnStart": 3,
+            "lineEnd": 7,
+            "lineStart": 7
+          }
         }
       },
       "file": "parameters-variants.abap",

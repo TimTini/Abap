@@ -45,3 +45,10 @@
 - Kiểm 102 cách ghép phần chung so với viết lệnh rời, cả trên một dòng và xuống dòng. Test bổ sung kiểm comment, literal, AST, chẩn đoán và block lồng nhau. Đây là tập ca hữu hạn.
 - Chromium mở trực tiếp index.inline.html r108. Data và Template chọn đúng field qua METHOD → FUNCTION, phân biệt hai CALL FUNCTION cùng dòng cùng field sau sửa, reload và import vào phiên mới. Đã kiểm thêm 8 lượt đổi nguồn với seed 107, PERFORM/FORM, clipboard Excel và khung 390/1440 px.
 - Release r108: parser 151/151, fast 299/299, full 309/309, exit 0. Syntax, diff và freshness của config, sample và inline đều đạt.
+
+## Khai báo nhiều field trên cùng dòng — r109
+- Đã push r108 (238a626) lên origin/main và xác minh SHA từ GitHub. Rà nguồn Data/Template qua PERFORM, CALL METHOD và CALL FUNCTION, gồm biến thường và field struct. Kiểm riêng identity của field, mô tả và vùng code được chọn khi nhảy.
+- Tái hiện trên r108: Data nhận đúng tên biến nhưng click gv_alpha chọn cả chuỗi DATA. Parser cũng ghi BEGIN làm tên struct và thiếu field cho STATICS, CONSTANTS và CLASS-DATA. Đã sửa capture rule và danh mục struct, lưu tọa độ từng mục từ parser đến navigation.
+- Xác minh trên r109 bằng Chromium offline: cùng dòng khai báo hai struct alpha và beta có cùng đoạn zip TYPE i. Qua PERFORM → CALL METHOD → CALL FUNCTION, sau 10 lần đổi nguồn (seed 109), click ID ở Data chọn đúng cột; Template WRITE hiển thị đúng mô tả đã sửa riêng. Kiểm nút Code cho từng khai báo và lời gọi, clipboard Excel và viewport 390/1440 px. Không có lỗi JavaScript hoặc request HTTP(S) trong ca trace.
+- Đối chiếu 512 vị trí field với chuỗi nguồn ở 128 mẫu (seed 109), gồm CRLF, tab, dấu câu trong literal và tên field có chung tiền tố. Kiểm thêm biến dùng cùng một TYPES: dùng đúng tên instance, nhảy về field trong định nghĩa TYPES. Kiểm syntax, config/sample/inline freshness và review độc lập.
+- Nếu có biến struct nhưng thiếu khai báo component, Data chọn đúng phần khai báo của biến cha cùng dòng. Bộ parser 153/153, fast 303/303, full 313/313, exit 0; đã kiểm lại Chromium offline và freshness trước khi đồng bộ main.

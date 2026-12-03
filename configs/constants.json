@@ -17,6 +17,8 @@
     "REF TO": "ref-to"
   },
   "captureRules": [
+    { "after": "CONSTANTS BEGIN OF", "name": "name", "label": "struct-name", "descKey": "name" },
+    { "after": "CONSTANTS END OF", "name": "name", "label": "struct-name", "descKey": "name" },
     { "after": "CONSTANTS", "name": "name", "label": "const-name", "descKey": "name" },
     { "after": "TYPE REF TO", "name": "refTo", "label": "ref-to", "descKey": "refTo", "capture": "rest" },
     { "after": "TYPE", "name": "type", "label": "type-name", "descKey": "type", "capture": "rest", "stopTokens": ["VALUE", "LENGTH", "DECIMALS"] },

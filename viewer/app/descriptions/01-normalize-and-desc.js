@@ -594,7 +594,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
               jumpInputToCodeRange(
                 row.jumpLine,
                 row.jumpEndLine,
-                segmentIndex
+                segmentIndex,
+                row.editDecl.synthetic ? row.editDecl.structSourceRange : row.editDecl.sourceRange
               );
             } else {
               selectCodeLines(row.jumpLine, row.jumpEndLine);
@@ -1314,6 +1315,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       name: String(decl.structName || ""),
       file: decl.file || "",
       lineStart: decl.structLineStart || null,
+      sourceRange: decl.structSourceRange,
       raw: decl.structRaw || "",
       comment: decl.structComment || decl.structTypeComment || "",
       scopeId: decl.scopeId || 0,

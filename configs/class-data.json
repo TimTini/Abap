@@ -16,6 +16,8 @@
     "REF TO": "ref-to"
   },
   "captureRules": [
+    { "after": "CLASS-DATA BEGIN OF", "name": "name", "label": "struct-name", "descKey": "name" },
+    { "after": "CLASS-DATA END OF", "name": "name", "label": "struct-name", "descKey": "name" },
     { "after": "CLASS-DATA", "name": "name", "label": "attr-name", "descKey": "name" },
     { "after": "TYPE REF TO", "name": "refTo", "label": "ref-to", "descKey": "refTo", "capture": "rest", "stopTokens": ["VALUE", "LENGTH", "DECIMALS", "READ-ONLY"] },
     { "after": "TYPE", "name": "type", "label": "type-name", "descKey": "type", "capture": "rest", "stopTokens": ["VALUE", "LENGTH", "DECIMALS", "READ-ONLY"] },
