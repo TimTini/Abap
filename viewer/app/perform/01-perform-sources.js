@@ -306,6 +306,11 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         return [];
       }
 
+      const actual = String(actualEntry.value || actualEntry.name || "").trim();
+      if (!/^(?:@?(?:<[a-z_]\w*>|[a-z_]\w*)(?:-[a-z_]\w*)*|(?:DATA|FINAL)\(\w+\))$/i.test(actual)) {
+        return [];
+      }
+
       const out = [];
       const pushDecl = (decl) => {
         if (decl && typeof decl === "object") {
@@ -438,11 +443,6 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       const byParamUpper = new Map();
       const bySection = {};
       const sourceBindings = Array.isArray(call.sourceBindings) ? call.sourceBindings : [];
-      const isSimpleTraceActual = (entry) => {
-        const value = String(entry && (entry.value || entry.name || "")).trim();
-        return /^(?:@?(?:<[^>]+>|[a-z_]\w*)(?:-[a-z_]\w*)*|(?:DATA|FINAL)\(\w+\))$/i.test(value);
-      };
-
       for (const binding of sourceBindings) {
         if (!binding || !binding.paramName) {
           continue;
@@ -459,7 +459,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         const actuals = Array.isArray(call[section]) ? call[section] : [];
         const index = binding.index;
         const actualArg = actuals[index];
-        const traceDecls = actualArg && isSimpleTraceActual(actualArg)
+        const traceDecls = actualArg
           ? resolveActualTraceDecls(actualArg, currentBindingContext)
           : [];
         const sectionUpper = section.toUpperCase();

@@ -558,7 +558,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       if (!decl || typeof decl !== "object") {
         continue;
       }
-      const key = getTemplateDeclRenderKey(decl);
+      const renderKey = getTemplateDeclRenderKey(decl);
+      const key = decl.__abapPerformChainOverrideKey
+        ? JSON.stringify([renderKey, decl.__abapPerformChainOverrideKey])
+        : renderKey;
       if (!key || seen.has(key)) {
         continue;
       }
@@ -2801,7 +2804,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       const out = {};
       // A template path can carry the edit target independently of its display text.
       if (remappedForTrace.__abapPerformChainOverrideKey) {
-        for (const key of ["__abapPerformChainOverrideKey", "__abapPerformChainScope"]) {
+        for (const key of ["__abapPerformChainOverrideKey", "__abapPerformChainScope", "__abapPerformFormalName"]) {
           Object.defineProperty(out, key, Object.getOwnPropertyDescriptor(remappedForTrace, key));
         }
       }
@@ -4760,7 +4763,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         const descEntry = getDescOverrideEntrySafe(decl, lookupKeys);
         const techName = typeof getDeclTechName === "function" ? getDeclTechName(decl) : String(decl && decl.name ? decl.name : "");
         const scopeName = String(decl && decl.scopeLabel ? decl.scopeLabel : "").trim();
-        const label = scopeName ? (techName || "(unknown)") + " @ " + scopeName : (techName || "(unknown)");
+        const formal = decl.__abapPerformFormalName;
+        const name = formal && formal.toUpperCase() !== techName.toUpperCase()
+          ? formal + " → " + techName : techName;
+        const label = scopeName ? name + " @ " + scopeName : name;
         modalDeclCandidates.push({
           decl,
           declKey,

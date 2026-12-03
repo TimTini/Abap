@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.03-r114">
-  <meta name="abap-viewer-updated-at" content="2026-12-03T09:36:33+07:00">
-  <meta name="abap-viewer-updated-note" content="Edit individual fields in expressions, conditions, WHEN alternatives and SELECT target lists.">
+  <meta name="abap-viewer-version" content="v2026.12.03-r115">
+  <meta name="abap-viewer-updated-at" content="2026-12-03T18:06:23+07:00">
+  <meta name="abap-viewer-updated-note" content="Keep expression field descriptions separate when switching PERFORM, method and function call sources.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -5622,9 +5622,9 @@
       form: staticExternalCall ? staticExternalCall[1] : (map.form || ""),
       program: map.program || (staticExternalCall ? staticExternalCall[2] : ""),
       ifFound,
-      using: parseArgumentTokens(map.usingRaw || "").map((value) => ({ value })),
-      changing: parseArgumentTokens(map.changingRaw || "").map((value) => ({ value })),
-      tables: parseArgumentTokens(map.tablesRaw || "").map((value) => ({ value }))
+      using: parsePerformArgumentTokens(map.usingRaw || "").map((value) => ({ value })),
+      changing: parsePerformArgumentTokens(map.changingRaw || "").map((value) => ({ value })),
+      tables: parsePerformArgumentTokens(map.tablesRaw || "").map((value) => ({ value }))
     };
     if (map.level) performCall.level = map.level;
     if (/\bON\s+COMMIT\b/i.test(raw || "")) performCall.onCommit = true;
@@ -8132,12 +8132,13 @@
     }
   }
 
-  function collectResolvedExpressionDecls(expression, context) {
+  function collectResolvedExpressionDecls(expression, context, resolveFallback, options) {
     const refs = [];
     const decls = [];
     const seenDecls = new Set();
-    for (const candidateRef of extractIdentifierCandidatesFromExpression(expression)) {
-      const candidateDecl = resolveDecl(candidateRef, context);
+    for (const candidateRef of extractIdentifierCandidatesFromExpression(expression, options)) {
+      const candidateDecl = resolveDecl(candidateRef, context)
+        || (typeof resolveFallback === "function" ? resolveFallback(candidateRef) : null);
       if (!candidateDecl) continue;
       const key = `${String(candidateDecl.scopeId ?? "")}:${String(candidateDecl.objectType || "")}:${String(candidateDecl.name || candidateRef).toUpperCase()}`;
       if (seenDecls.has(key)) continue;
@@ -8347,7 +8348,9 @@
   function annotateNamedCallExtras(call, context) {
     for (const section of ["exporting", "importing", "changing", "receiving", "tables", "exceptions", "positional"]) {
       for (const entry of call[section] || []) {
-        const bindings = collectResolvedExpressionDecls(entry.value, context);
+        const bindings = collectResolvedExpressionDecls(entry.value, context, (candidateRef) => (
+          buildPerformFormParamFieldDecl(candidateRef, context)
+        ), { includeCallIdentifiers: true });
         let ref = extractFirstIdentifierFromExpression(entry.value);
         let decl = ref && (resolveDecl(ref, context) || buildPerformFormParamFieldDecl(ref, context));
         if (!ref && bindings.refs.length) {
@@ -8375,12 +8378,26 @@
         if (!entry || !entry.value) {
           continue;
         }
-        const ref = extractFirstIdentifierFromExpression(entry.value);
-        if (!ref) {
+        const bindings = collectResolvedExpressionDecls(entry.value, context, (candidateRef) => (
+          buildPerformFormParamFieldDecl(candidateRef, context)
+        ));
+        let ref = extractFirstIdentifierFromExpression(entry.value);
+        let decl = ref
+          ? (resolveDecl(ref, context) || buildPerformFormParamFieldDecl(ref, context))
+          : null;
+        if (!decl && bindings.decls.length) {
+          ref = bindings.refs[0];
+          decl = bindings.decls[0];
+        }
+        if (!ref && !bindings.decls.length) {
           continue;
         }
         entry.valueRef = ref;
-        entry.valueDecl = resolveDecl(ref, context) || buildPerformFormParamFieldDecl(ref, context);
+        entry.valueDecl = decl;
+        if (bindings.decls.length > 1 || (!decl && bindings.decls.length)) {
+          entry.decls = bindings.decls;
+          entry.declRefs = bindings.refs;
+        }
       }
     }
 
@@ -8828,7 +8845,14 @@
         || (previous === ">" && String(previousPrevious || "").endsWith("-"))) {
         continue;
       }
-      if (next === "(") {
+      // In ABAP a substring length is enclosed without spaces: text(len) or text+off(len).
+      const lengthToken = tokens[index + 2];
+      const closingParen = tokens[index + 3];
+      const hasSubstringLength = next === "(" && token.offsetEnd === tokens[index + 1].offsetStart
+        && lengthToken && tokens[index + 1].offsetEnd === lengthToken.offsetStart
+        && (["identifier", "number"].includes(lengthToken.kind) || lengthToken.raw === "*")
+        && closingParen?.raw === ")" && lengthToken.offsetEnd === closingParen.offsetStart;
+      if (next === "(" && !hasSubstringLength) {
         continue;
       }
       if (next === "=" && ["(", ",", ":"].includes(previous)) {
@@ -9086,6 +9110,34 @@
 
     const tokens = tokenize(`${trimmed}.`);
     return tokens.map((token) => token.raw).filter(Boolean);
+  }
+
+  function parsePerformArgumentTokens(segmentRaw) {
+    const trimmed = String(segmentRaw || "").trim();
+    if (!trimmed) {
+      return [];
+    }
+
+    const tokens = lexAbapSource(trimmed).tokens.filter((token) => token.kind !== "comment");
+    const argumentsList = [];
+    let groupStart = -1;
+    let nesting = 0;
+    for (let index = 0; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      const previous = tokens[index - 1];
+      const separated = previous && previous.offsetEnd < token.offsetStart;
+      if (groupStart >= 0 && separated && nesting === 0) {
+        argumentsList.push(trimmed.slice(groupStart, previous.offsetEnd).trim());
+        groupStart = -1;
+      }
+      if (groupStart < 0) groupStart = token.offsetStart;
+      if (["(", "[", "{"].includes(token.raw)) nesting++;
+      else if ([")", "]", "}"].includes(token.raw)) nesting = Math.max(0, nesting - 1);
+    }
+    if (groupStart >= 0 && tokens.length) {
+      argumentsList.push(trimmed.slice(groupStart, tokens.at(-1).offsetEnd).trim());
+    }
+    return argumentsList;
   }
 
   function parseAssignments(segmentRaw) {
@@ -19403,6 +19455,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
     const clone = { ...decl };
     try {
+      Object.defineProperty(clone, "__abapPerformFormalName", { value: formalDecl.name });
       Object.defineProperty(clone, "__abapPerformChainOverrideKey", {
         value: chainKey,
         enumerable: false,
@@ -20626,32 +20679,20 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       return null;
     }
 
-    const valueDecls = [
-      ...(Array.isArray(value.decls) ? value.decls : []),
-      value.decl
-    ].filter((decl) => isDeclLikeObject(decl));
-    if (!valueDecls.length) {
-      return null;
-    }
-
     const map = Object.create(null);
     const register = (token, replacement) => {
       const key = normalizeValueIdentifierKey(token);
-      if (!key) {
-        return;
+      if (key && replacement) map[key] = replacement;
+    };
+    const bind = (ref, decl) => {
+      if (isDeclLikeObject(decl)) {
+        register(ref || decl.name, String(getFinalDeclDesc(decl) || getDeclTechName(decl) || "").trim());
       }
-      map[key] = replacement;
     };
 
-    for (const [index, decl] of valueDecls.entries()) {
-      const replacement = String(getFinalDeclDesc(decl) || getDeclTechName(decl) || "").trim();
-      if (!replacement) {
-        continue;
-      }
-      register(value.declRefs?.[index] || decl.name, replacement);
-      if (decl === value.decl) {
-        register(value.declRef, replacement);
-      }
+    bind(value.declRef, value.decl);
+    for (const [index, decl] of (Array.isArray(value.decls) ? value.decls : []).entries()) {
+      bind(value.declRefs?.[index], decl);
     }
     const rawIdentifier = extractIdentifierCandidate(rawValueText);
     if (value.decl && (!value.declRef || normalizeValueIdentifierKey(rawIdentifier) === normalizeValueIdentifierKey(value.declRef))) {
@@ -21145,6 +21186,11 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         return [];
       }
 
+      const actual = String(actualEntry.value || actualEntry.name || "").trim();
+      if (!/^(?:@?(?:<[a-z_]\w*>|[a-z_]\w*)(?:-[a-z_]\w*)*|(?:DATA|FINAL)\(\w+\))$/i.test(actual)) {
+        return [];
+      }
+
       const out = [];
       const pushDecl = (decl) => {
         if (decl && typeof decl === "object") {
@@ -21277,11 +21323,6 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       const byParamUpper = new Map();
       const bySection = {};
       const sourceBindings = Array.isArray(call.sourceBindings) ? call.sourceBindings : [];
-      const isSimpleTraceActual = (entry) => {
-        const value = String(entry && (entry.value || entry.name || "")).trim();
-        return /^(?:@?(?:<[^>]+>|[a-z_]\w*)(?:-[a-z_]\w*)*|(?:DATA|FINAL)\(\w+\))$/i.test(value);
-      };
-
       for (const binding of sourceBindings) {
         if (!binding || !binding.paramName) {
           continue;
@@ -21298,7 +21339,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         const actuals = Array.isArray(call[section]) ? call[section] : [];
         const index = binding.index;
         const actualArg = actuals[index];
-        const traceDecls = actualArg && isSimpleTraceActual(actualArg)
+        const traceDecls = actualArg
           ? resolveActualTraceDecls(actualArg, currentBindingContext)
           : [];
         const sectionUpper = section.toUpperCase();
@@ -23736,7 +23777,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       if (!decl || typeof decl !== "object") {
         continue;
       }
-      const key = getTemplateDeclRenderKey(decl);
+      const renderKey = getTemplateDeclRenderKey(decl);
+      const key = decl.__abapPerformChainOverrideKey
+        ? JSON.stringify([renderKey, decl.__abapPerformChainOverrideKey])
+        : renderKey;
       if (!key || seen.has(key)) {
         continue;
       }
@@ -25979,7 +26023,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       const out = {};
       // A template path can carry the edit target independently of its display text.
       if (remappedForTrace.__abapPerformChainOverrideKey) {
-        for (const key of ["__abapPerformChainOverrideKey", "__abapPerformChainScope"]) {
+        for (const key of ["__abapPerformChainOverrideKey", "__abapPerformChainScope", "__abapPerformFormalName"]) {
           Object.defineProperty(out, key, Object.getOwnPropertyDescriptor(remappedForTrace, key));
         }
       }
@@ -27938,7 +27982,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         const descEntry = getDescOverrideEntrySafe(decl, lookupKeys);
         const techName = typeof getDeclTechName === "function" ? getDeclTechName(decl) : String(decl && decl.name ? decl.name : "");
         const scopeName = String(decl && decl.scopeLabel ? decl.scopeLabel : "").trim();
-        const label = scopeName ? (techName || "(unknown)") + " @ " + scopeName : (techName || "(unknown)");
+        const formal = decl.__abapPerformFormalName;
+        const name = formal && formal.toUpperCase() !== techName.toUpperCase()
+          ? formal + " → " + techName : techName;
+        const label = scopeName ? name + " @ " + scopeName : name;
         modalDeclCandidates.push({
           decl,
           declKey,

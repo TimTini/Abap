@@ -2746,6 +2746,54 @@ assertViewerFixtureDirectoriesStayInSync();
 defineFocusedTest(test, "viewer compound condition bidirectional contract", ["template-bidirectional-condition"], async (t) => {
 assertViewerFixtureDirectoriesStayInSync();
 
+  await t.test("a caller declaration named like another formal preserves both operand descriptions", async () => {
+    const dom = await renderFixture([
+      'DATA pb TYPE i. "First', 'DATA bb TYPE i. "Second',
+      "PERFORM f USING pb bb.", "FORM f USING pa TYPE i pb TYPE i.",
+      "IF pa + pb > 0.", "ENDIF.", "DATA result TYPE i.", "result = pa + pb.", "ENDFORM."
+    ].join("\n"));
+    try {
+      const { els } = dom.window.AbapViewerRuntime;
+      els.rightTabTemplateBtn.click();
+      await waitForViewerUi(dom.window);
+      for (const type of ["IF", "ASSIGNMENT"]) {
+        const table = els.templatePreviewOutput.querySelector(`table[data-object-type="${type}"]`);
+        assert(findTemplateCellByText(table, "First + Second"), type);
+      }
+    } finally {
+      dom.window.close();
+    }
+  });
+  await t.test("two formals bound to the same root stay independently editable", async () => {
+    const dom = await renderFixture([
+      'DATA aa TYPE i. "First', 'DATA bb TYPE i. "Second',
+      "PERFORM f USING aa aa.", "PERFORM f USING aa bb.",
+      "FORM f USING pa TYPE i pb TYPE i.", "IF pa + pb > 0.", "ENDIF.", "ENDFORM."
+    ].join("\n"));
+    const { window } = dom;
+    try {
+      const { els } = window.AbapViewerRuntime;
+      els.rightTabTemplateBtn.click();
+      await waitForViewerUi(window);
+      const table = () => els.templatePreviewOutput.querySelector('table[data-object-type="IF"]');
+      const cell = findTemplateCellByText(table(), "First + First");
+      const modal = await openTemplateCellDescriptionTab(window, cell);
+      const select = modal.querySelector("select");
+      assert.deepStrictEqual(Array.from(select.options, o => o.textContent.toLowerCase()), [
+        "pa → aa @ global", "pb → aa @ global"
+      ]);
+      select.selectedIndex = 1;
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+      const area = modal.querySelector("textarea.template-config-json");
+      area.value = "Right binding";
+      area.dispatchEvent(new window.Event("input", { bubbles: true }));
+      modal.querySelector("button").click();
+      await waitForViewerUi(window);
+      assert(findTemplateCellByText(table(), "First + Right binding"));
+    } finally {
+      window.close();
+    }
+  });
   await t.test("compound condition operands round-trip between Data and Template", async () => {
     await assertCompoundConditionDescriptionsRoundTripBetweenDataAndTemplate();
   });

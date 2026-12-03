@@ -4,6 +4,7 @@ const { test } = require("node:test");
 const { defineFocusedTest } = require("./helpers/test-focus");
 const {
   assert,
+  findVisibleTemplateEditModal,
   getTemplateTableRows,
   renderFixture,
   waitForViewerUi
@@ -49,6 +50,78 @@ defineFocusedTest(test, "Viewer renders multiline and chained method expressions
       ["CALL METHOD", "cl_demo_output=>display"],
       ["Argument", "`Hello ` && |{ Current user name }!|"]
     ]);
+  } finally {
+    dom.window.close();
+  }
+});
+
+defineFocusedTest(test, "PERFORM slice arguments preserve field candidates and callee scope", ["call-method-template"], async () => {
+  const dom = await renderFixture([
+    'DATA gv_text TYPE string. "Text', 'DATA off TYPE i. "Offset', 'DATA len TYPE i. "Length',
+    'DATA gv_next TYPE string. "Next', "PERFORM f USING gv_text+off(len) gv_next.",
+    "FORM f USING slice other.", "WRITE slice.", "ENDFORM."
+  ].join("\n"));
+  try {
+    const { window } = dom;
+    const { els } = window.AbapViewerRuntime;
+    els.rightTabTemplateBtn.click();
+    await waitForViewerUi(window);
+    const table = type => els.templatePreviewOutput.querySelector(`table[data-object-type="${type}"]`);
+    const actual = Array.from(table("PERFORM").querySelectorAll("td")).find(c => c.textContent === "Text+Offset(Length)");
+    assert.deepEqual(Array.from(actual.__templateCellMeta.declCandidates, d => d.name), ["gv_text", "off", "len"]);
+    assert.deepEqual(getTemplateTableRows(table("WRITE")), [["WRITE", "slice"]]);
+  } finally {
+    dom.window.close();
+  }
+});
+
+defineFocusedTest(test, "Viewer traces compound named CALL METHOD/FUNCTION arguments", ["call-method-template"], async () => {
+  const dom = await renderFixture([
+    "DATA gv_one TYPE i. \"One",
+    "DATA gv_two TYPE i. \"Two",
+    "PERFORM outer USING gv_one gv_two.",
+    "PERFORM outer USING gv_two gv_one.",
+    "FORM outer USING p_left TYPE i p_right TYPE i.",
+    "  CALL METHOD lcl=>run EXPORTING iv_value = p_left + p_right.",
+    "  CALL FUNCTION 'Z_FORWARD' EXPORTING iv_value = p_left + p_right.",
+    "ENDFORM."
+  ].join("\n"));
+  try {
+    const { window } = dom;
+    const runtime = window.AbapViewerRuntime;
+    runtime.els.rightTabTemplateBtn.click();
+    await waitForViewerUi(window);
+
+    const sourceSelect = runtime.els.templatePreviewOutput.querySelector("select.perform-source-select");
+    assert(sourceSelect && sourceSelect.options.length === 2, "Expected both PERFORM sources in the FORM template.");
+    sourceSelect.value = sourceSelect.options[0].value;
+    sourceSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await waitForViewerUi(window);
+
+    for (const objectType of ["CALL_METHOD", "CALL_FUNCTION"]) {
+      const table = runtime.els.templatePreviewOutput.querySelector(
+        `.template-preview-table[data-object-type="${objectType}"]`
+      );
+      assert.deepEqual(getTemplateTableRows(table), [
+        [objectType === "CALL_METHOD" ? "CALL METHOD" : "CALL FUNCTION", objectType === "CALL_METHOD" ? "lcl=>run" : "'Z_FORWARD'"],
+        ["EXPORTING", "iv_value = One + Two"]
+      ]);
+
+      const cell = Array.from(table.querySelectorAll("td"))
+        .find((item) => item.textContent.trim() === "iv_value = One + Two");
+      cell.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+      await waitForViewerUi(window);
+      const modal = findVisibleTemplateEditModal(window);
+      assert(modal, `Expected ${objectType} argument description editor.`);
+      assert.deepEqual(
+        Array.from(modal.querySelectorAll("select option"), (option) => option.textContent.trim()),
+        ["p_left → gv_one @ GLOBAL", "p_right → gv_two @ GLOBAL"]
+      );
+      Array.from(modal.querySelectorAll("button"))
+        .find((button) => button.textContent.trim() === "Close")
+        ?.click();
+      await waitForViewerUi(window);
+    }
   } finally {
     dom.window.close();
   }

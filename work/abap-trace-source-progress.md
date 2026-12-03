@@ -76,3 +76,8 @@
 - Tái hiện trên r113: SELECT INTO mất đích thứ hai, WHEN OR và điều kiện chỉ cho sửa field đầu, WRITE string template thiếu liên kết. Kiểm parser, chọn field trong modal, Data ↔ Template, clipboard và artifact offline.
 - Parser giữ riêng từng đích SELECT INTO, từng lựa chọn WHEN và các khai báo trong biểu thức, hai vế điều kiện và hai cận BETWEEN. Template cho chọn khai báo khi sửa. Đã kiểm sửa/xóa trong Data và Template, giữ field cùng tên ở hai struct và tham số FORM truy về caller. Giữ nguyên literal, nhãn tham số và WIDTH khi thay mô tả.
 - r114: parser 159/159, fast 317/317, full 327/327. Seed 114 kiểm 48 biểu thức trên Viewer. Chromium mở HTML offline, kiểm sửa hai chiều và clipboard HTML/TSV cả hai chế độ; smoke FORM và giao diện 390/1440 px đạt. Đối chiếu bản inline, config và sample đạt. Chưa chạy Excel desktop hay prover.
+
+## Biểu thức qua nhiều nơi gọi — r115
+- Kiểm các field của đối số tại nơi gọi và các field của biểu thức trong thủ tục khi chọn nguồn A/B, sửa/xóa mô tả trên Data và Template.
+- Tái hiện trên r114 hai tham số cùng trỏ một khai báo bị gộp trong hộp sửa, và tên khai báo ở nơi gọi trùng với tham số khác làm sai mô tả vế thứ hai. r115 giữ khóa sửa theo nguồn và tham số, thay tên theo từng operand trong biểu thức. PERFORM giữ nguyên đối số có offset/length và liên kết từng field tại nơi gọi; tham số nhận kết quả biểu thức giữ khai báo cục bộ.
+- Regression: parser 162/162, fast 325/325, full 335/335. Chromium offline: hai nguồn qua FORM → METHOD → FUNCTION, sửa/xóa từ Data và Template, 20 bước seed 115. Kiểm hết 16 tổ hợp hai alias/override trên resolver. Smoke FORM, clipboard, 390/1440 px và kiểm freshness HTML đạt. Kiểm trên Viewer, chưa chạy chương trình trong SAP.

@@ -994,6 +994,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
     const clone = { ...decl };
     try {
+      Object.defineProperty(clone, "__abapPerformFormalName", { value: formalDecl.name });
       Object.defineProperty(clone, "__abapPerformChainOverrideKey", {
         value: chainKey,
         enumerable: false,
@@ -2217,32 +2218,20 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       return null;
     }
 
-    const valueDecls = [
-      ...(Array.isArray(value.decls) ? value.decls : []),
-      value.decl
-    ].filter((decl) => isDeclLikeObject(decl));
-    if (!valueDecls.length) {
-      return null;
-    }
-
     const map = Object.create(null);
     const register = (token, replacement) => {
       const key = normalizeValueIdentifierKey(token);
-      if (!key) {
-        return;
+      if (key && replacement) map[key] = replacement;
+    };
+    const bind = (ref, decl) => {
+      if (isDeclLikeObject(decl)) {
+        register(ref || decl.name, String(getFinalDeclDesc(decl) || getDeclTechName(decl) || "").trim());
       }
-      map[key] = replacement;
     };
 
-    for (const [index, decl] of valueDecls.entries()) {
-      const replacement = String(getFinalDeclDesc(decl) || getDeclTechName(decl) || "").trim();
-      if (!replacement) {
-        continue;
-      }
-      register(value.declRefs?.[index] || decl.name, replacement);
-      if (decl === value.decl) {
-        register(value.declRef, replacement);
-      }
+    bind(value.declRef, value.decl);
+    for (const [index, decl] of (Array.isArray(value.decls) ? value.decls : []).entries()) {
+      bind(value.declRefs?.[index], decl);
     }
     const rawIdentifier = extractIdentifierCandidate(rawValueText);
     if (value.decl && (!value.declRef || normalizeValueIdentifierKey(rawIdentifier) === normalizeValueIdentifierKey(value.declRef))) {

@@ -687,6 +687,38 @@ function testNestedPerformStructFieldOriginDecls() {
   assert.deepStrictEqual(unknownCall.extras.performCall.using[0].originDecls, []);
 }
 
+function testPerformComputedActualsStayUnboundAndEditable() {
+  const result = parse([
+    "DATA gv_text TYPE string.",
+    "DATA gv_offset TYPE i.",
+    "DATA gv_length TYPE i.",
+    "DATA gv_other TYPE string.",
+    "PERFORM p USING gv_text+gv_offset(gv_length) gv_other gv_text(gv_length).",
+    "FORM p USING p_slice p_other p_prefix.",
+    "  WRITE p_slice.",
+    "ENDFORM."
+  ].join("\n"));
+  const objects = flattenObjects(result.objects);
+  const perform = findObject(objects, "PERFORM");
+  const form = findObject(objects, "FORM");
+  const actuals = perform.extras.performCall.using;
+
+  assert.deepStrictEqual(actuals.map((entry) => entry.value), [
+    "gv_text+gv_offset(gv_length)",
+    "gv_other",
+    "gv_text(gv_length)"
+  ]);
+  assert.deepStrictEqual(actuals[0].decls.map((decl) => decl.name), [
+    "gv_text",
+    "gv_offset",
+    "gv_length"
+  ]);
+  assert.deepStrictEqual(actuals[2].declRefs, ["gv_text", "gv_length"]);
+  assert.strictEqual(actuals[0].valueDecl.name, "gv_text");
+  assert.deepStrictEqual(form.extras.form.params[0].originDecls, [], "A computed actual must not alias its first identifier to the formal.");
+  assert.deepStrictEqual(form.extras.form.params[1].originDecls.map((decl) => decl.name), ["gv_other"]);
+}
+
 function testInlineDataReferenceInAssignment() {
   const code = [
     "CALL METHOD lo->m",
@@ -2033,6 +2065,11 @@ defineFocusedTest(test, "parser statements regression", ["statements"], async (t
   await t.test("nested PERFORM struct fields keep origin declarations", () => {
     testNestedPerformStructFieldOriginDecls();
   });
+
+  await t.test("computed PERFORM actuals stay unbound and expose editable declarations", () => {
+    testPerformComputedActualsStayUnboundAndEditable();
+  });
+
   await t.test("forwarded origins reach the end of a reverse-ordered recursive call chain", () => {
     const source = ["DATA: BEGIN OF row, id TYPE i, END OF row."];
     for (let i = 55; i >= 1; i--) {

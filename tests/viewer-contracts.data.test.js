@@ -605,6 +605,136 @@ assertViewerFixtureDirectoriesStayInSync();
       dom.window.close();
     }
   });
+  await t.test("selected method/function sources isolate the second formal while sharing the first", async () => {
+    const source = [
+      'DATA shared TYPE i. "Shared input',
+      'DATA first TYPE i. "First input',
+      'DATA second TYPE i. "Second input',
+      "CLASS lcl DEFINITION.", "PUBLIC SECTION.",
+      "CLASS-METHODS relay IMPORTING common TYPE i second TYPE i.",
+      "ENDCLASS.", "CLASS lcl IMPLEMENTATION.",
+      "METHOD relay.",
+      "CALL FUNCTION 'Z_HUB' EXPORTING id = common extra = second.",
+      "ENDMETHOD.", "ENDCLASS.",
+      "CALL METHOD lcl=>relay EXPORTING common = shared second = first.",
+      "CALL METHOD lcl=>relay EXPORTING common = shared second = second.",
+      "FUNCTION z_hub.", '*"*"Local Interface:', '*"  IMPORTING', '*"     VALUE(ID) TYPE I', '*"     VALUE(EXTRA) TYPE I', '*"------',
+      "IF id = extra.",
+      "CALL FUNCTION 'Z_EXTERNAL' EXPORTING left = id right = extra.",
+      "ENDIF.", "ENDFUNCTION."
+    ].join("\n");
+    const dom = await renderFixture(source);
+    try {
+      const { window } = dom;
+      const { state, els, api } = window.AbapViewerRuntime;
+      Object.defineProperty(els.templatePreviewOutput, "clientHeight", { configurable: true, value: 20000 });
+
+      const selectSource = async (panel, key, line) => {
+        const picker = panel.querySelector(`select[data-perform-form="${key}"]`);
+        const candidate = state.performSourceRegistry.getActiveCandidates(key).find(item => item.lineStart === line);
+        assert(picker && candidate, `Expected selectable source ${key} at line ${line}`);
+        picker.value = candidate.key;
+        picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+        await waitForViewerUi(window);
+      };
+      const selectNestedSource = async (panel, methodLine) => {
+        await selectSource(panel, "METHOD:LCL=>RELAY", methodLine);
+        await selectSource(panel, "FUNCTION:Z_HUB", 10);
+      };
+      const dataTab = async (methodLine) => {
+        els.rightTabDescBtn.click();
+        await waitForViewerUi(window);
+        await selectNestedSource(els.declDescPanel, methodLine);
+      };
+      const templateTab = async (methodLine) => {
+        els.rightTabTemplateBtn.click();
+        api.renderTemplatePreview();
+        await waitForViewerUi(window);
+        await selectNestedSource(els.templatePreviewOutput, methodLine);
+        api.renderTemplatePreview();
+        await waitForViewerUi(window);
+        return Array.from(els.templatePreviewOutput.querySelectorAll('table[data-object-type="CALL_FUNCTION"]'))
+          .find(table => table.textContent.includes("Z_EXTERNAL"));
+      };
+      const dataRow = (name) => findDataDeclRow(findDataDeclGroup(els, "FUNCTION:Z_HUB"), name);
+      const findTemplateCellIncluding = (table, expectedText) => Array.from(table ? table.querySelectorAll("td") : [])
+        .find(cell => String(cell.textContent || "").includes(expectedText));
+      const conditionText = () => {
+        const condition = els.templatePreviewOutput.querySelector('table[data-object-type="IF"]');
+        assert(condition, "Expected the selected function body condition in Template.");
+        return String(condition.textContent || "");
+      };
+      const editData = async (name, text) => {
+        const row = dataRow(name);
+        assert(row, `Expected Data row ${name}.`);
+        row.querySelector('button[data-action="edit-description"]').click();
+        await waitForViewerUi(window);
+        els.editDesc.value = text;
+        els.editSaveBtn.click();
+        await waitForViewerUi(window);
+      };
+      const clearData = async (name) => {
+        const row = dataRow(name);
+        assert(row, `Expected Data row ${name} to clear.`);
+        row.querySelector('button[data-action="edit-description"]').click();
+        await waitForViewerUi(window);
+        els.editClearBtn.click();
+        await waitForViewerUi(window);
+      };
+      const editTemplate = async (table, expectedText, nextDescription) => {
+        const cell = findTemplateCellIncluding(table, expectedText);
+        assert(cell, `Expected Template cell containing ${expectedText}.`);
+        const modal = await openTemplateCellDescriptionTab(window, cell);
+        await saveTemplateCellDescription(window, modal, nextDescription);
+      };
+
+      await dataTab(13);
+      assert(dataRow("id").querySelector('[data-column="trace"]').textContent.toLowerCase().endsWith("shared"));
+      assert(dataRow("extra").querySelector('[data-column="trace"]').textContent.toLowerCase().endsWith("first"));
+      await editData("id", "Shared via Data");
+      await editData("extra", "First via Data");
+      let table = await templateTab(13);
+      assert(findTemplateCellIncluding(table, "Shared via Data"), "Expected shared formal in the combined body expression/condition.");
+      assert(findTemplateCellIncluding(table, "First via Data"), "Expected first formal in the combined body expression/condition.");
+      assert(conditionText().includes("Shared via Data"), "Expected the first formal in the selected IF condition.");
+      assert(conditionText().includes("First via Data"), "Expected the second formal in the selected IF condition.");
+
+      table = await templateTab(14);
+      assert(findTemplateCellIncluding(table, "Shared input"), "Expected the shared field to start from its source-specific description.");
+      assert(!findTemplateCellIncluding(table, "First via Data"), "Expected the first source description not to bleed into the second source.");
+      assert(conditionText().includes("Shared input"), "Expected the shared formal in the second selected IF condition.");
+      assert(conditionText().includes("Second input"), "Expected the second formal in the second selected IF condition.");
+      await editTemplate(table, "Shared input", "Shared via Template");
+      await editTemplate(table, "Second input", "Second via Template");
+      table = await templateTab(14);
+      assert(findTemplateCellIncluding(table, "Shared via Template"), "Expected Template edit for the shared formal in the second source.");
+      assert(findTemplateCellIncluding(table, "Second via Template"), "Expected Template edit for the second formal.");
+
+      table = await templateTab(13);
+      assert(findTemplateCellIncluding(table, "First via Data"), "Expected first source description to remain isolated.");
+      assert(findTemplateCellIncluding(table, "Shared via Data"), "Expected the first source shared description to remain isolated.");
+      assert(!findTemplateCellIncluding(table, "Shared via Template"), "Expected the second source shared edit not to bleed into the first source.");
+      assert(!findTemplateCellIncluding(table, "Second via Template"), "Expected second source Template edit not to bleed into the first source.");
+
+      table = await templateTab(14);
+      await editTemplate(table, "Second via Template", "");
+      await editTemplate(table, "Shared via Template", "");
+      table = await templateTab(14);
+      assert(findTemplateCellIncluding(table, "Second input"), "Expected Template clear to restore the second formal description.");
+      assert(findTemplateCellIncluding(table, "Shared input"), "Expected Template clear to restore the shared formal description.");
+      await dataTab(14);
+      await clearData("id");
+      await dataTab(13);
+      assert.strictEqual(dataRow("id").querySelector('[data-column="effective-description"]').textContent.trim(), "Shared via Data");
+      assert(dataRow("extra").querySelector('[data-column="effective-description"]').textContent.includes("First via Data"));
+      await clearData("id");
+      assert.strictEqual(dataRow("id").querySelector('[data-column="effective-description"]').textContent.trim(), "Shared input");
+      await clearData("extra");
+      assert.strictEqual(dataRow("extra").querySelector('[data-column="effective-description"]').textContent.trim(), "First input");
+    } finally {
+      dom.window.close();
+    }
+  });
   await t.test("literal, expression and omitted method arguments leave the formal local in both tabs", async () => {
     const dom = await renderFixture([
       'DATA postal TYPE i. "Postal code',

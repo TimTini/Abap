@@ -2715,9 +2715,9 @@
       form: staticExternalCall ? staticExternalCall[1] : (map.form || ""),
       program: map.program || (staticExternalCall ? staticExternalCall[2] : ""),
       ifFound,
-      using: parseArgumentTokens(map.usingRaw || "").map((value) => ({ value })),
-      changing: parseArgumentTokens(map.changingRaw || "").map((value) => ({ value })),
-      tables: parseArgumentTokens(map.tablesRaw || "").map((value) => ({ value }))
+      using: parsePerformArgumentTokens(map.usingRaw || "").map((value) => ({ value })),
+      changing: parsePerformArgumentTokens(map.changingRaw || "").map((value) => ({ value })),
+      tables: parsePerformArgumentTokens(map.tablesRaw || "").map((value) => ({ value }))
     };
     if (map.level) performCall.level = map.level;
     if (/\bON\s+COMMIT\b/i.test(raw || "")) performCall.onCommit = true;
@@ -5225,12 +5225,13 @@
     }
   }
 
-  function collectResolvedExpressionDecls(expression, context) {
+  function collectResolvedExpressionDecls(expression, context, resolveFallback, options) {
     const refs = [];
     const decls = [];
     const seenDecls = new Set();
-    for (const candidateRef of extractIdentifierCandidatesFromExpression(expression)) {
-      const candidateDecl = resolveDecl(candidateRef, context);
+    for (const candidateRef of extractIdentifierCandidatesFromExpression(expression, options)) {
+      const candidateDecl = resolveDecl(candidateRef, context)
+        || (typeof resolveFallback === "function" ? resolveFallback(candidateRef) : null);
       if (!candidateDecl) continue;
       const key = `${String(candidateDecl.scopeId ?? "")}:${String(candidateDecl.objectType || "")}:${String(candidateDecl.name || candidateRef).toUpperCase()}`;
       if (seenDecls.has(key)) continue;
@@ -5440,7 +5441,9 @@
   function annotateNamedCallExtras(call, context) {
     for (const section of ["exporting", "importing", "changing", "receiving", "tables", "exceptions", "positional"]) {
       for (const entry of call[section] || []) {
-        const bindings = collectResolvedExpressionDecls(entry.value, context);
+        const bindings = collectResolvedExpressionDecls(entry.value, context, (candidateRef) => (
+          buildPerformFormParamFieldDecl(candidateRef, context)
+        ), { includeCallIdentifiers: true });
         let ref = extractFirstIdentifierFromExpression(entry.value);
         let decl = ref && (resolveDecl(ref, context) || buildPerformFormParamFieldDecl(ref, context));
         if (!ref && bindings.refs.length) {
@@ -5468,12 +5471,26 @@
         if (!entry || !entry.value) {
           continue;
         }
-        const ref = extractFirstIdentifierFromExpression(entry.value);
-        if (!ref) {
+        const bindings = collectResolvedExpressionDecls(entry.value, context, (candidateRef) => (
+          buildPerformFormParamFieldDecl(candidateRef, context)
+        ));
+        let ref = extractFirstIdentifierFromExpression(entry.value);
+        let decl = ref
+          ? (resolveDecl(ref, context) || buildPerformFormParamFieldDecl(ref, context))
+          : null;
+        if (!decl && bindings.decls.length) {
+          ref = bindings.refs[0];
+          decl = bindings.decls[0];
+        }
+        if (!ref && !bindings.decls.length) {
           continue;
         }
         entry.valueRef = ref;
-        entry.valueDecl = resolveDecl(ref, context) || buildPerformFormParamFieldDecl(ref, context);
+        entry.valueDecl = decl;
+        if (bindings.decls.length > 1 || (!decl && bindings.decls.length)) {
+          entry.decls = bindings.decls;
+          entry.declRefs = bindings.refs;
+        }
       }
     }
 
@@ -5921,7 +5938,14 @@
         || (previous === ">" && String(previousPrevious || "").endsWith("-"))) {
         continue;
       }
-      if (next === "(") {
+      // In ABAP a substring length is enclosed without spaces: text(len) or text+off(len).
+      const lengthToken = tokens[index + 2];
+      const closingParen = tokens[index + 3];
+      const hasSubstringLength = next === "(" && token.offsetEnd === tokens[index + 1].offsetStart
+        && lengthToken && tokens[index + 1].offsetEnd === lengthToken.offsetStart
+        && (["identifier", "number"].includes(lengthToken.kind) || lengthToken.raw === "*")
+        && closingParen?.raw === ")" && lengthToken.offsetEnd === closingParen.offsetStart;
+      if (next === "(" && !hasSubstringLength) {
         continue;
       }
       if (next === "=" && ["(", ",", ":"].includes(previous)) {
@@ -6179,6 +6203,34 @@
 
     const tokens = tokenize(`${trimmed}.`);
     return tokens.map((token) => token.raw).filter(Boolean);
+  }
+
+  function parsePerformArgumentTokens(segmentRaw) {
+    const trimmed = String(segmentRaw || "").trim();
+    if (!trimmed) {
+      return [];
+    }
+
+    const tokens = lexAbapSource(trimmed).tokens.filter((token) => token.kind !== "comment");
+    const argumentsList = [];
+    let groupStart = -1;
+    let nesting = 0;
+    for (let index = 0; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      const previous = tokens[index - 1];
+      const separated = previous && previous.offsetEnd < token.offsetStart;
+      if (groupStart >= 0 && separated && nesting === 0) {
+        argumentsList.push(trimmed.slice(groupStart, previous.offsetEnd).trim());
+        groupStart = -1;
+      }
+      if (groupStart < 0) groupStart = token.offsetStart;
+      if (["(", "[", "{"].includes(token.raw)) nesting++;
+      else if ([")", "]", "}"].includes(token.raw)) nesting = Math.max(0, nesting - 1);
+    }
+    if (groupStart >= 0 && tokens.length) {
+      argumentsList.push(trimmed.slice(groupStart, tokens.at(-1).offsetEnd).trim());
+    }
+    return argumentsList;
   }
 
   function parseAssignments(segmentRaw) {

@@ -119,6 +119,43 @@ test("a named argument does not bind the omitted importing parameter", () => {
   ]);
 });
 
+test("named CALL METHOD/FUNCTION exporting args retain every declaration in compound expressions", () => {
+  const result = parse([
+    "FORM forward USING p_left TYPE i p_right TYPE i.",
+    "  CALL METHOD lcl=>run EXPORTING iv_value = p_left-component + p_right-component.",
+    "  CALL FUNCTION 'Z_FORWARD' EXPORTING iv_value = p_left-component + p_right-component.",
+    "ENDFORM."
+  ].join("\n"));
+
+  const form = result.objects[0];
+  const method = form.children[0].extras.callMethod;
+  const func = form.children[1].extras.callFunction;
+  const names = (entry) => entry.decls.map((decl) => decl.name);
+
+  assert.deepEqual(names(method.exporting[0]), ["p_left-component", "p_right-component"]);
+  assert.deepEqual(names(func.exporting[0]), ["p_left-component", "p_right-component"]);
+});
+
+test("computed named actuals do not trace the called formal to a FORM parameter", () => {
+  const result = parse([
+    "CLASS lcl DEFINITION.",
+    "PUBLIC SECTION.",
+    "CLASS-METHODS run IMPORTING iv_value TYPE i.",
+    "ENDCLASS.",
+    "CLASS lcl IMPLEMENTATION.",
+    "METHOD run.",
+    "ENDMETHOD.",
+    "ENDCLASS.",
+    "FORM forward USING p_left TYPE i p_right TYPE i.",
+    "  CALL METHOD lcl=>run EXPORTING iv_value = p_left + p_right.",
+    "ENDFORM."
+  ].join("\n"));
+
+  const formal = result.decls.find(decl => decl.objectType === "METHOD_PARAM" && decl.name === "iv_value");
+  assert.ok(formal);
+  assert.deepEqual(formal.originDecls || [], []);
+});
+
 test("ambiguous local method bodies do not invent a source key", () => {
   const result = parse([
     "CLASS lcl_demo DEFINITION.",
