@@ -5,6 +5,9 @@ const { defineFocusedTest, getRequestedFocus } = require("./helpers/test-focus")
 const {
   assert,
   assertViewerFixtureDirectoriesStayInSync,
+  findDataDeclGroup,
+  findDataDeclRow,
+  findDataDeclTechnicalIdLine,
   findTemplateCellByText,
   installVirtualLayoutMock,
   openTemplateCellDescriptionTab,
@@ -480,6 +483,163 @@ async function assertDescriptionSaveAndClearPreserveTemplateCellAnchor() {
   }
 }
 
+async function assertDeclarationPreviewUsesSharedTooltipAcrossSourceAndData() {
+  const source = [
+    "DATA first TYPE string. DATA pd_zip TYPE string.",
+    "WRITE pd_zip."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  const { window } = dom;
+  const { els, state, services } = window.AbapViewerRuntime;
+  const popup = window.document.getElementById("declarationPreview");
+  assert(popup, "Expected the shared declaration preview element.");
+  assert.strictEqual(popup.getAttribute("role"), "tooltip", "Expected the declaration preview to be a tooltip.");
+  assert.strictEqual(popup.id, "declarationPreview", "Expected the tooltip id to remain on the tooltip itself.");
+  assert(popup.hidden, "Expected the declaration preview to start hidden.");
+
+  const decl = state.data && state.data.decls
+    ? state.data.decls.find((item) => String(item && item.name || "").toUpperCase() === "PD_ZIP")
+    : null;
+  assert(decl, "Expected the PD_ZIP declaration in the parsed Data model.");
+  assert(services && services.uiNavigation, "Expected the shared UI navigation service.");
+  assert.strictEqual(typeof services.uiNavigation.showDeclarationPreview, "function", "Expected the shared preview API.");
+
+  services.uiNavigation.showDeclarationPreview(
+    { top: 12, right: 180, bottom: 32, left: 80, width: 100, height: 20 },
+    decl,
+    "PD_ZIP"
+  );
+  assert.strictEqual(popup.hidden, false, "Expected showDeclarationPreview to reveal the shared tooltip.");
+  assert(String(popup.textContent || "").toUpperCase().includes("PD_ZIP"), "Expected the preview to include the technical ID.");
+
+  els.rightTabDescBtn.click();
+  await settleViewerUi(window);
+  const rowGroup = findDataDeclGroup(els, "GLOBAL");
+  const row = findDataDeclRow(rowGroup, "PD_ZIP");
+  assert(row, "Expected PD_ZIP in the Data technical-ID table.");
+  const idLine = findDataDeclTechnicalIdLine(row);
+  assert(idLine, "Expected a focusable/hoverable Data technical-ID line.");
+
+  idLine.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: true, clientX: 100, clientY: 20 }));
+  assert.strictEqual(popup.hidden, false, "Expected hovering the Data technical ID to keep the shared tooltip visible.");
+  assert(String(popup.textContent || "").toUpperCase().includes("PD_ZIP"), "Expected Data hover to show PD_ZIP, not stale text.");
+
+  idLine.dispatchEvent(new window.FocusEvent("blur", { bubbles: true }));
+  assert(popup.hidden, "Expected leaving the Data technical ID to hide the preview.");
+
+  services.uiNavigation.showDeclarationPreview(
+    { top: 40, right: 220, bottom: 60, left: 90, width: 130, height: 20 },
+    decl,
+    "stale label"
+  );
+  assert.strictEqual(popup.hidden, false, "Expected the preview to reopen for stale-text reset coverage.");
+  window.document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert(popup.hidden, "Expected Escape to hide the declaration preview.");
+
+  els.inputText.value = [
+    "DATA first TYPE string. DATA second TYPE string.",
+    "WRITE second."
+  ].join("\n");
+  els.parseBtn.click();
+  await settleViewerUi(window, 8);
+  assert(popup.hidden, "Expected switching source and rendering to clear stale preview text.");
+
+  const switchedGroup = findDataDeclGroup(els, "GLOBAL");
+  const firstRow = findDataDeclRow(switchedGroup, "FIRST");
+  const secondRow = findDataDeclRow(switchedGroup, "SECOND");
+  assert(firstRow && secondRow, "Expected both same-line declarations after switching source.");
+  const firstIdLine = findDataDeclTechnicalIdLine(firstRow);
+  const secondIdLine = findDataDeclTechnicalIdLine(secondRow);
+  firstIdLine.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: true }));
+  assert(String(popup.textContent || "").toUpperCase().includes("FIRST"), "Expected same-line FIRST hover to identify FIRST.");
+  secondIdLine.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: true }));
+  assert(String(popup.textContent || "").toUpperCase().includes("SECOND"), "Expected same-line SECOND hover to replace FIRST, not append stale text.");
+
+  dom.window.close();
+}
+
+async function assertSourceHoverFollowsSelectedPerformSource() {
+  const source = [
+    "DATA: BEGIN OF ls_order, zip TYPE string, END OF ls_order.",
+    "DATA: BEGIN OF ls_customer, city TYPE string, zip TYPE string, END OF ls_customer.",
+    "PERFORM: show USING ls_order-zip, show USING ls_customer-zip.",
+    "FORM show USING pd_zip TYPE string.",
+    "  WRITE pd_zip.",
+    "ENDFORM.",
+    "DATA zip TYPE string.",
+    "IF ls_order-zip = zip.", "ENDIF."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  const { window } = dom;
+  const { els } = window.AbapViewerRuntime;
+  const popup = window.document.getElementById("declarationPreview");
+  const input = els.inputText;
+
+  Object.defineProperty(window.HTMLCanvasElement.prototype, "getContext", {
+    configurable: true,
+    value: () => ({ measureText: () => ({ width: 7.8 }) })
+  });
+  Object.defineProperty(input, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({ left: 0, top: 0, right: 1000, bottom: 500, width: 1000, height: 500 })
+  });
+  Object.defineProperty(input, "scrollWidth", { configurable: true, value: 2000 });
+  Object.defineProperty(input, "scrollHeight", { configurable: true, value: 1000 });
+
+  els.rightTabDescBtn.click();
+  await settleViewerUi(window);
+  const sourceSelect = els.declDescTable.querySelector("select.data-perform-source-select");
+  assert(sourceSelect && sourceSelect.options.length === 2, "Expected both caller sources in the FORM source selector.");
+
+  const hoverToken = (line, column) => {
+    input.dispatchEvent(new window.MouseEvent("pointermove", {
+      bubbles: true,
+      clientX: 10 + ((column - 1) * 7.8) + 1,
+      clientY: 10 + ((line - 1) * 18) + 1
+    }));
+  };
+
+  sourceSelect.value = sourceSelect.options[0].value;
+  sourceSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await settleViewerUi(window);
+  hoverToken(5, 9);
+  await settleViewerUi(window);
+  assert.strictEqual(popup.hidden, false, "Expected physical source hover to show the declaration preview.");
+  assert.strictEqual(
+    popup.querySelector("strong")?.textContent,
+    "pd_zip ← ls_order-zip",
+    "Expected the first caller trace in the preview heading."
+  );
+  assert(
+    popup.querySelector("mark")?.textContent.trim() === "zip TYPE string",
+    "Expected the first same-line field range, not the neighboring ls_customer field."
+  );
+
+  sourceSelect.value = sourceSelect.options[1].value;
+  sourceSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await settleViewerUi(window);
+  hoverToken(5, 9);
+  await settleViewerUi(window);
+  assert.strictEqual(
+    popup.querySelector("strong")?.textContent,
+    "pd_zip ← ls_customer-zip",
+    "Expected repeating the same physical hover after source switch to update the caller trace."
+  );
+  assert(
+    popup.querySelector("mark")?.textContent.trim() === "zip TYPE string",
+    "Expected the second same-line field range after source switch."
+  );
+
+  assert.strictEqual(popup.querySelector("mark").parentElement.firstChild.textContent, "2");
+  hoverToken(8, 19);
+  assert.strictEqual(popup.querySelector("strong").textContent, "zip");
+  input.value = source.replace("WRITE pd_zip.", "WRITE stale.");
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert(popup.hidden, "Expected editing the textarea before Render to clear stale source preview text.");
+
+  dom.window.close();
+}
+
 defineFocusedTest(test, "viewer scroll navigation contracts", ["scroll-navigation"], async (t) => {
 assertViewerFixtureDirectoriesStayInSync();
 
@@ -509,6 +669,13 @@ assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("description save and clear preserve template cell anchor", async () => {
     await assertDescriptionSaveAndClearPreserveTemplateCellAnchor();
+  });
+
+  await t.test("declaration preview uses one shared tooltip across source and Data", async () => {
+    await assertDeclarationPreviewUsesSharedTooltipAcrossSourceAndData();
+  });
+  await t.test("source hover follows the selected caller and same-line range", async () => {
+    await assertSourceHoverFollowsSelectedPerformSource();
   });
 });
 
@@ -542,6 +709,19 @@ if (getRequestedFocus() === "scroll-geometry") {
 
     await t.test("blank viewport fallback uses logical anchor", async () => {
       await assertBlankViewportFallbackUsesLogicalAnchor();
+    });
+  });
+}
+
+if (getRequestedFocus() === "declaration-preview-hover") {
+  defineFocusedTest(test, "declaration preview hover contract", ["declaration-preview-hover"], async (t) => {
+    assertViewerFixtureDirectoriesStayInSync();
+
+    await t.test("declaration preview uses one shared tooltip across source and Data", async () => {
+      await assertDeclarationPreviewUsesSharedTooltipAcrossSourceAndData();
+    });
+    await t.test("source hover follows the selected caller and same-line range", async () => {
+      await assertSourceHoverFollowsSelectedPerformSource();
     });
   });
 }

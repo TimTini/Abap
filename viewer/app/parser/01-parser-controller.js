@@ -822,6 +822,8 @@
 
 
   function parseFromTextarea(fileName) {
+    state.parsedAbapSource = null;
+    runtime.services.uiNavigation.hideDeclarationPreview();
     const content = els.inputText.value || "";
     const trimmed = content.trim();
     const isJsonInput = (trimmed.startsWith("{") || trimmed.startsWith("[")) && trimmed.length > 1;
@@ -860,6 +862,7 @@
       }
     }
 
+    if (!isJsonInput) state.parsedAbapSource = content;
     augmentSyntheticStructFieldDecls(state.data);
     rebuildConstantInitializerIndex(state.data);
     if (migrateScopedDescriptionOverrides(state.data && state.data.decls)) {

@@ -94,6 +94,7 @@ const els = {
     constantInitializers: new Map(),
     activeEdit: null,
     inputLineOffsets: [],
+    parsedAbapSource: null,
     settings: null,
     layoutLeftPane: 48,
     templateVirtual: {

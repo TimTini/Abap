@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.03-r116">
-  <meta name="abap-viewer-updated-at" content="2026-12-03T18:29:38+07:00">
-  <meta name="abap-viewer-updated-note" content="Share field descriptions across all calls that resolve to the same declaration.">
+  <meta name="abap-viewer-version" content="v2026.12.04-r117">
+  <meta name="abap-viewer-updated-at" content="2026-12-04T00:21:12+07:00">
+  <meta name="abap-viewer-updated-note" content="Hover over ABAP variables or Data technical IDs to preview their declarations for the selected caller.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -185,6 +185,8 @@
     </div>
   </div>
 
+  <aside id="declarationPreview" role="tooltip" hidden></aside>
+
   <script src="../shared/abap-parser.js" defer></script>
   <!-- abap-parser-configs:start -->
   <script src="./configs.generated.js" defer></script>
@@ -199,6 +201,7 @@
   <script src="./app/template/01-path-resolver.js" defer></script>
   <script src="./app/template/02-form-editor.js" defer></script>
   <script src="./app/ui/01-navigation.js" defer></script>
+  <script src="./app/ui/02-source-hover.js" defer></script>
   <script src="./app/parser/01-parser-controller.js" defer></script>
   <script src="./app/bootstrap/01-bootstrap.js" defer></script>
   <script src="./app.js" defer></script>

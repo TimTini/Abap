@@ -93,3 +93,9 @@
 - Chromium chạy 18 bước cho mỗi fixture (seed 117). Test resolver duyệt 32 trạng thái gồm hai nguồn và 16 tổ hợp mô tả của bốn field. Cả hai cách kiểm đều giữ đúng field gốc theo scope và đường dẫn thành phần.
 - Build độc lập bằng scripts/build-inline-viewer.py cho HTML trùng từng byte với viewer/index.inline.html (r116). Đã mở chính bản build này trong Chromium offline và chạy lại chuỗi sửa/xóa với hai đường dẫn lồng nhau.
 - Kết quả cuối: npm run test:fast đạt 329/329 và npm test đạt 339/339.
+
+## Xem khai báo khi rê chuột — r117
+- Mục tiêu: rê lên biến trong ABAP hoặc Technical ID ở Data để xem đoạn code khai báo gốc theo nguồn đang chọn. Popup dùng cùng mô hình trace với Data và phạm vi cột của parser. Không hiển thị source đã cũ sau khi sửa input hoặc dán JSON.
+- Ca kiểm: WRITE pd_zip trong FORM nhận lần lượt ls_order-zip và ls_customer-zip; đổi nguồn, kiểm dòng/cột, Escape, sửa input trước Render và dựng lại HTML offline.
+- Chromium offline ở 1600 px và 390 px, seed 117: đổi nơi gọi 10 lượt trên mỗi kích thước. Rê vào pd_zip hoặc focus Technical ID đều trỏ về đúng tên và đúng đoạn zip TYPE string, kể cả khi city nằm cùng dòng. Escape và sửa input trước Render đều ẩn popup. Đã kiểm font JetBrains Mono tải từ HTML, popup nằm trong viewport, không phát sinh request HTTP(S).
+- Kiểm hồi quy: fast 329/329, full 341/341; runtime và build-inline --check đạt trên r117. IF ls_order-zip = zip phân biệt field và biến độc lập ở vế phải.

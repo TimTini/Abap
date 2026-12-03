@@ -21,8 +21,65 @@
   const renderTemplatePreview = runtime.requireServiceMethod("template", "renderTemplatePreview");
   const start = runtime.requireServiceMethod("bootstrap", "start");
 
+  const preview = document.getElementById("declarationPreview");
+  function hideDeclarationPreview() {
+    preview.hidden = true;
+  }
+
+  function showDeclarationPreview(anchor, decl, label) {
+    const source = state.parsedAbapSource;
+    const line = runtime.services.descriptions.getDataCatalogJumpLine(decl);
+    const offsets = state.inputLineOffsets;
+    if (!source || source !== els.inputText.value || !line || line > offsets.length) {
+      hideDeclarationPreview();
+      return;
+    }
+    const heading = document.createElement("strong");
+    heading.textContent = label || decl.name;
+    const snippet = document.createElement("pre");
+    const range = decl.synthetic ? decl.structSourceRange : decl.sourceRange;
+    for (let n = Math.max(1, line - 2); n <= Math.min(offsets.length, line + 2); n++) {
+      const text = source.slice(offsets[n - 1], n < offsets.length ? offsets[n] - 1 : source.length);
+      const row = document.createElement("div");
+      const number = document.createElement("span");
+      number.className = "preview-line-number";
+      number.textContent = n;
+      row.append(number);
+      if (n === line) {
+        const segment = !range && Number.isInteger(decl.segmentIndex)
+          ? getSegmentRangeForLine(text, decl.segmentIndex) : null;
+        const start = range?.lineStart === n ? range.columnStart - 1 : (segment?.start ?? 0);
+        const end = range?.lineEnd === n ? range.columnEnd - 1 : (segment?.end ?? text.length);
+        const mark = document.createElement("mark");
+        mark.textContent = text.slice(start, end);
+        row.append(text.slice(0, start), mark, text.slice(end));
+      } else {
+        row.append(text);
+      }
+      snippet.append(row);
+    }
+    preview.replaceChildren(heading, snippet);
+    preview.hidden = false;
+    const highlighted = snippet.querySelector("mark");
+    if (highlighted && highlighted.getBoundingClientRect().right > snippet.getBoundingClientRect().right) {
+      snippet.scrollLeft = highlighted.getBoundingClientRect().left - snippet.getBoundingClientRect().left;
+    }
+    const { width, height } = preview.getBoundingClientRect();
+    preview.style.left = Math.max(4, Math.min(anchor.left, global.innerWidth - width - 4)) + "px";
+    const below = anchor.bottom + 6;
+    preview.style.top = Math.max(4, below + height <= global.innerHeight ? below : anchor.top - height - 6) + "px";
+  }
+
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") hideDeclarationPreview();
+  });
+  document.addEventListener("pointerdown", hideDeclarationPreview, true);
+  document.addEventListener("input", hideDeclarationPreview, true);
+  document.addEventListener("scroll", hideDeclarationPreview, true);
+  global.addEventListener("resize", hideDeclarationPreview);
 
   function renderActiveRightPanel() {
+    hideDeclarationPreview();
     if (state.rightTab === "descriptions") {
       renderDeclDescPanelUi();
       return;
@@ -40,6 +97,7 @@
 
 
   function setRightTab(nextTab) {
+    hideDeclarationPreview();
     const tab = nextTab === "descriptions" ? "descriptions" : "template";
     state.rightTab = tab;
 
@@ -390,6 +448,8 @@
     }
   }
   runtime.registerService("uiNavigation", {
+    showDeclarationPreview,
+    hideDeclarationPreview,
     renderActiveRightPanel,
     refreshRightPanelAfterStateChange,
     setRightTab,

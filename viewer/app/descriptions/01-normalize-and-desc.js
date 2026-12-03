@@ -578,11 +578,25 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         const idLine = document.createElement("div");
         idLine.textContent = row.techName || "";
         const title = buildDeclTitle(row.editDecl);
-        if (title) {
+        if (title && (!row.jumpLine || !state.parsedAbapSource)) {
           idLine.title = title;
         }
         if (row.jumpLine > 0) {
           idLine.style.cursor = "pointer";
+          idLine.tabIndex = 0;
+          const showPreview = () => {
+            runtime.services.uiNavigation.showDeclarationPreview(
+              idLine.getBoundingClientRect(), row.editDecl, row.traceText.includes("←") ? row.traceText : row.techName
+            );
+          };
+          idLine.addEventListener("mouseenter", showPreview);
+          idLine.addEventListener("focus", showPreview);
+          idLine.addEventListener("mouseleave", () => runtime.services.uiNavigation.hideDeclarationPreview());
+          idLine.addEventListener("blur", () => runtime.services.uiNavigation.hideDeclarationPreview());
+          idLine.setAttribute("aria-describedby", "declarationPreview");
+          idLine.addEventListener("keydown", ev => {
+            if (ev.key === "Enter") idLine.click();
+          });
           idLine.addEventListener("click", (ev) => {
             ev.stopPropagation();
             const segmentIndex = Number.isFinite(Number(row.editDecl.segmentIndex))
@@ -2420,6 +2434,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return resolveValueLevelTechId(value);
   }
   runtime.registerService("descriptions", {
+    buildDataCatalogTraceModel,
+    getDataCatalogJumpLine,
     getNamedCallTrace,
     renderDeclDescPanelUi,
     getDeclKey,

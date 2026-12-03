@@ -23,7 +23,7 @@ const entries = [
   { file: "tests/viewer-contracts.data.test.js", suites: ["viewer", "contracts", "fast", "full"], labels: ["data-catalog", "output-removal"] },
   { file: "tests/viewer-contracts.sap-coverage.test.js", suites: ["viewer", "contracts", "fast", "full"], labels: ["sap-viewer-coverage"] },
   { file: "tests/viewer-contracts.calls.test.js", suites: ["viewer", "contracts", "fast", "full"], labels: ["call-method-template"] },
-  { file: "tests/viewer-contracts.navigation.test.js", suites: ["viewer", "contracts", "full"], labels: ["scroll-navigation", "scroll-manual-takeover", "scroll-range-coverage", "scroll-geometry"] },
+  { file: "tests/viewer-contracts.navigation.test.js", suites: ["viewer", "contracts", "full"], labels: ["scroll-navigation", "scroll-manual-takeover", "scroll-range-coverage", "scroll-geometry", "declaration-preview-hover"] },
   { file: "tests/run.contracts.test.js", suites: ["contracts", "fast", "full"], labels: ["runner"] }
 ];
 

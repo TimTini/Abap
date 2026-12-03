@@ -41,6 +41,34 @@
   font-weight: 700;
 }
 .fc #inputText { font-family: var(--fc-mono); }
+#declarationPreview {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(76ch, calc(100vw - 8px));
+  box-sizing: border-box;
+  padding: 8px 12px;
+  pointer-events: none;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--fc-surface);
+  border: 1px solid var(--fc-border);
+  border-radius: 3px;
+  box-shadow: 0 4px 18px #0008;
+  font: 13px/1.5 var(--fc-mono);
+}
+#declarationPreview strong { overflow-wrap: anywhere; }
+#declarationPreview pre { margin: 5px 0 0; overflow: hidden; font: inherit; }
+#declarationPreview mark {
+  background: var(--fc-info);
+  color: var(--fc-bg);
+}
+#declarationPreview .preview-line-number {
+  display: inline-block;
+  min-width: 3ch;
+  margin-right: 1ch;
+  color: var(--fc-muted);
+  text-align: right;
+}
 .fc :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

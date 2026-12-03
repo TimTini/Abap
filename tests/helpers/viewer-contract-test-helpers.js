@@ -166,6 +166,12 @@ function findDataDeclRow(group, declName) {
     .find((row) => String(row.getAttribute("data-decl-name") || "").trim().toUpperCase() === expectedName);
 }
 
+function findDataDeclTechnicalIdLine(row) {
+  return row && row.cells && row.cells[1]
+    ? row.cells[1].querySelector("div > div")
+    : null;
+}
+
 async function settleViewerUi(window, ticks = 6) {
   for (let index = 0; index < ticks; index += 1) {
     await waitForViewerUi(window);
@@ -308,6 +314,7 @@ module.exports = {
   filterDiffsByAllowedPaths,
   findDataDeclGroup,
   findDataDeclRow,
+  findDataDeclTechnicalIdLine,
   findTemplateCellByText,
   findVisibleConfigExportModal,
   findVisibleTemplateConfigPage,
