@@ -207,7 +207,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     const rootDecl = selectDataCatalogRootDecl(traceDecls);
     if (!rootDecl) {
       return {
-        editDecl: decl,
+        editDecl: cloneDeclWithPerformChainOverride(decl, bindingContext, decl),
         traceText: "No root binding"
       };
     }
@@ -894,22 +894,64 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return currentChanged || legacyChanged;
   }
 
+  function resolvedCallRootKey(binding, formal) {
+    const chain = binding?.byParamUpper?.get(getDataCatalogPerformParamUpper(formal));
+    const base = selectDataCatalogRootDecl(chain);
+    const root = base && isStructFieldDecl(formal) ? projectPerformTraceField(base, formal) : base;
+    return getDeclKey(root);
+  }
+
   function migrateSampleCallOverrides(overrides, registry) {
-    const scopes = registry?.legacySampleScopes;
-    if (!scopes?.size) return false;
-    let changed = false;
-    for (const oldKey of Object.keys(overrides)) {
-      if (!oldKey.startsWith("PERFORM_CHAIN:")) continue;
-      const separator = oldKey.lastIndexOf(":");
-      const scope = scopes.get(oldKey.slice("PERFORM_CHAIN:".length, separator));
-      if (!scope) continue;
-      const key = `PERFORM_CHAIN:${scope}${oldKey.slice(separator)}`;
-      if (oldKey === key) continue;
-      if (!Object.prototype.hasOwnProperty.call(overrides, key)) overrides[key] = overrides[oldKey];
-      delete overrides[oldKey];
-      changed = true;
+    const prefix = "PERFORM_CHAIN:";
+    const keys = Object.keys(overrides || {}).filter(key => key.startsWith(prefix));
+    if (!keys.length || !registry?.candidateByKey?.size) return false;
+
+    const candidates = new Map();
+    for (const candidate of registry.candidateByKey.values()) {
+      const scope = candidate.sourceScope;
+      candidates.set(scope, candidates.has(scope) ? null : candidate);
     }
-    return changed;
+    const formals = new Map();
+    for (const decl of state.data?.decls || []) {
+      const key = getPerformFormalParamKey(decl);
+      if (key) formals.set(key, decl);
+    }
+    const groups = new Map();
+    for (const oldKey of keys) {
+      const separator = oldKey.lastIndexOf(":");
+      const scope = oldKey.slice(prefix.length, separator);
+      const current = registry.legacySampleScopes?.get(scope) || scope;
+      const candidate = candidates.get(current);
+      const formal = formals.get(oldKey.slice(separator + 1));
+      if (!candidate || !formal) continue;
+      const procedure = candidate.procedureKind === "FORM"
+        ? "FORM:" + candidate.procedureKey : candidate.procedureKey;
+      if (normalizeKeyToken(formal.scopeLabel).replace(/^METHODSIG:/, "METHOD:") !== procedure) continue;
+      const target = resolvedCallRootKey(candidate.bindingContext, formal)
+        || prefix + current + oldKey.slice(separator);
+      if (target === oldKey) continue;
+      if (!groups.has(target)) groups.set(target, []);
+      groups.get(target).push(oldKey);
+    }
+    for (const [target, oldKeys] of groups) {
+      const signature = key => JSON.stringify(normalizeDescOverrideEntry(overrides[key]));
+      const first = signature(oldKeys[0]);
+      if (!Object.hasOwn(overrides, target) && oldKeys.every(key => signature(key) === first)) {
+        overrides[target] = overrides[oldKeys[0]];
+      }
+      for (const key of oldKeys) {
+        if (!Object.hasOwn(overrides, target) || signature(key) !== signature(target)) {
+          // Keep disagreements exportable without reapplying them after Clear.
+          let archived = "LEGACY_" + key;
+          while (Object.hasOwn(overrides, archived) && signature(archived) !== signature(key)) {
+            archived += "_";
+          }
+          overrides[archived] = overrides[key];
+        }
+        delete overrides[key];
+      }
+    }
+    return groups.size > 0;
   }
 
   function getDeclOverrideLookupKeys(decl) {
@@ -922,9 +964,11 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       keys.push(key);
     };
 
-    if (decl && typeof decl === "object") {
-      pushKey(decl.__abapPerformChainOverrideKey);
+    const traceKey = decl?.__abapPerformChainOverrideKey;
+    if (traceKey && !traceKey.startsWith("PERFORM_CHAIN:") && traceKey !== getDeclKey(decl)) {
+      return [traceKey];
     }
+    pushKey(traceKey);
 
     if (isPathDeclForOverrideKey(decl)) {
       for (const key of getPathDeclOverrideLookupKeys(decl)) {
@@ -988,7 +1032,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     if (!decl || typeof decl !== "object") {
       return decl;
     }
-    const chainKey = buildPerformChainOverrideKey(ownerContext, formalDecl);
+    const binding = ownerContext?.__abapPerformTraceBinding || ownerContext;
+    const chainKey = resolvedCallRootKey(binding, formalDecl) || buildPerformChainOverrideKey(ownerContext, formalDecl);
     if (!chainKey) {
       return decl;
     }
@@ -1487,7 +1532,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
 
     state.activeEdit = editMode === "structField"
-      ? { mode: "structField", structKey, itemKey }
+      ? { mode: "structField", structKey, itemKey, structValue, itemValue, skipNormalize }
       : { mode: "single", key };
     els.editLabel.textContent = label ? String(label) : "";
 
@@ -1583,16 +1628,14 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       const structStored = stripDeclCategoryPrefix(structTrimmed);
       const itemStored = skipNormalize ? itemTrimmed : stripDeclCategoryPrefix(itemTrimmed);
 
-      if (!structStored) {
-        delete state.descOverrides[structKey];
-      } else {
-        state.descOverrides[structKey] = structStored;
+      if (action !== "clear" && structValue !== state.activeEdit.structValue) {
+        if (structStored) state.descOverrides[structKey] = structStored;
+        else delete state.descOverrides[structKey];
       }
 
-      if (!itemStored) {
-        delete state.descOverrides[itemKey];
-      } else {
-        state.descOverrides[itemKey] = skipNormalize ? { text: itemStored, noNormalize: true } : itemStored;
+      if (action === "clear" || itemValue !== state.activeEdit.itemValue || skipNormalize !== state.activeEdit.skipNormalize) {
+        if (itemStored) state.descOverrides[itemKey] = skipNormalize ? { text: itemStored, noNormalize: true } : itemStored;
+        else delete state.descOverrides[itemKey];
       }
     }
 
@@ -1609,7 +1652,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     if (!key) {
       return;
     }
-    const isScopedPerformChain = String(key).startsWith("PERFORM_CHAIN:");
+    const isScopedPerformChain = Boolean(decl.__abapPerformChainOverrideKey);
     const isStructField = isStructFieldDecl(decl) && !isScopedPerformChain;
 
     const settings = state.settings || DEFAULT_SETTINGS;

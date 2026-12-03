@@ -737,7 +737,7 @@ async function assertFormSourceMultiValueRowsUseRootDescriptions() {
   dom.window.close();
 }
 
-async function assertDataCatalogTracesNestedPerformAndEditsSelectedChain() {
+async function assertDataCatalogTracesNestedPerformAndEditsSharedRoot() {
   const source = [
     "DATA gv_root TYPE string. \"Root description",
     "PERFORM frm_outer USING gv_root.",
@@ -768,26 +768,26 @@ async function assertDataCatalogTracesNestedPerformAndEditsSelectedChain() {
   );
 
   const chainKey = String(innerRow.getAttribute("data-decl-key") || "");
-  assert.match(chainKey, /^PERFORM_CHAIN:/, "Expected traced Data edits to use the selected call-chain key.");
+  assert.strictEqual(chainKey, "GLOBAL:GV_ROOT", "Expected traced Data edits to use the shared root declaration key.");
   innerRow.querySelector('button[data-action="edit-description"]').click();
   await waitForViewerUi(window);
-  els.editDesc.value = "Inner chain only";
+  els.editDesc.value = "Shared root edit";
   els.editSaveBtn.click();
   await waitForViewerUi(window);
-  assert.strictEqual(String(state.descOverrides[chainKey] || ""), "Inner chain only");
+  assert.strictEqual(String(state.descOverrides[chainKey] || ""), "Shared root edit");
 
   innerGroup = findDataDeclGroup(els, "FORM:FRM_INNER");
   innerRow = findDataDeclRow(innerGroup, "iv_inner");
   assert.strictEqual(
     String(innerRow.querySelector('[data-column="effective-description"]')?.textContent || "").trim(),
-    "Inner chain only"
+    "Shared root edit"
   );
 
   els.rightTabTemplateBtn.click();
   await waitForViewerUi(window);
   assert(
-    String(els.templatePreviewOutput.textContent || "").includes("Inner chain only"),
-    "Template must resolve the description saved from Data through the same chain key."
+    String(els.templatePreviewOutput.textContent || "").includes("Shared root edit"),
+    "Template must resolve the description saved from Data through the same root key."
   );
 
   els.rightTabDescBtn.click();
@@ -1602,8 +1602,8 @@ assertViewerFixtureDirectoriesStayInSync();
 defineFocusedTest(test, "viewer data perform trace contracts", ["data-perform-trace"], async (t) => {
 assertViewerFixtureDirectoriesStayInSync();
 
-  await t.test("data catalog traces nested perform and edits selected chain", async () => {
-    await assertDataCatalogTracesNestedPerformAndEditsSelectedChain();
+  await t.test("data catalog traces nested perform and edits shared root", async () => {
+    await assertDataCatalogTracesNestedPerformAndEditsSharedRoot();
   });
 
   await t.test("spaced chained DATA descriptions survive nested PERFORM in Data and Template", async () => {

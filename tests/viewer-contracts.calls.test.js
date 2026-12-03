@@ -55,6 +55,42 @@ defineFocusedTest(test, "Viewer renders multiline and chained method expressions
   }
 });
 
+defineFocusedTest(test, "clearing a root field updates its FORM aliases and preserves the parent and sibling", ["call-method-template"], async () => {
+  const dom = await renderFixture([
+    "DATA: BEGIN OF order_row, price TYPE i, qty TYPE i, END OF order_row.",
+    "PERFORM f USING order_row-price order_row-price order_row-qty.",
+    "FORM f USING pa pb pc.", "IF pa + pb > pc.", "ENDIF.", "ENDFORM."
+  ].join("\n"));
+  const { window } = dom;
+  try {
+    const { els, state } = window.AbapViewerRuntime;
+    state.descOverrides["GLOBAL:ORDER_ROW"] = "Order";
+    state.descOverrides["GLOBAL:ORDER_ROW-QTY"] = "Units";
+    const edit = async () => {
+      els.rightTabDescBtn.click();
+      await waitForViewerUi(window);
+      els.declDescPanel.querySelector('tr[data-decl-name="order_row-price" i] [data-action="edit-description"]').click();
+    };
+    const check = async (price) => {
+      els.rightTabTemplateBtn.click();
+      await waitForViewerUi(window);
+      const table = els.templatePreviewOutput.querySelector('table[data-object-type="IF"]');
+      const cells = getTemplateTableRows(table).flat();
+      assert(cells.includes(`Order-${price} + Order-${price}`), cells.join(" | "));
+      assert(cells.includes("Order-Units"));
+    };
+    await edit();
+    els.editItemDesc.value = "Amount";
+    els.editSaveBtn.click();
+    await check("Amount");
+    await edit();
+    els.editClearBtn.click();
+    await check("price");
+  } finally {
+    window.close();
+  }
+});
+
 defineFocusedTest(test, "PERFORM slice arguments preserve field candidates and callee scope", ["call-method-template"], async () => {
   const dom = await renderFixture([
     'DATA gv_text TYPE string. "Text', 'DATA off TYPE i. "Offset', 'DATA len TYPE i. "Length',

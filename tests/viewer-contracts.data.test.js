@@ -267,7 +267,7 @@ assertViewerFixtureDirectoriesStayInSync();
       dom.window.close();
     }
   });
-  await t.test("reload and config import keep separate descriptions for two calls passing the same field", async () => {
+  await t.test("reload and config import keep one description for aliases sharing the same root", async () => {
     const source = [
       "DATA: BEGIN OF mail,", 'zip TYPE i, "Postal code', "END OF mail.",
       "CLASS lcl DEFINITION.", "PUBLIC SECTION.", "CLASS-METHODS relay IMPORTING code TYPE i.", "ENDCLASS.",
@@ -287,7 +287,7 @@ assertViewerFixtureDirectoriesStayInSync();
       await waitForViewerUi(window);
       return findDataDeclRow(findDataDeclGroup(els, "FUNCTION:Z_HUB"), "id");
     };
-    const check = async window => {
+    const check = async (window, expectedDescription) => {
       const { els } = window.AbapViewerRuntime;
       assert.strictEqual(els.inputText.value, source);
       Object.defineProperty(els.templatePreviewOutput, "clientHeight", { configurable: true, value: 12000 });
@@ -295,26 +295,36 @@ assertViewerFixtureDirectoriesStayInSync();
         const row = await select(window, i);
         assert.strictEqual(row.dataset.lineStart, "2");
         assert.match(row.querySelector('[data-column="trace"]').textContent, /mail-zip/i);
-        assert(row.querySelector('[data-column="effective-description"]').textContent.includes(labels[i]));
+        assert(row.querySelector('[data-column="effective-description"]').textContent.includes(expectedDescription));
         els.rightTabTemplateBtn.click();
         await waitForViewerUi(window);
         const call = Array.from(els.templatePreviewOutput.querySelectorAll('table[data-object-type="CALL_FUNCTION"]'))
           .find(table => table.textContent.includes("Z_END"));
-        assert(call.textContent.includes(labels[i]));
-        assert(!call.textContent.includes(labels[1 - i]));
+        assert(call.textContent.includes(expectedDescription));
       }
     };
     const original = await renderFixture(source);
-    let bundle, stored, tabInput;
+    let bundle, stored, tabInput, expectedDescription;
     try {
       const { window } = original;
       const { els, api } = window.AbapViewerRuntime;
-      for (const [i, label] of labels.entries()) {
-        const row = await select(window, i);
-        row.querySelector('[data-action="edit-description"]').click();
-        els.editDesc.value = label;
-        els.editSaveBtn.click();
-      }
+      const firstRow = await select(window, 0);
+      firstRow.querySelector('[data-action="edit-description"]').click();
+      els.editDesc.value = labels[0];
+      els.editSaveBtn.click();
+      await waitForViewerUi(window);
+
+      const secondRow = await select(window, 1);
+      assert.strictEqual(secondRow.dataset.declKey, firstRow.dataset.declKey);
+      assert(secondRow.querySelector('[data-column="effective-description"]').textContent.includes(labels[0]));
+      secondRow.querySelector('[data-action="edit-description"]').click();
+      els.editDesc.value = labels[1];
+      els.editSaveBtn.click();
+      await waitForViewerUi(window);
+      expectedDescription = labels[1];
+
+      const aliases = JSON.parse(window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.descriptionOverrides));
+      assert.strictEqual(Object.keys(aliases).length, 1, "Expected one stored override for aliases sharing a root.");
       bundle = JSON.parse(JSON.stringify(api.buildViewerConfigBundle(["descriptionOverrides"])));
       stored = window.localStorage.getItem(VIEWER_CONFIG_STORAGE_KEYS.descriptionOverrides);
       tabInput = window.sessionStorage.getItem("abap-viewer.renderedInput");
@@ -324,12 +334,12 @@ assertViewerFixtureDirectoriesStayInSync();
       window.localStorage.setItem(VIEWER_CONFIG_STORAGE_KEYS.descriptionOverrides, stored);
       window.sessionStorage.setItem("abap-viewer.renderedInput", tabInput);
     });
-    try { await check(reload.window); } finally { reload.window.close(); }
+    try { await check(reload.window, expectedDescription); } finally { reload.window.close(); }
 
     const fresh = await renderFixture(source);
     try {
       assert(fresh.window.AbapViewerRuntime.api.importViewerConfigObject(bundle));
-      await check(fresh.window);
+      await check(fresh.window, expectedDescription);
     } finally { fresh.window.close(); }
   });
   await t.test("data catalog groups every source declaration", async () => {
@@ -700,11 +710,11 @@ assertViewerFixtureDirectoriesStayInSync();
       assert(conditionText().includes("First via Data"), "Expected the second formal in the selected IF condition.");
 
       table = await templateTab(14);
-      assert(findTemplateCellIncluding(table, "Shared input"), "Expected the shared field to start from its source-specific description.");
+      assert(findTemplateCellIncluding(table, "Shared via Data"), "Expected the shared field override to follow its root into the second source.");
       assert(!findTemplateCellIncluding(table, "First via Data"), "Expected the first source description not to bleed into the second source.");
-      assert(conditionText().includes("Shared input"), "Expected the shared formal in the second selected IF condition.");
+      assert(conditionText().includes("Shared via Data"), "Expected the shared formal override in the second selected IF condition.");
       assert(conditionText().includes("Second input"), "Expected the second formal in the second selected IF condition.");
-      await editTemplate(table, "Shared input", "Shared via Template");
+      await editTemplate(table, "Shared via Data", "Shared via Template");
       await editTemplate(table, "Second input", "Second via Template");
       table = await templateTab(14);
       assert(findTemplateCellIncluding(table, "Shared via Template"), "Expected Template edit for the shared formal in the second source.");
@@ -712,8 +722,7 @@ assertViewerFixtureDirectoriesStayInSync();
 
       table = await templateTab(13);
       assert(findTemplateCellIncluding(table, "First via Data"), "Expected first source description to remain isolated.");
-      assert(findTemplateCellIncluding(table, "Shared via Data"), "Expected the first source shared description to remain isolated.");
-      assert(!findTemplateCellIncluding(table, "Shared via Template"), "Expected the second source shared edit not to bleed into the first source.");
+      assert(findTemplateCellIncluding(table, "Shared via Template"), "Expected the second source shared edit to follow its root into the first source.");
       assert(!findTemplateCellIncluding(table, "Second via Template"), "Expected second source Template edit not to bleed into the first source.");
 
       table = await templateTab(14);
@@ -723,12 +732,15 @@ assertViewerFixtureDirectoriesStayInSync();
       assert(findTemplateCellIncluding(table, "Second input"), "Expected Template clear to restore the second formal description.");
       assert(findTemplateCellIncluding(table, "Shared input"), "Expected Template clear to restore the shared formal description.");
       await dataTab(14);
-      await clearData("id");
+      await editData("id", "Shared via Data Again");
       await dataTab(13);
-      assert.strictEqual(dataRow("id").querySelector('[data-column="effective-description"]').textContent.trim(), "Shared via Data");
+      assert.strictEqual(dataRow("id").querySelector('[data-column="effective-description"]').textContent.trim(), "Shared via Data Again");
       assert(dataRow("extra").querySelector('[data-column="effective-description"]').textContent.includes("First via Data"));
       await clearData("id");
       assert.strictEqual(dataRow("id").querySelector('[data-column="effective-description"]').textContent.trim(), "Shared input");
+      await dataTab(14);
+      assert.strictEqual(dataRow("id").querySelector('[data-column="effective-description"]').textContent.trim(), "Shared input");
+      await dataTab(13);
       await clearData("extra");
       assert.strictEqual(dataRow("extra").querySelector('[data-column="effective-description"]').textContent.trim(), "First input");
     } finally {

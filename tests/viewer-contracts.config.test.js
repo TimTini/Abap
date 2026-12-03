@@ -786,6 +786,99 @@ async function assertLegacyTemplateImportAddsMissingSpecificConfigs() {
   dom.window.close();
 }
 
+async function assertSavedPerformChainOverridesMigrateSafely() {
+  const sharedSource = [
+    "DATA gv_a TYPE string.",
+    "DATA gv_b TYPE string.",
+    "PERFORM p USING gv_a.",
+    "PERFORM p USING gv_a.",
+    "PERFORM p USING gv_b.",
+    "PERFORM p USING 'literal'.",
+    "FORM p USING iv_value TYPE string.",
+    "  WRITE iv_value.",
+    "ENDFORM."
+  ].join("\n");
+  const dom = await renderFixture(sharedSource);
+  try {
+    const { state, services } = dom.window.AbapViewerRuntime;
+    const descriptions = services.descriptions;
+    const formal = state.data.decls.find((decl) => decl.objectType === "FORM_PARAM");
+    const formalKey = descriptions.getPerformFormalParamKey(formal);
+    const candidates = state.performSourceRegistry.getActiveCandidates("P");
+    const concrete = candidates.filter((candidate) => (
+      candidate.bindingContext?.byParamUpper?.get("IV_VALUE")?.some((decl) => decl.objectType === "DATA")
+    ));
+    const literal = candidates.find((candidate) => !candidate.bindingContext?.byParamUpper?.get("IV_VALUE")?.length);
+    assert.strictEqual(concrete.length, 3, "Expected three source candidates with concrete roots.");
+    assert(literal, "Expected a literal source candidate without a concrete root.");
+
+    const rootKeys = concrete.map((candidate) => descriptions.getDeclOverrideStorageKey(
+      candidate.bindingContext.byParamUpper.get("IV_VALUE").find((decl) => decl.objectType === "DATA")
+    ));
+    const oldKeys = concrete.map((candidate) => `PERFORM_CHAIN:${candidate.sourceScope}:${formalKey}`);
+    const literalKey = `PERFORM_CHAIN:${literal.sourceScope}:${formalKey}`;
+    const unboundKey = "PERFORM_CHAIN:unbound-source:literal-formal";
+    state.descOverrides = {
+      [oldKeys[0]]: "Shared description",
+      [oldKeys[1]]: "Shared description",
+      [oldKeys[2]]: "Other root",
+      [literalKey]: "Literal description",
+      [unboundKey]: "Unbound description"
+    };
+    assert.strictEqual(descriptions.migrateSampleCallOverrides(state.descOverrides, state.performSourceRegistry), true);
+    assert.strictEqual(rootKeys[0], rootKeys[1]);
+    assert.notStrictEqual(rootKeys[0], rootKeys[2]);
+    assert.strictEqual(state.descOverrides[rootKeys[0]], "Shared description");
+    assert.strictEqual(state.descOverrides[rootKeys[2]], "Other root");
+    for (const oldKey of oldKeys) {
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(state.descOverrides, oldKey), false);
+    }
+    assert.strictEqual(state.descOverrides[literalKey], "Literal description");
+    assert.strictEqual(state.descOverrides[unboundKey], "Unbound description");
+  } finally {
+    dom.window.close();
+  }
+
+  const conflictDom = await renderFixture([
+    "DATA gv_root TYPE string.",
+    "PERFORM p USING gv_root.",
+    "PERFORM p USING gv_root.",
+    "FORM p USING iv_value TYPE string.",
+    "  WRITE iv_value.",
+    "ENDFORM."
+  ].join("\n"));
+  try {
+    const { state, services } = conflictDom.window.AbapViewerRuntime;
+    const descriptions = services.descriptions;
+    const formal = state.data.decls.find((decl) => decl.objectType === "FORM_PARAM");
+    const formalKey = descriptions.getPerformFormalParamKey(formal);
+    const candidates = state.performSourceRegistry.getActiveCandidates("P");
+    assert.strictEqual(candidates.length, 2, "Expected two conflicting source candidates.");
+    const oldKeys = candidates.map((candidate) => `PERFORM_CHAIN:${candidate.sourceScope}:${formalKey}`);
+    const root = state.data.decls.find((decl) => decl.objectType === "DATA" && decl.name === "gv_root");
+    const rootKey = descriptions.getDeclOverrideStorageKey(root);
+    state.descOverrides = {
+      [oldKeys[0]]: "First description",
+      [oldKeys[1]]: "Second description",
+      [rootKey]: "Root description"
+    };
+    assert.strictEqual(descriptions.migrateSampleCallOverrides(state.descOverrides, state.performSourceRegistry), true);
+    const inactiveKeys = oldKeys.map((key) => `LEGACY_PERFORM_CHAIN:${key.slice("PERFORM_CHAIN:".length)}`);
+    assert.strictEqual(state.descOverrides[rootKey], "Root description");
+    assert.strictEqual(state.descOverrides[inactiveKeys[0]], "First description");
+    assert.strictEqual(state.descOverrides[inactiveKeys[1]], "Second description");
+    assert.strictEqual(descriptions.getDeclOverrideEntry(root).text, "Root description");
+    delete state.descOverrides[rootKey];
+    assert.strictEqual(
+      descriptions.getDeclOverrideEntry(root).text,
+      "",
+      "Inactive conflicting legacy entries must not resurrect after the canonical root is cleared."
+    );
+  } finally {
+    conflictDom.window.close();
+  }
+}
+
 async function assertLoopStatementCommentStaysAtObjectLevel() {
   const source = [
     'TABLES sflight. "Flight work area description',
@@ -1017,7 +1110,7 @@ assertViewerFixtureDirectoriesStayInSync();
       const target = () => services.descriptions.getNamedCallTrace(formal).editDecl;
       const key = getDeclOverrideStorageKeyFromRuntime(dom.window, target());
       const legacyScope = api.buildPerformCallPathRegistry(state.data.objects).getSelectedCandidate(procedure).sourceScope;
-      const legacyKey = key.replace(selected.sourceScope, legacyScope);
+      const legacyKey = `PERFORM_CHAIN:${legacyScope}:${services.descriptions.getPerformFormalParamKey(formal)}`;
       assert.notStrictEqual(key, legacyKey);
       const bundle = api.buildViewerConfigBundle(["descriptionOverrides"]);
       const override = { text: "Saved sample call", noNormalize: true };
@@ -1030,10 +1123,19 @@ assertViewerFixtureDirectoriesStayInSync();
         { [key]: override });
       bundle.sections.descriptionOverrides[key] = "Already saved under the current key";
       assert(api.importViewerConfigObject(bundle));
-      assert.deepStrictEqual(cloneTestJson(state.descOverrides), { [key]: bundle.sections.descriptionOverrides[key] });
+      const archivedLegacyKey = `LEGACY_PERFORM_CHAIN:${legacyScope}:${services.descriptions.getPerformFormalParamKey(formal)}`;
+      assert.deepStrictEqual(cloneTestJson(state.descOverrides), {
+        [archivedLegacyKey]: override,
+        [key]: bundle.sections.descriptionOverrides[key]
+      });
+      assert.strictEqual(services.descriptions.getDeclOverrideEntry(target()).text, "Already saved under the current key");
     } finally {
       dom.window.close();
     }
+  });
+
+  await t.test("saved PERFORM chain overrides migrate only when roots agree", async () => {
+    await assertSavedPerformChainOverridesMigrateSafely();
   });
 
   await t.test("grouped config round trips state storage and dom", async () => {

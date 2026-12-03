@@ -948,7 +948,7 @@ async function assertTemplateRowDescriptionKeepsNestedPerformTrace() {
     assert.strictEqual(
       getDeclOverrideStorageKeyFromRuntime(window, decl),
       rootTwoKey,
-      "Expected every cloned declaration in the PERFORM chain to share the scoped override key."
+      "Expected every cloned declaration in the PERFORM chain to share the root override key."
     );
   }
   const globalFormParam = (state.data.decls || []).find((decl) => String(decl && decl.name || "").toLowerCase() === "iv_outer_two");
@@ -956,7 +956,7 @@ async function assertTemplateRowDescriptionKeepsNestedPerformTrace() {
   assert.strictEqual(
     Object.prototype.hasOwnProperty.call(state.descOverrides || {}, globalFormParamKey),
     false,
-    `Expected global FORM_PARAM ${globalFormParamKey} to stay free of source-scoped overrides.`
+    `Expected global FORM_PARAM ${globalFormParamKey} to stay free of root overrides.`
   );
 
   nestedTable = Array.from(els.templatePreviewOutput.querySelectorAll('.template-preview-table[data-object-type="PERFORM"]'))
@@ -980,7 +980,7 @@ async function assertTemplateRowDescriptionKeepsNestedPerformTrace() {
   dom.window.close();
 }
 
-async function assertTemplatePerformSourceEditDoesNotBleedAcrossSources() {
+async function assertTemplatePerformSourceEditUsesSharedRoot() {
   const source = [
     'DATA gs_request TYPE string. "Request"',
     'DATA gs_preview TYPE string. "Preview request"',
@@ -1023,24 +1023,35 @@ async function assertTemplatePerformSourceEditDoesNotBleedAcrossSources() {
   assert(clearCell, "Expected expanded CLEAR cell with gs_request + iv_request chain under source 3.");
   const sourceThreeDecls = clearCell.__templateCellMeta.declCandidates;
   const sourceThreeKeys = new Set(sourceThreeDecls.map((decl) => getDeclOverrideStorageKeyFromRuntime(window, decl)));
-  assert.strictEqual(sourceThreeKeys.size, 1, "Expected every declaration in one PERFORM chain to share one scoped key.");
+  assert.strictEqual(sourceThreeKeys.size, 1, "Expected every declaration in one PERFORM chain to share one root key.");
   const sourceThreeKey = Array.from(sourceThreeKeys)[0];
-  assert.match(sourceThreeKey, /^PERFORM_CHAIN:/, "Expected a source-scoped PERFORM override key.");
+  assert.strictEqual(sourceThreeKey, "GLOBAL:GS_REQUEST", "Expected every source using the same root declaration to share its root key.");
 
   const modal = await openTemplateCellDescriptionTab(window, clearCell);
   assert(!modal.querySelector("select.template-config-json"), "Expected no Description Target select for PERFORM chain.");
-  await saveTemplateCellDescription(window, modal, "Source 3 only");
+  await saveTemplateCellDescription(window, modal, "Shared root");
 
   const requestDecl = (state.data.decls || []).find((decl) => String(decl && decl.name || "").toLowerCase() === "gs_request");
   const previewDecl = (state.data.decls || []).find((decl) => String(decl && decl.name || "").toLowerCase() === "gs_preview");
   const formalDecl = (state.data.decls || []).find((decl) => String(decl && decl.name || "").toLowerCase() === "iv_request");
-  assert.strictEqual(String(state.descOverrides[sourceThreeKey] || ""), "Source 3 only", "Expected source 3 scoped override.");
-  for (const globalDecl of [requestDecl, previewDecl, formalDecl]) {
+  assert.strictEqual(String(state.descOverrides[sourceThreeKey] || ""), "Shared root", "Expected the shared root override.");
+  assert.strictEqual(
+    getDeclOverrideStorageKeyFromRuntime(window, requestDecl),
+    sourceThreeKey,
+    "Expected the source clone and root declaration to share one key."
+  );
+  assert.notStrictEqual(
+    getDeclOverrideStorageKeyFromRuntime(window, previewDecl),
+    sourceThreeKey,
+    "Expected a distinct root declaration to use a distinct key."
+  );
+  assert.strictEqual(String(state.descOverrides[getDeclOverrideStorageKeyFromRuntime(window, requestDecl)] || ""), "Shared root");
+  for (const globalDecl of [previewDecl, formalDecl]) {
     const globalKey = getDeclOverrideStorageKeyFromRuntime(window, globalDecl);
     assert.strictEqual(
       Object.prototype.hasOwnProperty.call(state.descOverrides || {}, globalKey),
       false,
-      `Expected global override ${globalKey} to stay untouched.`
+      `Expected distinct declaration ${globalKey} to stay untouched.`
     );
   }
 
@@ -1051,22 +1062,23 @@ async function assertTemplatePerformSourceEditDoesNotBleedAcrossSources() {
   await waitForViewerUi(window);
   clearCell = findClearChainCell("gs_request");
   const sourceOneKey = getDeclOverrideStorageKeyFromRuntime(window, clearCell.__templateCellMeta.declCandidates[0]);
-  assert.notStrictEqual(sourceOneKey, sourceThreeKey, "Expected source 1 and source 3 to stay separate despite the same root declaration.");
-  assert(!String(clearCell.textContent || "").includes("Source 3 only"), "Expected source 1 description to stay unchanged.");
+  assert.strictEqual(sourceOneKey, sourceThreeKey, "Expected source 1 and source 3 to share the same root declaration key.");
+  assert(String(clearCell.textContent || "").includes("Shared root"), "Expected source 1 to use the shared root description.");
 
   assert(window.AbapViewerRuntime.api.selectPerformSourceCandidate("FRM_VALIDATE_REQUEST", candidates[1].key));
   await waitForViewerUi(window);
   clearCell = findClearChainCell("gs_preview");
   assert(clearCell, "Expected source 2 to trace the preview request.");
-  assert(!String(clearCell.textContent || "").includes("Source 3 only"), "Expected source 2 description to stay unchanged.");
+  assert(!String(clearCell.textContent || "").includes("Shared root"), "Expected a distinct root description to stay isolated.");
+  assert(String(clearCell.textContent || "").includes("Preview request"), "Expected the distinct root to retain its code description.");
 
   assert(window.AbapViewerRuntime.api.selectPerformSourceCandidate("FRM_VALIDATE_REQUEST", candidates[2].key));
   await waitForViewerUi(window);
   clearCell = findClearChainCell("gs_request");
   const returnedSourceThreeDecl = clearCell.__templateCellMeta.declCandidates[0];
   assert(
-    String(clearCell.textContent || "").includes("Source 3 only"),
-    `Expected source 3 override to return after source switching. Text=${String(clearCell.textContent || "")} Key=${getDeclOverrideStorageKeyFromRuntime(window, returnedSourceThreeDecl)} Effective=${window.AbapViewerRuntime.api.getEffectiveDeclDesc(returnedSourceThreeDecl)}`
+    String(clearCell.textContent || "").includes("Shared root"),
+    `Expected the shared root override to return after source switching. Text=${String(clearCell.textContent || "")} Key=${getDeclOverrideStorageKeyFromRuntime(window, returnedSourceThreeDecl)} Effective=${window.AbapViewerRuntime.api.getEffectiveDeclDesc(returnedSourceThreeDecl)}`
   );
 
   els.parseBtn.click();
@@ -1075,11 +1087,29 @@ async function assertTemplatePerformSourceEditDoesNotBleedAcrossSources() {
   assert(window.AbapViewerRuntime.api.selectPerformSourceCandidate("FRM_VALIDATE_REQUEST", reparsedCandidates[2].key));
   await waitForViewerUi(window);
   clearCell = findClearChainCell("gs_request");
-  assert(String(clearCell.textContent || "").includes("Source 3 only"), "Expected identical reparse to restore the source 3 override.");
+  assert(String(clearCell.textContent || "").includes("Shared root"), "Expected identical reparse to restore the shared root override.");
 
   const clearModal = await openTemplateCellDescriptionTab(window, clearCell);
   await saveTemplateCellDescription(window, clearModal, "");
-  assert.strictEqual(Object.prototype.hasOwnProperty.call(state.descOverrides || {}, sourceThreeKey), false, "Expected clear to remove only the scoped key.");
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(state.descOverrides || {}, sourceThreeKey), false, "Expected clear to remove the shared root key.");
+  clearCell = findClearChainCell("gs_request");
+  assert(!String(clearCell.textContent || "").includes("Shared root"), "Expected clearing one source to clear the shared root everywhere.");
+
+  assert(
+    window.AbapViewerRuntime.api.selectPerformSourceCandidate("FRM_VALIDATE_REQUEST", candidates[0].key),
+    "Expected switch to source 1 after clearing."
+  );
+  await waitForViewerUi(window);
+  clearCell = findClearChainCell("gs_request");
+  assert(!String(clearCell.textContent || "").includes("Shared root"), "Expected source 1 to observe the shared root clear.");
+
+  assert(
+    window.AbapViewerRuntime.api.selectPerformSourceCandidate("FRM_VALIDATE_REQUEST", candidates[1].key),
+    "Expected switch to source 2 after clearing."
+  );
+  await waitForViewerUi(window);
+  clearCell = findClearChainCell("gs_preview");
+  assert(String(clearCell.textContent || "").includes("Preview request"), "Expected the distinct root to remain unchanged after clearing.");
 
   dom.window.close();
 }
@@ -2675,11 +2705,11 @@ assertViewerFixtureDirectoriesStayInSync();
     await assertDeleteTableTargetKeepsPerformDescriptionInTemplate();
   });
 
-  await t.test("template perform source edit does not bleed across sources", async () => {
-    await assertTemplatePerformSourceEditDoesNotBleedAcrossSources();
+  await t.test("template perform source edit shares the root across sources", async () => {
+    await assertTemplatePerformSourceEditUsesSharedRoot();
   });
 
-  await t.test("assignment cell edits stay with the selected method call even for the same field", async () => {
+  await t.test("assignment cell edits share the root across method call sources", async () => {
     const dom = await renderFixture([
       "DATA: BEGIN OF mail,", 'zip TYPE i, "Postal code', "END OF mail.",
       "CLASS lcl DEFINITION.", "PUBLIC SECTION.", "CLASS-METHODS show IMPORTING code TYPE i.", "ENDCLASS.",
@@ -2709,18 +2739,23 @@ assertViewerFixtureDirectoriesStayInSync();
         assert(api.selectPerformSourceCandidate(key, sources[index].key));
         await waitForViewerUi(window);
       };
-      const save = async text => saveTemplateCellDescription(window, await openTemplateCellDescriptionTab(window, cell()), text);
+      const save = async text => {
+        const modal = await openTemplateCellDescriptionTab(window, cell());
+        assert.strictEqual(modal.querySelector("select"), null, "Expected one shared root target in the description picker.");
+        await saveTemplateCellDescription(window, modal, text);
+      };
+      assert.match(cell().textContent, /Shared postal description/);
       await save("First call");
       assert.match(cell().textContent, /First call/);
       await select(1);
-      assert.match(cell().textContent, /Shared postal description/);
+      assert.match(cell().textContent, /First call/);
       await save("Second call");
       await select(0);
-      assert.match(cell().textContent, /First call/);
-      await save("");
-      assert.match(cell().textContent, /Shared postal description/);
-      await select(1);
       assert.match(cell().textContent, /Second call/);
+      await save("");
+      assert.match(cell().textContent, /Postal code/);
+      await select(1);
+      assert.match(cell().textContent, /Postal code/);
     } finally {
       dom.window.close();
     }
@@ -2764,7 +2799,7 @@ assertViewerFixtureDirectoriesStayInSync();
       dom.window.close();
     }
   });
-  await t.test("two formals bound to the same root stay independently editable", async () => {
+  await t.test("two formals bound to the same root share one editable target", async () => {
     const dom = await renderFixture([
       'DATA aa TYPE i. "First', 'DATA bb TYPE i. "Second',
       "PERFORM f USING aa aa.", "PERFORM f USING aa bb.",
@@ -2778,18 +2813,13 @@ assertViewerFixtureDirectoriesStayInSync();
       const table = () => els.templatePreviewOutput.querySelector('table[data-object-type="IF"]');
       const cell = findTemplateCellByText(table(), "First + First");
       const modal = await openTemplateCellDescriptionTab(window, cell);
-      const select = modal.querySelector("select");
-      assert.deepStrictEqual(Array.from(select.options, o => o.textContent.toLowerCase()), [
-        "pa → aa @ global", "pb → aa @ global"
-      ]);
-      select.selectedIndex = 1;
-      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+      assert.strictEqual(modal.querySelector("select"), null, "Expected one shared root target in the description picker.");
       const area = modal.querySelector("textarea.template-config-json");
-      area.value = "Right binding";
+      area.value = "Shared binding";
       area.dispatchEvent(new window.Event("input", { bubbles: true }));
       modal.querySelector("button").click();
       await waitForViewerUi(window);
-      assert(findTemplateCellByText(table(), "First + Right binding"));
+      assert(findTemplateCellByText(table(), "Shared binding + Shared binding"));
     } finally {
       window.close();
     }

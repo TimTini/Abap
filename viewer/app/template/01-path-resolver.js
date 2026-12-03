@@ -7247,17 +7247,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         : (String(candidate && candidate.currentDesc ? candidate.currentDesc : "") || getAtomicEffectiveDescSafe(decl));
       const itemDisplay = stripStructPrefixForModalItemText(itemDisplayRaw, String(decl.structName || ""));
 
-      if (String(candidate && candidate.declKey || "").startsWith("PERFORM_CHAIN:")) {
-        return {
-          mode: "single",
-          text: itemDisplay,
-          skipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize)),
-          initialText: String(itemDisplay || ""),
-          initialSkipNormalize: Boolean(itemEntry.noNormalize || (candidate && candidate.skipNormalize))
-        };
-      }
-
-      if (!isStructFieldDeclForModal(decl)) {
+      if (decl.__abapPerformChainOverrideKey || !isStructFieldDeclForModal(decl)) {
         return {
           mode: "single",
           text: itemDisplay,
