@@ -213,6 +213,98 @@ async function assertSyntheticStructFieldScopeAndUnknownFallback() {
   unknownDom.window.close();
 }
 
+async function assertWholeStructTraceKeepsLeafRootsIndependent() {
+  const source = [
+    "DATA: BEGIN OF alpha,", 'zip TYPE i, "Postal A', 'city TYPE string, "City A', "END OF alpha.",
+    "DATA: BEGIN OF beta,", 'zip TYPE i, "Postal B', 'city TYPE string, "City B', "END OF beta.",
+    "CLASS lcl DEFINITION.", "PUBLIC SECTION.",
+    "CLASS-METHODS relay IMPORTING payload LIKE alpha.", "ENDCLASS.",
+    "CLASS lcl IMPLEMENTATION.", "METHOD relay.",
+    "CALL FUNCTION 'Z_HUB' EXPORTING payload = payload.",
+    "ENDMETHOD.", "ENDCLASS.",
+    "PERFORM forward USING alpha.", "PERFORM forward USING beta.",
+    "FORM forward USING item LIKE alpha.",
+    "CALL METHOD lcl=>relay EXPORTING payload = item.", "ENDFORM.",
+    "FUNCTION z_hub.", '*"*"Local Interface:', '*" IMPORTING',
+    '*" VALUE(PAYLOAD) LIKE alpha', '*"------',
+    "CALL FUNCTION 'Z_END' EXPORTING id = payload-zip city = payload-city.", "ENDFUNCTION.",
+    "FUNCTION z_end.", '*"*"Local Interface:', '*" IMPORTING',
+    '*" VALUE(ID) TYPE I', '*" VALUE(CITY) TYPE STRING', '*"------',
+    "WRITE id.", "ENDFUNCTION."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  try {
+    const { window } = dom;
+    const { els } = window.AbapViewerRuntime;
+    Object.defineProperty(els.templatePreviewOutput, "clientHeight", { configurable: true, value: 20000 });
+
+    const panelFor = async (tab) => {
+      const isData = tab === "data";
+      (isData ? els.rightTabDescBtn : els.rightTabTemplateBtn).click();
+      await waitForViewerUi(window);
+      return isData ? els.declDescPanel : els.templatePreviewOutput;
+    };
+    const selectCaller = async (tab, index) => {
+      const picker = (await panelFor(tab)).querySelector('select[data-perform-form="FORWARD"]');
+      picker.selectedIndex = index;
+      picker.dispatchEvent(new window.Event("change", { bubbles: true }));
+      await waitForViewerUi(window);
+    };
+    const row = name => findDataDeclRow(findDataDeclGroup(els, "FUNCTION:Z_END"), name);
+    const setData = async (name, text) => {
+      await panelFor("data");
+      row(name).querySelector('[data-action="edit-description"]').click();
+      const input = els.editStructWrap.hidden ? els.editDesc : els.editItemDesc;
+      input.value = text;
+      (text ? els.editSaveBtn : els.editClearBtn).click();
+      await waitForViewerUi(window);
+    };
+    const cell = (param, expected) => {
+      const call = Array.from(els.templatePreviewOutput.querySelectorAll('table[data-object-type="CALL_FUNCTION"]'))
+        .find(table => table.textContent.includes("Z_END"));
+      const match = Array.from(call.querySelectorAll("td")).find(td => td.textContent.includes(param + " = " + expected));
+      assert(match, "Missing " + param + " = " + expected + " in " + call.textContent);
+      return match;
+    };
+    const check = async (root, zip, city) => {
+      await panelFor("data");
+      for (const [param, field, desc] of [["id", "zip", zip], ["city", "city", city]]) {
+        const entry = row(param);
+        assert.strictEqual(entry.dataset.declKey, ("GLOBAL:" + root + "-" + field).toUpperCase());
+        assert(entry.querySelector('[data-column="trace"]').textContent.endsWith(root + "-" + field));
+        assert.strictEqual(entry.querySelector('[data-column="effective-description"]').textContent, root + "-" + desc);
+      }
+      await panelFor("template");
+      cell("id", root + "-" + zip);
+      cell("city", root + "-" + city);
+    };
+    const setTemplate = async (param, expected, text) => {
+      const modal = await openTemplateCellDescriptionTab(window, cell(param, expected));
+      await saveTemplateCellDescription(window, modal, text);
+    };
+
+    await selectCaller("data", 0);
+    await check("alpha", "Postal A", "City A");
+    await setData("id", "Dispatch");
+    await check("alpha", "Dispatch", "City A");
+    await setTemplate("city", "alpha-City A", "Destination");
+    await check("alpha", "Dispatch", "Destination");
+    await selectCaller("template", 1);
+    await check("beta", "Postal B", "City B");
+    await setTemplate("id", "beta-Postal B", "Billing");
+    await check("beta", "Billing", "City B");
+    await selectCaller("data", 0);
+    await check("alpha", "Dispatch", "Destination");
+    await setTemplate("city", "alpha-Destination", "");
+    await setData("id", "");
+    await check("alpha", "Postal A", "City A");
+    await selectCaller("template", 1);
+    await check("beta", "Billing", "City B");
+  } finally {
+    dom.window.close();
+  }
+}
+
 defineFocusedTest(test, "viewer data catalog contract", ["data-catalog"], async (t) => {
 assertViewerFixtureDirectoriesStayInSync();
 
@@ -614,6 +706,9 @@ assertViewerFixtureDirectoriesStayInSync();
     } finally {
       dom.window.close();
     }
+  });
+  await t.test("whole structs keep A/B leaf roots through FORM to METHOD to FUNCTION", async () => {
+    await assertWholeStructTraceKeepsLeafRootsIndependent();
   });
   await t.test("selected method/function sources isolate the second formal while sharing the first", async () => {
     const source = [

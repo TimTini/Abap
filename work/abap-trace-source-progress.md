@@ -87,3 +87,9 @@
 - Bài học đã kiểm chứng ngày 2026-12-03, thay thế quy tắc lưu riêng ở r115. Nguồn được chọn dùng để truy về khai báo. Mô tả thuộc về khai báo và đường dẫn thành phần đầy đủ. Khi hai tham số cùng nhận aa, sửa từ bất kỳ tham số nào phải cập nhật aa, cả hai tham số và mọi tham chiếu đến aa trên Data/Template. Clear trả về mô tả trong code hoặc tên kỹ thuật. Với một kết quả tính toán hay literal, giữ mô tả riêng của tham số khi chưa truy được một field gốc.
 - Khi kiểm lại: chạy node tests/run.js contracts --focus=data-catalog và node tests/run.js contracts --focus=config-export. Trên Chromium, r115 tái hiện lỗi dòng aa giữ nhãn cũ khi sửa ở FUNCTION. r116 đạt 20 lượt chọn nguồn/sửa/xóa qua FORM → METHOD → FUNCTION (seed 116), 16 tổ hợp alias và mô tả, cùng thử xuất cấu hình thật từ r115 rồi nhập r116. Nếu các mô tả cũ của cùng gốc mâu thuẫn, giữ bản cũ để xuất lại dưới LEGACY_PERFORM_CHAIN và tránh tự áp dụng khi Clear.
 - Bản phát hành r116 đạt 327/327 test fast và 337/337 test full.
+
+## Kiểm truyền nguyên struct qua ba tầng gọi
+- Trên bản HTML offline r116, truyền nguyên struct qua PERFORM → CALL METHOD → CALL FUNCTION, rồi dùng hai field trong IF. Từ Data và Template, đổi nguồn, sửa và xóa mô tả. Sau mỗi thao tác, đối chiếu field nguồn, field bên cạnh và nguồn còn lại. Kiểm thêm hai đường dẫn ship-zip và bill-zip cùng kiểu và cùng chú thích, tham số CHANGING, struct có mô tả riêng và hai biến cùng tên ở hai FORM.
+- Chromium chạy 18 bước cho mỗi fixture (seed 117). Test resolver duyệt 32 trạng thái gồm hai nguồn và 16 tổ hợp mô tả của bốn field. Cả hai cách kiểm đều giữ đúng field gốc theo scope và đường dẫn thành phần.
+- Build độc lập bằng scripts/build-inline-viewer.py cho HTML trùng từng byte với viewer/index.inline.html (r116). Đã mở chính bản build này trong Chromium offline và chạy lại chuỗi sửa/xóa với hai đường dẫn lồng nhau.
+- Kết quả cuối: npm run test:fast đạt 329/329 và npm test đạt 339/339.

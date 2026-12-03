@@ -1565,6 +1565,50 @@ assertViewerFixtureDirectoriesStayInSync();
   await t.test("nested struct-field Template uses the canonical declaration", async () => {
     await assertNestedPerformTemplateUsesCanonicalStructField();
   });
+
+  await t.test("whole struct forwarding keeps ship-zip and bill-zip distinct for each caller", async () => {
+    const dom = await renderFixture([
+      'TYPES: BEGIN OF address,', 'zip TYPE i, "Postal', 'END OF address.',
+      'TYPES: BEGIN OF order_row, ship TYPE address, bill TYPE address, END OF order_row.',
+      'DATA: aa TYPE order_row, bb TYPE order_row.',
+      'CLASS lcl DEFINITION.', 'PUBLIC SECTION.',
+      'CLASS-METHODS relay IMPORTING payload TYPE order_row.', 'ENDCLASS.',
+      'PERFORM forward USING aa.', 'PERFORM forward USING bb.',
+      'FORM forward USING parcel TYPE order_row.',
+      'CALL METHOD lcl=>relay EXPORTING payload = parcel.', 'ENDFORM.',
+      'CLASS lcl IMPLEMENTATION.', 'METHOD relay.',
+      "CALL FUNCTION 'Z_LEAF' EXPORTING parcel = payload.", 'ENDMETHOD.', 'ENDCLASS.',
+      'FUNCTION z_leaf.', '*"*"Local Interface:', '*" IMPORTING',
+      '*" VALUE(PARCEL) TYPE ORDER_ROW', '*"------',
+      'IF parcel-ship-zip + parcel-bill-zip > 0.', 'ENDIF.', 'ENDFUNCTION.'
+    ].join("\n"));
+    try {
+      const { state, services: { template } } = dom.window.AbapViewerRuntime;
+      const registry = state.performSourceRegistry;
+      const callers = registry.getActiveCandidates("FORWARD");
+      assert.strictEqual(callers.length, 2);
+      const fields = ["AA-SHIP-ZIP", "AA-BILL-ZIP", "BB-SHIP-ZIP", "BB-BILL-ZIP"];
+      for (const [index, root] of ["aa", "bb"].entries()) {
+        registry.selectCandidate("FORWARD", callers[index].key);
+        const condition = template.getRenderableObjectListForTemplate({ includeHidden: true })
+          .find(entry => entry.obj.objectType === "IF");
+        for (let mask = 0; mask < 16; mask++) {
+          const descriptions = fields.map((field, bit) => {
+            const key = "GLOBAL:" + field;
+            if (mask & (1 << bit)) state.descOverrides[key] = "Edit" + bit;
+            else delete state.descOverrides[key];
+            return root + "-" + (state.descOverrides[key] || "Postal");
+          });
+          const expected = descriptions.slice(index * 2, index * 2 + 2).join(" + ");
+          const block = template.buildTemplateBlockElement(condition, 0, state.templateConfig, true);
+          assert(Array.from(block.querySelectorAll("td")).some(cell => cell.textContent === expected),
+            `Expected ${expected} for ${root} at mask ${mask}.`);
+        }
+      }
+    } finally {
+      dom.window.close();
+    }
+  });
 });
 
 defineFocusedTest(test, "viewer perform source selection contracts", ["perform-source-selection"], async (t) => {
