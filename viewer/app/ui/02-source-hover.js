@@ -8,25 +8,42 @@
   const state = runtime.state;
   const els = runtime.els;
   const buildTraceModel = runtime.requireServiceMethod("descriptions", "buildDataCatalogTraceModel");
+  const getDataCatalogJumpLine = runtime.requireServiceMethod("descriptions", "getDataCatalogJumpLine");
   const showDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "showDeclarationPreview");
   const hideDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "hideDeclarationPreview");
+  const scheduleHideDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "scheduleHideDeclarationPreview");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
   const computeLineOffsets = runtime.requireServiceMethod("output", "computeLineOffsets");
 
   let tokenCacheSource = null;
   let tokenCache = [];
+  let tokensByLine = new Map();
   let statementCacheSource = null;
   let statementCache = [];
+  let statementsByLine = new Map();
   let lastHoverKey = "";
   let lastRenderObjects = null;
   const textMetricCache = new Map();
   let declRangeCacheData = null;
   let declRangeCacheSource = null;
   let declRangesByLine = new Map();
+  let objectIndexRoots = null;
+  let objectIndexData = null;
+  let objectsByLine = new Map();
+  let previewResolutionByOffset = new Map();
 
   function clearHover() {
     lastHoverKey = "";
     hideDeclarationPreview();
+  }
+
+  function scheduleClearHover() {
+    lastHoverKey = "";
+    scheduleHideDeclarationPreview();
+  }
+
+  function invalidateTextMetrics() {
+    textMetricCache.clear();
   }
 
   function isDeclLike(value) {
@@ -36,30 +53,27 @@
       && typeof value.objectType === "string";
   }
 
-  function tokenMatches(value, tokenUpper) {
-    if (Array.isArray(value)) {
-      return value.some((item) => tokenMatches(item, tokenUpper));
+  function addIndexedDecl(output, decl, signals) {
+    if (!isDeclLike(decl)) return;
+    const aliases = new Set([String(decl.name).trim().toUpperCase()]);
+    for (const signal of signals || []) {
+      const values = Array.isArray(signal) ? signal : [signal];
+      for (const value of values) {
+        if (value && typeof value === "object") continue;
+        const text = String(value ?? "").trim().toUpperCase();
+        if (text) aliases.add(text);
+      }
     }
-    if (value === null || value === undefined || typeof value === "object") {
-      return false;
-    }
-    const text = String(value).trim().toUpperCase();
-    return text === tokenUpper;
+    output.push({ decl, aliases });
   }
 
-  function collectEntryDecls(value, tokenUpper, output, seen) {
-    if (!value || typeof value !== "object" || seen.has(value)) {
-      return;
-    }
+  function collectIndexedDecls(value, output, seen) {
+    if (!value || typeof value !== "object" || seen.has(value)) return;
     seen.add(value);
-
     if (isDeclLike(value)) {
-      if (String(value.name).trim().toUpperCase() === tokenUpper) {
-        output.push(value);
-      }
+      addIndexedDecl(output, value, []);
       return;
     }
-
     const pairs = [
       [value.decl, [value.value, value.valueRef, value.declRef]],
       [value.valueDecl, [value.value, value.valueRef]],
@@ -69,21 +83,61 @@
       [value.lowerOperandDecl, [value.lowerOperand]],
       [value.upperOperandDecl, [value.upperOperand]]
     ];
-    for (const [ref, signals] of pairs) {
-      if (isDeclLike(ref) && (
-        String(ref.name).trim().toUpperCase() === tokenUpper
-        || signals.some((signal) => tokenMatches(signal, tokenUpper))
-      )) {
-        output.push(ref);
-      }
-    }
-
+    for (const [decl, signals] of pairs) addIndexedDecl(output, decl, signals);
     for (const [key, child] of Object.entries(value)) {
-      if (key === "parent" || key === "originDecls") {
-        continue;
-      }
-      collectEntryDecls(child, tokenUpper, output, seen);
+      if (key === "parent" || key === "originDecls") continue;
+      collectIndexedDecls(child, output, seen);
     }
+  }
+
+  function isFreshSource() {
+    const source = String(state.parsedAbapSource || "");
+    return Boolean(source)
+      && state.inputMode !== "json"
+      && (!els.inputText || source === String(els.inputText.value || ""));
+  }
+
+  function rebuildObjectIndexIfNeeded() {
+    const roots = isFreshSource() && Array.isArray(state.renderObjects) ? state.renderObjects : [];
+    if (roots === objectIndexRoots && objectIndexData === state.data) return;
+    objectIndexRoots = roots;
+    objectIndexData = state.data;
+    objectsByLine = new Map();
+    previewResolutionByOffset = new Map();
+    const source = String(state.parsedAbapSource || "");
+    const offsets = source ? computeLineOffsets(source) : [];
+    walkObjects(roots, (object) => {
+      if (!object || typeof object !== "object") return;
+      const line = Number(object.lineStart);
+      if (!Number.isFinite(line) || line < 1) return;
+      const refs = [];
+      collectIndexedDecls(object.values, refs, new Set());
+      collectIndexedDecls(object.extras, refs, new Set());
+      if (!refs.length) return;
+      const range = object.extras && object.extras.statementChain
+        && object.extras.statementChain.sourceRange;
+      const sourceStart = range
+        ? getOffsetForLineColumn(source, offsets, range.lineStart, range.columnStart)
+        : null;
+      const sourceEnd = range
+        ? getOffsetForLineColumn(source, offsets, range.lineEnd, range.columnEnd)
+        : null;
+      const row = {
+        segmentIndex: Number.isFinite(Number(object.segmentIndex)) ? Number(object.segmentIndex) : null,
+        sourceStart,
+        sourceEnd,
+        refs
+      };
+      const firstIndexedLine = range ? Math.max(1, Number(range.lineStart) || line) : line;
+      const lastIndexedLine = range
+        ? Math.max(firstIndexedLine, Number(range.lineEnd) || firstIndexedLine)
+        : line;
+      for (let indexedLine = firstIndexedLine; indexedLine <= lastIndexedLine; indexedLine += 1) {
+        const rows = objectsByLine.get(indexedLine) || [];
+        rows.push(row);
+        objectsByLine.set(indexedLine, rows);
+      }
+    });
   }
 
   function getTokens(source) {
@@ -93,15 +147,34 @@
     tokenCacheSource = source;
     statementCacheSource = source;
     tokenCache = [];
+    tokensByLine = new Map();
     statementCache = [];
+    statementsByLine = new Map();
+    previewResolutionByOffset = new Map();
     const parser = global.AbapParser;
     if (!parser || typeof parser.lexAbapSource !== "function") {
       return tokenCache;
     }
     const lexed = parser.lexAbapSource(source);
     tokenCache = Array.isArray(lexed && lexed.tokens) ? lexed.tokens : [];
+    for (const token of tokenCache) {
+      const line = Number(token.lineStart);
+      if (!Number.isFinite(line)) continue;
+      const rows = tokensByLine.get(line) || [];
+      rows.push(token);
+      tokensByLine.set(line, rows);
+    }
     if (typeof parser.splitStatements === "function") {
       statementCache = parser.splitStatements(tokenCache, source) || [];
+      for (const statement of statementCache) {
+        const firstLine = Math.max(1, Number(statement.lineStart) || 1);
+        const lastLine = Math.max(firstLine, Number(statement.lineEnd) || firstLine);
+        for (let line = firstLine; line <= lastLine; line += 1) {
+          const rows = statementsByLine.get(line) || [];
+          rows.push(statement);
+          statementsByLine.set(line, rows);
+        }
+      }
     }
     return tokenCache;
   }
@@ -110,10 +183,7 @@
     if (statementCacheSource !== String(state.parsedAbapSource || "")) {
       return null;
     }
-    const onLine = statementCache.filter((statement) => (
-      Number(statement.lineStart) <= line
-      && Number(statement.lineEnd) >= line
-    ));
+    const onLine = statementsByLine.get(Number(line)) || [];
     const index = onLine.findIndex((statement) => (
       Number(statement.offsetStart) <= offset && offset < Number(statement.offsetEnd)
     ));
@@ -254,30 +324,32 @@
     return { token, line, lineText, offset, rect, metrics };
   }
 
-  function getObjectCandidates(statementLine, statementIndex, tokenUpper) {
-    const roots = Array.isArray(state.renderObjects) && state.renderObjects.length
-      ? state.renderObjects
-      : state.data && Array.isArray(state.data.objects) ? state.data.objects : [];
+  function getObjectCandidates(statementLine, statementIndex, tokenUpper, actualLine, actualOffset) {
+    rebuildObjectIndexIfNeeded();
     const candidates = [];
     const seenDecls = new Set();
-    walkObjects(roots, (object) => {
-      if (Number(object.lineStart) !== statementLine) {
-        return;
-      }
-      if (statementIndex !== null && Number.isFinite(Number(object.segmentIndex))
-        && Number(object.segmentIndex) !== statementIndex) {
-        return;
-      }
-      const matches = [];
-      collectEntryDecls(object.values, tokenUpper, matches, new Set());
-      collectEntryDecls(object.extras, tokenUpper, matches, new Set());
-      for (const decl of matches) {
-        if (!seenDecls.has(decl)) {
-          seenDecls.add(decl);
-          candidates.push(decl);
+    const lines = [Number(statementLine)];
+    if (Number.isFinite(Number(actualLine))) {
+      lines.unshift(Number(actualLine));
+    }
+    const tokenKey = String(tokenUpper || "").trim().toUpperCase();
+    for (const line of lines) {
+      for (const object of objectsByLine.get(line) || []) {
+        const hasSourceRange = Number.isFinite(object.sourceStart) && Number.isFinite(object.sourceEnd);
+        if (hasSourceRange && Number.isFinite(Number(actualOffset))
+          && (Number(actualOffset) < object.sourceStart || Number(actualOffset) >= object.sourceEnd)) {
+          continue;
+        }
+        if (!hasSourceRange && statementIndex !== null && object.segmentIndex !== null
+          && object.segmentIndex !== statementIndex) continue;
+        for (const entry of object.refs) {
+          if (!entry.aliases.has(tokenKey) || seenDecls.has(entry.decl)) continue;
+          seenDecls.add(entry.decl);
+          candidates.push(entry.decl);
         }
       }
-    });
+      if (candidates.length) break;
+    }
     return candidates;
   }
 
@@ -359,15 +431,28 @@
     if (!tokenUpper || hit.token.kind !== "identifier") {
       return null;
     }
+    rebuildObjectIndexIfNeeded();
+    const cacheKey = Number(hit.token.offsetStart);
+    if (Number.isFinite(cacheKey) && previewResolutionByOffset.has(cacheKey)) {
+      const candidate = previewResolutionByOffset.get(cacheKey);
+      if (!candidate) return null;
+      const trace = buildTraceModel(candidate);
+      const decl = trace && trace.editDecl && typeof trace.editDecl === "object"
+        ? trace.editDecl
+        : candidate;
+      return { decl, trace };
+    }
     const sourceRangeMatch = findDeclarationBySourceRange(hit);
     if (sourceRangeMatch) {
+      if (Number.isFinite(cacheKey)) previewResolutionByOffset.set(cacheKey, sourceRangeMatch.decl);
       return sourceRangeMatch;
     }
     const statementMatch = getStatementAt(hit.offset, hit.line);
     const statementLine = statementMatch ? Number(statementMatch.statement.lineStart) : hit.line;
     const statementIndex = statementMatch ? statementMatch.index : null;
-    const candidates = getObjectCandidates(statementLine, statementIndex, tokenUpper);
+    const candidates = getObjectCandidates(statementLine, statementIndex, tokenUpper, hit.line, hit.offset);
     for (const candidate of candidates) {
+      if (Number.isFinite(cacheKey)) previewResolutionByOffset.set(cacheKey, candidate);
       const trace = buildTraceModel(candidate);
       const decl = trace && trace.editDecl && typeof trace.editDecl === "object"
         ? trace.editDecl
@@ -376,7 +461,31 @@
         return { decl, trace };
       }
     }
+    if (Number.isFinite(cacheKey)) previewResolutionByOffset.set(cacheKey, null);
     return null;
+  }
+
+  function getPreviewableTokens(firstLine, lastLine) {
+    if (!isFreshSource()) return [];
+    const source = String(state.parsedAbapSource || "");
+    getTokens(source);
+    rebuildObjectIndexIfNeeded();
+    const start = Math.max(1, Number(firstLine) || 1);
+    const end = Math.max(start, Number(lastLine) || start);
+    const offsets = Array.isArray(state.inputLineOffsets) && state.inputLineOffsets.length
+      ? state.inputLineOffsets
+      : computeLineOffsets(source);
+    const result = [];
+    for (let line = start; line <= end; line += 1) {
+      for (const token of tokensByLine.get(line) || []) {
+        if (token.kind !== "identifier") continue;
+        const resolved = resolveDeclaration({ token, line, offset: Number(token.offsetStart) });
+        if (!resolved || !resolved.decl) continue;
+        const jumpLine = getDataCatalogJumpLine(resolved.decl);
+        if (jumpLine > 0 && jumpLine <= offsets.length) result.push(token);
+      }
+    }
+    return result;
   }
 
   function getAnchorRect(hit) {
@@ -426,12 +535,19 @@
       return;
     }
     els.inputText.addEventListener("pointermove", handlePointerMove, { passive: true });
-    els.inputText.addEventListener("pointerleave", clearHover, { passive: true });
+    els.inputText.addEventListener("pointerleave", scheduleClearHover, { passive: true });
     els.inputText.addEventListener("input", clearHover);
     els.inputText.addEventListener("blur", clearHover, { passive: true });
     els.inputText.addEventListener("scroll", clearHover, { passive: true });
   }
 
   init();
-  runtime.registerService("sourceHover", { clearHover, handlePointerMove });
+  runtime.registerService("sourceHover", {
+    clearHover,
+    handlePointerMove,
+    getPreviewableTokens,
+    getTextMetrics,
+    visualXForColumn,
+    invalidateTextMetrics
+  });
 })(window);

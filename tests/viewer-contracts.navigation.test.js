@@ -524,6 +524,10 @@ async function assertDeclarationPreviewUsesSharedTooltipAcrossSourceAndData() {
   assert.strictEqual(popup.hidden, false, "Expected hovering the Data technical ID to keep the shared tooltip visible.");
   assert(String(popup.textContent || "").toUpperCase().includes("PD_ZIP"), "Expected Data hover to show PD_ZIP, not stale text.");
 
+  const snippet = popup.querySelector(".preview-snippet");
+  snippet.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+  snippet.dispatchEvent(new window.Event("scroll"));
+  assert.strictEqual(popup.hidden, false, "Scrolling or dragging inside the snippet keeps the preview open.");
   idLine.dispatchEvent(new window.FocusEvent("blur", { bubbles: true }));
   assert(popup.hidden, "Expected leaving the Data technical ID to hide the preview.");
 
@@ -630,12 +634,92 @@ async function assertSourceHoverFollowsSelectedPerformSource() {
     "Expected the second same-line field range after source switch."
   );
 
-  assert.strictEqual(popup.querySelector("mark").parentElement.firstChild.textContent, "2");
+  const highlightedCode = popup.querySelector("mark").closest("code");
+  assert.strictEqual(highlightedCode.previousElementSibling.textContent, "2");
+  assert.strictEqual(highlightedCode.textContent, source.split("\n")[1]);
   hoverToken(8, 19);
   assert.strictEqual(popup.querySelector("strong").textContent, "zip");
   input.value = source.replace("WRITE pd_zip.", "WRITE stale.");
   input.dispatchEvent(new window.Event("input", { bubbles: true }));
   assert(popup.hidden, "Expected editing the textarea before Render to clear stale source preview text.");
+
+  dom.window.close();
+}
+
+async function assertPreviewUnderlinesTrackFreeSourceSwitchAndScroll() {
+  const source = [
+    "DATA first TYPE string. DATA second TYPE string.",
+    "PERFORM: show USING first, show USING second.",
+    "FORM show USING pd_value TYPE string.",
+    "  FREE:",
+    "    pd_value,",
+    "    first,",
+    "    second.",
+    "  WRITE pd_value.",
+    "ENDFORM."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  const { window } = dom;
+  const { els } = window.AbapViewerRuntime;
+  const input = els.inputText;
+  const popup = window.document.getElementById("declarationPreview");
+
+  Object.defineProperty(window.HTMLCanvasElement.prototype, "getContext", {
+    configurable: true,
+    value: () => ({ measureText: () => ({ width: 7.8 }) })
+  });
+  Object.defineProperty(input, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({ left: 0, top: 0, right: 1000, bottom: 180, width: 1000, height: 180 })
+  });
+  Object.defineProperty(input, "scrollWidth", { configurable: true, value: 2000 });
+  Object.defineProperty(input, "scrollHeight", { configurable: true, value: 1000 });
+  Object.defineProperty(input, "clientHeight", { configurable: true, value: 180 });
+  Object.defineProperty(input, "clientWidth", { configurable: true, value: 1000 });
+  window.AbapViewerRuntime.services.sourceUnderlines.refresh();
+
+  await settleViewerUi(window, 4);
+  const overlay = window.document.querySelector(".source-token-underlines");
+  assert(overlay, "Expected the source underline overlay beside the ABAP textarea.");
+  const initialUnderlines = [...overlay.querySelectorAll(".source-token-underline")];
+  assert(initialUnderlines.length > 0, "Expected every previewable source token to receive a dashed underline.");
+  const targetInitial = initialUnderlines.find((element) => Number.parseFloat(element.style.top || "NaN") > 40);
+  const targetTop = Number.parseFloat(targetInitial?.style.top || "NaN");
+  assert(Number.isFinite(targetTop), "Expected a multiline FREE token to have a numeric top offset.");
+
+  input.scrollTop = 36;
+  input.dispatchEvent(new window.Event("scroll"));
+  await settleViewerUi(window, 4);
+  const scrolledUnderlines = [...overlay.querySelectorAll(".source-token-underline")];
+  assert(scrolledUnderlines.length > 0, "Expected visible source underlines to remain after scrolling.");
+  const scrolledTargetTop = Number.parseFloat(scrolledUnderlines
+    .map((element) => element.style.top)
+    .find((top) => Math.abs(Number.parseFloat(top) - (targetTop - 36)) <= 1) || "NaN");
+  assert(Number.isFinite(scrolledTargetTop), "Expected the same multiline FREE token underline to move with the textarea scroll offset.");
+
+  els.rightTabDescBtn.click();
+  await settleViewerUi(window, 4);
+  const group = findDataDeclGroup(els, "GLOBAL");
+  const firstRow = findDataDeclRow(group, "FIRST");
+  assert(firstRow, "Expected FIRST in the Data declaration table.");
+  const firstIdLine = findDataDeclTechnicalIdLine(firstRow);
+  assert(firstIdLine.classList.contains("decl-preview-term"), "Expected previewable Data IDs to use the shared cue selector.");
+  firstIdLine.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: true }));
+  assert.strictEqual(popup.hidden, false, "Expected a Data underline candidate to open the declaration popup.");
+
+  const sourceSelect = els.declDescTable.querySelector("select.data-perform-source-select");
+  assert(sourceSelect && sourceSelect.options.length === 2, "Expected both FORM callers in the Data source selector.");
+  sourceSelect.value = sourceSelect.options[1].value;
+  sourceSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await settleViewerUi(window, 6);
+  assert.strictEqual(popup.hidden, true, "Expected source switching to clear the stale popup.");
+
+  input.value = source.replace("WRITE pd_value.", "WRITE stale.");
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await settleViewerUi(window, 4);
+  assert.strictEqual(window.document.body.classList.contains("has-parsed-abap"), false, "Expected stale input to disable parsed-source cues.");
+  assert.strictEqual(overlay.querySelectorAll(".source-token-underline").length, 0, "Expected stale input to clear source underlines.");
+  assert.strictEqual(popup.hidden, true, "Expected stale input to keep the declaration popup hidden.");
 
   dom.window.close();
 }
@@ -676,6 +760,9 @@ assertViewerFixtureDirectoriesStayInSync();
   });
   await t.test("source hover follows the selected caller and same-line range", async () => {
     await assertSourceHoverFollowsSelectedPerformSource();
+  });
+  await t.test("preview underlines track FREE, source switching, stale input, and scroll", async () => {
+    await assertPreviewUnderlinesTrackFreeSourceSwitchAndScroll();
   });
 });
 
@@ -722,6 +809,9 @@ if (getRequestedFocus() === "declaration-preview-hover") {
     });
     await t.test("source hover follows the selected caller and same-line range", async () => {
       await assertSourceHoverFollowsSelectedPerformSource();
+    });
+    await t.test("preview underlines track FREE, source switching, stale input, and scroll", async () => {
+      await assertPreviewUnderlinesTrackFreeSourceSwitchAndScroll();
     });
   });
 }

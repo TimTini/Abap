@@ -805,6 +805,7 @@
     state.templatePreviewCache = null;
     resetTemplateSelectionStateMain();
     state.selectedDeclKey = "";
+    runtime.services.uiNavigation.refreshDeclarationCues();
 
     if (typeof resetTemplateVirtualState === "function") {
       resetTemplateVirtualState();

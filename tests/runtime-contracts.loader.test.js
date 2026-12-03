@@ -30,6 +30,7 @@ const expectedServices = [
   "templateFormEditor",
   "uiNavigation",
   "sourceHover",
+  "sourceUnderlines",
   "parserController",
   "bootstrap"
 ];
@@ -96,6 +97,7 @@ defineFocusedTest(test, "runtime loader contracts", ["loader"], async (t) => {
       "viewer/app/template/02-form-editor.js",
       "viewer/app/ui/01-navigation.js",
       "viewer/app/ui/02-source-hover.js",
+      "viewer/app/ui/03-source-underlines.js",
       "viewer/app/parser/01-parser-controller.js",
       "viewer/app/bootstrap/01-bootstrap.js",
       "viewer/app.js"

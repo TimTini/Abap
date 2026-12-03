@@ -99,3 +99,9 @@
 - Ca kiểm: WRITE pd_zip trong FORM nhận lần lượt ls_order-zip và ls_customer-zip; đổi nguồn, kiểm dòng/cột, Escape, sửa input trước Render và dựng lại HTML offline.
 - Chromium offline ở 1600 px và 390 px, seed 117: đổi nơi gọi 10 lượt trên mỗi kích thước. Rê vào pd_zip hoặc focus Technical ID đều trỏ về đúng tên và đúng đoạn zip TYPE string, kể cả khi city nằm cùng dòng. Escape và sửa input trước Render đều ẩn popup. Đã kiểm font JetBrains Mono tải từ HTML, popup nằm trong viewport, không phát sinh request HTTP(S).
 - Kiểm hồi quy: fast 329/329, full 341/341; runtime và build-inline --check đạt trên r117. IF ls_order-zip = zip phân biệt field và biến độc lập ở vế phải.
+
+## Gạch dưới các biến có popup — r118
+- Tái hiện trên HTML r117 bằng Chromium offline với mẫu mặc định: không biến nào trong 10 mục của FREE ở dòng 1856–1866 mở popup. Parser đã gắn đủ 10 khai báo vào values.raw.decl; Viewer tìm theo dòng đầu FREE thay vì phạm vi của từng mục.
+- Kiểm chính: rê thật trên từng tên sau khi cuộn tới cuối mẫu; đổi nguồn của tham số FORM; đối chiếu gạch dưới và popup ở code và Data, trước/sau sửa input, với bàn phím và ở kích thước 390 px.
+- Chromium offline r118: cả 10 tên trong FREE có nét đứt và mở đúng dòng khai báo. Hai viewport 390/1500 px giữ đúng năm dòng ABAP, mỗi dòng cao 19.5 px; cuộn ngang bằng chuột di chuyển code và giữ nguyên cột số dòng. Di chuột từ tên vào popup qua nhiều bước vẫn đọc và cuộn được.
+- Hai lượt chạy ở 390/1600 px, mỗi lượt 10 lần chọn nguồn có seed: code và Data cùng mở đúng field zip của struct đã chọn, Escape và thay đổi input đóng popup, không có request HTTP(S). Fast 329/329, full 342/342; đã chạy lại navigation sau thay đổi cuối và kiểm độ mới HTML.

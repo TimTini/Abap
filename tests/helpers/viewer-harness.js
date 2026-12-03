@@ -196,6 +196,7 @@ async function loadViewerDom(restoreStorage) {
     pretendToBeVisual: true,
     beforeParse(window) {
       window.matchMedia = createMatchMediaStub();
+      window.HTMLCanvasElement.prototype.getContext = () => null;
       window.requestAnimationFrame = (cb) => window.setTimeout(() => cb(Date.now()), 0);
       window.cancelAnimationFrame = (id) => window.clearTimeout(id);
       window.scrollTo = () => {};

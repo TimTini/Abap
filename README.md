@@ -10,7 +10,7 @@ Workflow:
 - Open: `viewer/index.html`
 - Generated single-file build: `uv run python scripts/build-inline-viewer.py` → `viewer/index.inline.html`
 - Input: paste ABAP or parser JSON and click **Render**
-- After rendering ABAP, hover over a variable in the code or its **Technical ID** in Data to preview the declaration. For a procedure parameter, the preview follows the selected caller to its source field. Press **Esc** to dismiss it.
+- After rendering ABAP, variables with a declaration preview have a dashed underline in the code and in Data’s **Technical ID** column. Hover over the underlined name to see its declaration. For a procedure parameter, the preview follows the selected caller to its source field. Long lines scroll horizontally while the line numbers stay in place. Press **Esc** to dismiss the preview.
 - Optional:
   - **Descriptions**: edit variable descriptions (saved in browser localStorage)
   - **Template Form**: drag-drop builder for template config (saved in browser localStorage)

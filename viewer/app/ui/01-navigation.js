@@ -22,11 +22,35 @@
   const start = runtime.requireServiceMethod("bootstrap", "start");
 
   const preview = document.getElementById("declarationPreview");
+  let previewHideTimer = null;
+  function cancelScheduledPreviewHide() {
+    if (previewHideTimer !== null) {
+      global.clearTimeout(previewHideTimer);
+      previewHideTimer = null;
+    }
+  }
+
   function hideDeclarationPreview() {
+    cancelScheduledPreviewHide();
     preview.hidden = true;
   }
 
+  function scheduleHideDeclarationPreview() {
+    cancelScheduledPreviewHide();
+    previewHideTimer = global.setTimeout(() => {
+      previewHideTimer = null;
+      hideDeclarationPreview();
+    }, 180);
+  }
+
+  function refreshDeclarationCues() {
+    document.body.classList.toggle("has-parsed-abap", Boolean(state.parsedAbapSource)
+      && state.parsedAbapSource === els.inputText.value);
+    runtime.services.sourceUnderlines.refresh();
+  }
+
   function showDeclarationPreview(anchor, decl, label) {
+    cancelScheduledPreviewHide();
     const source = state.parsedAbapSource;
     const line = runtime.services.descriptions.getDataCatalogJumpLine(decl);
     const offsets = state.inputLineOffsets;
@@ -36,7 +60,12 @@
     }
     const heading = document.createElement("strong");
     heading.textContent = label || decl.name;
-    const snippet = document.createElement("pre");
+    const snippet = document.createElement("div");
+    snippet.className = "preview-snippet";
+    const listing = document.createElement("div");
+    listing.className = "preview-listing";
+    snippet.append(listing);
+    snippet.style.setProperty("--gutter-width", (String(Math.min(offsets.length, line + 2)).length + 2) + "ch");
     const range = decl.synthetic ? decl.structSourceRange : decl.sourceRange;
     for (let n = Math.max(1, line - 2); n <= Math.min(offsets.length, line + 2); n++) {
       const text = source.slice(offsets[n - 1], n < offsets.length ? offsets[n] - 1 : source.length);
@@ -44,7 +73,8 @@
       const number = document.createElement("span");
       number.className = "preview-line-number";
       number.textContent = n;
-      row.append(number);
+      const code = document.createElement("code");
+      row.append(number, code);
       if (n === line) {
         const segment = !range && Number.isInteger(decl.segmentIndex)
           ? getSegmentRangeForLine(text, decl.segmentIndex) : null;
@@ -52,34 +82,46 @@
         const end = range?.lineEnd === n ? range.columnEnd - 1 : (segment?.end ?? text.length);
         const mark = document.createElement("mark");
         mark.textContent = text.slice(start, end);
-        row.append(text.slice(0, start), mark, text.slice(end));
+        code.append(text.slice(0, start), mark, text.slice(end));
       } else {
-        row.append(text);
+        code.textContent = text;
       }
-      snippet.append(row);
+      listing.append(row);
     }
     preview.replaceChildren(heading, snippet);
     preview.hidden = false;
     const highlighted = snippet.querySelector("mark");
     if (highlighted && highlighted.getBoundingClientRect().right > snippet.getBoundingClientRect().right) {
-      snippet.scrollLeft = highlighted.getBoundingClientRect().left - snippet.getBoundingClientRect().left;
+      snippet.scrollLeft = highlighted.getBoundingClientRect().left - snippet.querySelector("code").getBoundingClientRect().left;
     }
     const { width, height } = preview.getBoundingClientRect();
     preview.style.left = Math.max(4, Math.min(anchor.left, global.innerWidth - width - 4)) + "px";
-    const below = anchor.bottom + 6;
-    preview.style.top = Math.max(4, below + height <= global.innerHeight ? below : anchor.top - height - 6) + "px";
+    const below = anchor.bottom;
+    preview.style.top = Math.max(4, below + height <= global.innerHeight ? below : anchor.top - height) + "px";
   }
 
   document.addEventListener("keydown", event => {
     if (event.key === "Escape") hideDeclarationPreview();
   });
-  document.addEventListener("pointerdown", hideDeclarationPreview, true);
+  document.addEventListener("pointerdown", event => {
+    if (preview.contains(event.target)) return;
+    hideDeclarationPreview();
+  }, true);
   document.addEventListener("input", hideDeclarationPreview, true);
-  document.addEventListener("scroll", hideDeclarationPreview, true);
+  document.addEventListener("scroll", event => {
+    if (preview.contains(event.target)) return;
+    hideDeclarationPreview();
+  }, true);
+  preview.addEventListener("pointerenter", cancelScheduledPreviewHide);
+  preview.addEventListener("mouseenter", cancelScheduledPreviewHide);
+  preview.addEventListener("pointerleave", scheduleHideDeclarationPreview);
+  preview.addEventListener("mouseleave", scheduleHideDeclarationPreview);
+  els.inputText.addEventListener("input", refreshDeclarationCues);
   global.addEventListener("resize", hideDeclarationPreview);
 
   function renderActiveRightPanel() {
     hideDeclarationPreview();
+    refreshDeclarationCues();
     if (state.rightTab === "descriptions") {
       renderDeclDescPanelUi();
       return;
@@ -448,8 +490,10 @@
     }
   }
   runtime.registerService("uiNavigation", {
+    refreshDeclarationCues,
     showDeclarationPreview,
     hideDeclarationPreview,
+    scheduleHideDeclarationPreview,
     renderActiveRightPanel,
     refreshRightPanelAfterStateChange,
     setRightTab,

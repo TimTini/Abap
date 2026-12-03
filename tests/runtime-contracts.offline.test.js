@@ -29,6 +29,7 @@ const expectedScriptSrcs = [
   "./app/template/02-form-editor.js",
   "./app/ui/01-navigation.js",
   "./app/ui/02-source-hover.js",
+  "./app/ui/03-source-underlines.js",
   "./app/parser/01-parser-controller.js",
   "./app/bootstrap/01-bootstrap.js",
   "./app.js"

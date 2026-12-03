@@ -582,6 +582,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
           idLine.title = title;
         }
         if (row.jumpLine > 0) {
+          if (state.parsedAbapSource) {
+            idLine.classList.add("decl-preview-term");
+          }
           idLine.style.cursor = "pointer";
           idLine.tabIndex = 0;
           const showPreview = () => {
@@ -589,9 +592,10 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
               idLine.getBoundingClientRect(), row.editDecl, row.traceText.includes("←") ? row.traceText : row.techName
             );
           };
+          const scheduleHidePreview = () => runtime.services.uiNavigation.scheduleHideDeclarationPreview();
           idLine.addEventListener("mouseenter", showPreview);
           idLine.addEventListener("focus", showPreview);
-          idLine.addEventListener("mouseleave", () => runtime.services.uiNavigation.hideDeclarationPreview());
+          idLine.addEventListener("mouseleave", scheduleHidePreview);
           idLine.addEventListener("blur", () => runtime.services.uiNavigation.hideDeclarationPreview());
           idLine.setAttribute("aria-describedby", "declarationPreview");
           idLine.addEventListener("keydown", ev => {

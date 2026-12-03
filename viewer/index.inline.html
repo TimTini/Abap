@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.04-r117">
-  <meta name="abap-viewer-updated-at" content="2026-12-04T00:21:12+07:00">
-  <meta name="abap-viewer-updated-note" content="Hover over ABAP variables or Data technical IDs to preview their declarations for the selected caller.">
+  <meta name="abap-viewer-version" content="v2026.12.04-r118">
+  <meta name="abap-viewer-updated-at" content="2026-12-04T00:36:50+07:00">
+  <meta name="abap-viewer-updated-note" content="Underlined variables in ABAP and Data show declarations with fixed line numbers and horizontal scrolling.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -2718,13 +2718,33 @@
   font-weight: 700;
 }
 .fc #inputText { font-family: var(--fc-mono); }
+.fc .input-editor { position: relative; }
+.fc .source-token-underlines {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.fc .source-token-underline {
+  position: absolute;
+  display: block;
+  height: 0;
+  border-bottom: 1px dashed var(--fc-muted);
+  pointer-events: none;
+}
+.has-parsed-abap .decl-preview-term {
+  width: fit-content;
+  text-decoration: underline dashed var(--fc-muted) 1px;
+  text-underline-offset: 0.18em;
+}
+.fc:not(.has-parsed-abap) .source-token-underlines { visibility: hidden; }
 #declarationPreview {
   position: fixed;
   z-index: 1000;
   max-width: min(76ch, calc(100vw - 8px));
   box-sizing: border-box;
   padding: 8px 12px;
-  pointer-events: none;
+  pointer-events: auto;
   overflow: hidden;
   color: var(--text);
   background: var(--fc-surface);
@@ -2734,15 +2754,37 @@
   font: 13px/1.5 var(--fc-mono);
 }
 #declarationPreview strong { overflow-wrap: anywhere; }
-#declarationPreview pre { margin: 5px 0 0; overflow: hidden; font: inherit; }
+#declarationPreview .preview-snippet {
+  margin-top: 5px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+#declarationPreview .preview-listing {
+  min-width: 100%;
+  width: max-content;
+}
+#declarationPreview .preview-listing > div {
+  display: grid;
+  grid-template-columns: var(--gutter-width) 1fr;
+}
+#declarationPreview code {
+  font: inherit;
+  padding: 0 1ch;
+  white-space: pre;
+  overflow-wrap: normal;
+}
 #declarationPreview mark {
   background: var(--fc-info);
   color: var(--fc-bg);
 }
 #declarationPreview .preview-line-number {
-  display: inline-block;
-  min-width: 3ch;
-  margin-right: 1ch;
+  position: sticky;
+  left: 0;
+  padding-right: 1ch;
+  border-right: 1px solid var(--fc-border);
+  background: var(--fc-surface);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
   color: var(--fc-muted);
   text-align: right;
 }
@@ -19074,6 +19116,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
           idLine.title = title;
         }
         if (row.jumpLine > 0) {
+          if (state.parsedAbapSource) {
+            idLine.classList.add("decl-preview-term");
+          }
           idLine.style.cursor = "pointer";
           idLine.tabIndex = 0;
           const showPreview = () => {
@@ -19081,9 +19126,10 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
               idLine.getBoundingClientRect(), row.editDecl, row.traceText.includes("←") ? row.traceText : row.techName
             );
           };
+          const scheduleHidePreview = () => runtime.services.uiNavigation.scheduleHideDeclarationPreview();
           idLine.addEventListener("mouseenter", showPreview);
           idLine.addEventListener("focus", showPreview);
-          idLine.addEventListener("mouseleave", () => runtime.services.uiNavigation.hideDeclarationPreview());
+          idLine.addEventListener("mouseleave", scheduleHidePreview);
           idLine.addEventListener("blur", () => runtime.services.uiNavigation.hideDeclarationPreview());
           idLine.setAttribute("aria-describedby", "declarationPreview");
           idLine.addEventListener("keydown", ev => {
@@ -33270,11 +33316,35 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const start = runtime.requireServiceMethod("bootstrap", "start");
 
   const preview = document.getElementById("declarationPreview");
+  let previewHideTimer = null;
+  function cancelScheduledPreviewHide() {
+    if (previewHideTimer !== null) {
+      global.clearTimeout(previewHideTimer);
+      previewHideTimer = null;
+    }
+  }
+
   function hideDeclarationPreview() {
+    cancelScheduledPreviewHide();
     preview.hidden = true;
   }
 
+  function scheduleHideDeclarationPreview() {
+    cancelScheduledPreviewHide();
+    previewHideTimer = global.setTimeout(() => {
+      previewHideTimer = null;
+      hideDeclarationPreview();
+    }, 180);
+  }
+
+  function refreshDeclarationCues() {
+    document.body.classList.toggle("has-parsed-abap", Boolean(state.parsedAbapSource)
+      && state.parsedAbapSource === els.inputText.value);
+    runtime.services.sourceUnderlines.refresh();
+  }
+
   function showDeclarationPreview(anchor, decl, label) {
+    cancelScheduledPreviewHide();
     const source = state.parsedAbapSource;
     const line = runtime.services.descriptions.getDataCatalogJumpLine(decl);
     const offsets = state.inputLineOffsets;
@@ -33284,7 +33354,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
     const heading = document.createElement("strong");
     heading.textContent = label || decl.name;
-    const snippet = document.createElement("pre");
+    const snippet = document.createElement("div");
+    snippet.className = "preview-snippet";
+    const listing = document.createElement("div");
+    listing.className = "preview-listing";
+    snippet.append(listing);
+    snippet.style.setProperty("--gutter-width", (String(Math.min(offsets.length, line + 2)).length + 2) + "ch");
     const range = decl.synthetic ? decl.structSourceRange : decl.sourceRange;
     for (let n = Math.max(1, line - 2); n <= Math.min(offsets.length, line + 2); n++) {
       const text = source.slice(offsets[n - 1], n < offsets.length ? offsets[n] - 1 : source.length);
@@ -33292,7 +33367,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       const number = document.createElement("span");
       number.className = "preview-line-number";
       number.textContent = n;
-      row.append(number);
+      const code = document.createElement("code");
+      row.append(number, code);
       if (n === line) {
         const segment = !range && Number.isInteger(decl.segmentIndex)
           ? getSegmentRangeForLine(text, decl.segmentIndex) : null;
@@ -33300,34 +33376,46 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         const end = range?.lineEnd === n ? range.columnEnd - 1 : (segment?.end ?? text.length);
         const mark = document.createElement("mark");
         mark.textContent = text.slice(start, end);
-        row.append(text.slice(0, start), mark, text.slice(end));
+        code.append(text.slice(0, start), mark, text.slice(end));
       } else {
-        row.append(text);
+        code.textContent = text;
       }
-      snippet.append(row);
+      listing.append(row);
     }
     preview.replaceChildren(heading, snippet);
     preview.hidden = false;
     const highlighted = snippet.querySelector("mark");
     if (highlighted && highlighted.getBoundingClientRect().right > snippet.getBoundingClientRect().right) {
-      snippet.scrollLeft = highlighted.getBoundingClientRect().left - snippet.getBoundingClientRect().left;
+      snippet.scrollLeft = highlighted.getBoundingClientRect().left - snippet.querySelector("code").getBoundingClientRect().left;
     }
     const { width, height } = preview.getBoundingClientRect();
     preview.style.left = Math.max(4, Math.min(anchor.left, global.innerWidth - width - 4)) + "px";
-    const below = anchor.bottom + 6;
-    preview.style.top = Math.max(4, below + height <= global.innerHeight ? below : anchor.top - height - 6) + "px";
+    const below = anchor.bottom;
+    preview.style.top = Math.max(4, below + height <= global.innerHeight ? below : anchor.top - height) + "px";
   }
 
   document.addEventListener("keydown", event => {
     if (event.key === "Escape") hideDeclarationPreview();
   });
-  document.addEventListener("pointerdown", hideDeclarationPreview, true);
+  document.addEventListener("pointerdown", event => {
+    if (preview.contains(event.target)) return;
+    hideDeclarationPreview();
+  }, true);
   document.addEventListener("input", hideDeclarationPreview, true);
-  document.addEventListener("scroll", hideDeclarationPreview, true);
+  document.addEventListener("scroll", event => {
+    if (preview.contains(event.target)) return;
+    hideDeclarationPreview();
+  }, true);
+  preview.addEventListener("pointerenter", cancelScheduledPreviewHide);
+  preview.addEventListener("mouseenter", cancelScheduledPreviewHide);
+  preview.addEventListener("pointerleave", scheduleHideDeclarationPreview);
+  preview.addEventListener("mouseleave", scheduleHideDeclarationPreview);
+  els.inputText.addEventListener("input", refreshDeclarationCues);
   global.addEventListener("resize", hideDeclarationPreview);
 
   function renderActiveRightPanel() {
     hideDeclarationPreview();
+    refreshDeclarationCues();
     if (state.rightTab === "descriptions") {
       renderDeclDescPanelUi();
       return;
@@ -33696,8 +33784,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
   }
   runtime.registerService("uiNavigation", {
+    refreshDeclarationCues,
     showDeclarationPreview,
     hideDeclarationPreview,
+    scheduleHideDeclarationPreview,
     renderActiveRightPanel,
     refreshRightPanelAfterStateChange,
     setRightTab,
@@ -33724,25 +33814,42 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const state = runtime.state;
   const els = runtime.els;
   const buildTraceModel = runtime.requireServiceMethod("descriptions", "buildDataCatalogTraceModel");
+  const getDataCatalogJumpLine = runtime.requireServiceMethod("descriptions", "getDataCatalogJumpLine");
   const showDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "showDeclarationPreview");
   const hideDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "hideDeclarationPreview");
+  const scheduleHideDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "scheduleHideDeclarationPreview");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
   const computeLineOffsets = runtime.requireServiceMethod("output", "computeLineOffsets");
 
   let tokenCacheSource = null;
   let tokenCache = [];
+  let tokensByLine = new Map();
   let statementCacheSource = null;
   let statementCache = [];
+  let statementsByLine = new Map();
   let lastHoverKey = "";
   let lastRenderObjects = null;
   const textMetricCache = new Map();
   let declRangeCacheData = null;
   let declRangeCacheSource = null;
   let declRangesByLine = new Map();
+  let objectIndexRoots = null;
+  let objectIndexData = null;
+  let objectsByLine = new Map();
+  let previewResolutionByOffset = new Map();
 
   function clearHover() {
     lastHoverKey = "";
     hideDeclarationPreview();
+  }
+
+  function scheduleClearHover() {
+    lastHoverKey = "";
+    scheduleHideDeclarationPreview();
+  }
+
+  function invalidateTextMetrics() {
+    textMetricCache.clear();
   }
 
   function isDeclLike(value) {
@@ -33752,30 +33859,27 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       && typeof value.objectType === "string";
   }
 
-  function tokenMatches(value, tokenUpper) {
-    if (Array.isArray(value)) {
-      return value.some((item) => tokenMatches(item, tokenUpper));
+  function addIndexedDecl(output, decl, signals) {
+    if (!isDeclLike(decl)) return;
+    const aliases = new Set([String(decl.name).trim().toUpperCase()]);
+    for (const signal of signals || []) {
+      const values = Array.isArray(signal) ? signal : [signal];
+      for (const value of values) {
+        if (value && typeof value === "object") continue;
+        const text = String(value ?? "").trim().toUpperCase();
+        if (text) aliases.add(text);
+      }
     }
-    if (value === null || value === undefined || typeof value === "object") {
-      return false;
-    }
-    const text = String(value).trim().toUpperCase();
-    return text === tokenUpper;
+    output.push({ decl, aliases });
   }
 
-  function collectEntryDecls(value, tokenUpper, output, seen) {
-    if (!value || typeof value !== "object" || seen.has(value)) {
-      return;
-    }
+  function collectIndexedDecls(value, output, seen) {
+    if (!value || typeof value !== "object" || seen.has(value)) return;
     seen.add(value);
-
     if (isDeclLike(value)) {
-      if (String(value.name).trim().toUpperCase() === tokenUpper) {
-        output.push(value);
-      }
+      addIndexedDecl(output, value, []);
       return;
     }
-
     const pairs = [
       [value.decl, [value.value, value.valueRef, value.declRef]],
       [value.valueDecl, [value.value, value.valueRef]],
@@ -33785,21 +33889,61 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       [value.lowerOperandDecl, [value.lowerOperand]],
       [value.upperOperandDecl, [value.upperOperand]]
     ];
-    for (const [ref, signals] of pairs) {
-      if (isDeclLike(ref) && (
-        String(ref.name).trim().toUpperCase() === tokenUpper
-        || signals.some((signal) => tokenMatches(signal, tokenUpper))
-      )) {
-        output.push(ref);
-      }
-    }
-
+    for (const [decl, signals] of pairs) addIndexedDecl(output, decl, signals);
     for (const [key, child] of Object.entries(value)) {
-      if (key === "parent" || key === "originDecls") {
-        continue;
-      }
-      collectEntryDecls(child, tokenUpper, output, seen);
+      if (key === "parent" || key === "originDecls") continue;
+      collectIndexedDecls(child, output, seen);
     }
+  }
+
+  function isFreshSource() {
+    const source = String(state.parsedAbapSource || "");
+    return Boolean(source)
+      && state.inputMode !== "json"
+      && (!els.inputText || source === String(els.inputText.value || ""));
+  }
+
+  function rebuildObjectIndexIfNeeded() {
+    const roots = isFreshSource() && Array.isArray(state.renderObjects) ? state.renderObjects : [];
+    if (roots === objectIndexRoots && objectIndexData === state.data) return;
+    objectIndexRoots = roots;
+    objectIndexData = state.data;
+    objectsByLine = new Map();
+    previewResolutionByOffset = new Map();
+    const source = String(state.parsedAbapSource || "");
+    const offsets = source ? computeLineOffsets(source) : [];
+    walkObjects(roots, (object) => {
+      if (!object || typeof object !== "object") return;
+      const line = Number(object.lineStart);
+      if (!Number.isFinite(line) || line < 1) return;
+      const refs = [];
+      collectIndexedDecls(object.values, refs, new Set());
+      collectIndexedDecls(object.extras, refs, new Set());
+      if (!refs.length) return;
+      const range = object.extras && object.extras.statementChain
+        && object.extras.statementChain.sourceRange;
+      const sourceStart = range
+        ? getOffsetForLineColumn(source, offsets, range.lineStart, range.columnStart)
+        : null;
+      const sourceEnd = range
+        ? getOffsetForLineColumn(source, offsets, range.lineEnd, range.columnEnd)
+        : null;
+      const row = {
+        segmentIndex: Number.isFinite(Number(object.segmentIndex)) ? Number(object.segmentIndex) : null,
+        sourceStart,
+        sourceEnd,
+        refs
+      };
+      const firstIndexedLine = range ? Math.max(1, Number(range.lineStart) || line) : line;
+      const lastIndexedLine = range
+        ? Math.max(firstIndexedLine, Number(range.lineEnd) || firstIndexedLine)
+        : line;
+      for (let indexedLine = firstIndexedLine; indexedLine <= lastIndexedLine; indexedLine += 1) {
+        const rows = objectsByLine.get(indexedLine) || [];
+        rows.push(row);
+        objectsByLine.set(indexedLine, rows);
+      }
+    });
   }
 
   function getTokens(source) {
@@ -33809,15 +33953,34 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     tokenCacheSource = source;
     statementCacheSource = source;
     tokenCache = [];
+    tokensByLine = new Map();
     statementCache = [];
+    statementsByLine = new Map();
+    previewResolutionByOffset = new Map();
     const parser = global.AbapParser;
     if (!parser || typeof parser.lexAbapSource !== "function") {
       return tokenCache;
     }
     const lexed = parser.lexAbapSource(source);
     tokenCache = Array.isArray(lexed && lexed.tokens) ? lexed.tokens : [];
+    for (const token of tokenCache) {
+      const line = Number(token.lineStart);
+      if (!Number.isFinite(line)) continue;
+      const rows = tokensByLine.get(line) || [];
+      rows.push(token);
+      tokensByLine.set(line, rows);
+    }
     if (typeof parser.splitStatements === "function") {
       statementCache = parser.splitStatements(tokenCache, source) || [];
+      for (const statement of statementCache) {
+        const firstLine = Math.max(1, Number(statement.lineStart) || 1);
+        const lastLine = Math.max(firstLine, Number(statement.lineEnd) || firstLine);
+        for (let line = firstLine; line <= lastLine; line += 1) {
+          const rows = statementsByLine.get(line) || [];
+          rows.push(statement);
+          statementsByLine.set(line, rows);
+        }
+      }
     }
     return tokenCache;
   }
@@ -33826,10 +33989,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (statementCacheSource !== String(state.parsedAbapSource || "")) {
       return null;
     }
-    const onLine = statementCache.filter((statement) => (
-      Number(statement.lineStart) <= line
-      && Number(statement.lineEnd) >= line
-    ));
+    const onLine = statementsByLine.get(Number(line)) || [];
     const index = onLine.findIndex((statement) => (
       Number(statement.offsetStart) <= offset && offset < Number(statement.offsetEnd)
     ));
@@ -33970,30 +34130,32 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     return { token, line, lineText, offset, rect, metrics };
   }
 
-  function getObjectCandidates(statementLine, statementIndex, tokenUpper) {
-    const roots = Array.isArray(state.renderObjects) && state.renderObjects.length
-      ? state.renderObjects
-      : state.data && Array.isArray(state.data.objects) ? state.data.objects : [];
+  function getObjectCandidates(statementLine, statementIndex, tokenUpper, actualLine, actualOffset) {
+    rebuildObjectIndexIfNeeded();
     const candidates = [];
     const seenDecls = new Set();
-    walkObjects(roots, (object) => {
-      if (Number(object.lineStart) !== statementLine) {
-        return;
-      }
-      if (statementIndex !== null && Number.isFinite(Number(object.segmentIndex))
-        && Number(object.segmentIndex) !== statementIndex) {
-        return;
-      }
-      const matches = [];
-      collectEntryDecls(object.values, tokenUpper, matches, new Set());
-      collectEntryDecls(object.extras, tokenUpper, matches, new Set());
-      for (const decl of matches) {
-        if (!seenDecls.has(decl)) {
-          seenDecls.add(decl);
-          candidates.push(decl);
+    const lines = [Number(statementLine)];
+    if (Number.isFinite(Number(actualLine))) {
+      lines.unshift(Number(actualLine));
+    }
+    const tokenKey = String(tokenUpper || "").trim().toUpperCase();
+    for (const line of lines) {
+      for (const object of objectsByLine.get(line) || []) {
+        const hasSourceRange = Number.isFinite(object.sourceStart) && Number.isFinite(object.sourceEnd);
+        if (hasSourceRange && Number.isFinite(Number(actualOffset))
+          && (Number(actualOffset) < object.sourceStart || Number(actualOffset) >= object.sourceEnd)) {
+          continue;
+        }
+        if (!hasSourceRange && statementIndex !== null && object.segmentIndex !== null
+          && object.segmentIndex !== statementIndex) continue;
+        for (const entry of object.refs) {
+          if (!entry.aliases.has(tokenKey) || seenDecls.has(entry.decl)) continue;
+          seenDecls.add(entry.decl);
+          candidates.push(entry.decl);
         }
       }
-    });
+      if (candidates.length) break;
+    }
     return candidates;
   }
 
@@ -34075,15 +34237,28 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (!tokenUpper || hit.token.kind !== "identifier") {
       return null;
     }
+    rebuildObjectIndexIfNeeded();
+    const cacheKey = Number(hit.token.offsetStart);
+    if (Number.isFinite(cacheKey) && previewResolutionByOffset.has(cacheKey)) {
+      const candidate = previewResolutionByOffset.get(cacheKey);
+      if (!candidate) return null;
+      const trace = buildTraceModel(candidate);
+      const decl = trace && trace.editDecl && typeof trace.editDecl === "object"
+        ? trace.editDecl
+        : candidate;
+      return { decl, trace };
+    }
     const sourceRangeMatch = findDeclarationBySourceRange(hit);
     if (sourceRangeMatch) {
+      if (Number.isFinite(cacheKey)) previewResolutionByOffset.set(cacheKey, sourceRangeMatch.decl);
       return sourceRangeMatch;
     }
     const statementMatch = getStatementAt(hit.offset, hit.line);
     const statementLine = statementMatch ? Number(statementMatch.statement.lineStart) : hit.line;
     const statementIndex = statementMatch ? statementMatch.index : null;
-    const candidates = getObjectCandidates(statementLine, statementIndex, tokenUpper);
+    const candidates = getObjectCandidates(statementLine, statementIndex, tokenUpper, hit.line, hit.offset);
     for (const candidate of candidates) {
+      if (Number.isFinite(cacheKey)) previewResolutionByOffset.set(cacheKey, candidate);
       const trace = buildTraceModel(candidate);
       const decl = trace && trace.editDecl && typeof trace.editDecl === "object"
         ? trace.editDecl
@@ -34092,7 +34267,31 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         return { decl, trace };
       }
     }
+    if (Number.isFinite(cacheKey)) previewResolutionByOffset.set(cacheKey, null);
     return null;
+  }
+
+  function getPreviewableTokens(firstLine, lastLine) {
+    if (!isFreshSource()) return [];
+    const source = String(state.parsedAbapSource || "");
+    getTokens(source);
+    rebuildObjectIndexIfNeeded();
+    const start = Math.max(1, Number(firstLine) || 1);
+    const end = Math.max(start, Number(lastLine) || start);
+    const offsets = Array.isArray(state.inputLineOffsets) && state.inputLineOffsets.length
+      ? state.inputLineOffsets
+      : computeLineOffsets(source);
+    const result = [];
+    for (let line = start; line <= end; line += 1) {
+      for (const token of tokensByLine.get(line) || []) {
+        if (token.kind !== "identifier") continue;
+        const resolved = resolveDeclaration({ token, line, offset: Number(token.offsetStart) });
+        if (!resolved || !resolved.decl) continue;
+        const jumpLine = getDataCatalogJumpLine(resolved.decl);
+        if (jumpLine > 0 && jumpLine <= offsets.length) result.push(token);
+      }
+    }
+    return result;
   }
 
   function getAnchorRect(hit) {
@@ -34142,14 +34341,168 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return;
     }
     els.inputText.addEventListener("pointermove", handlePointerMove, { passive: true });
-    els.inputText.addEventListener("pointerleave", clearHover, { passive: true });
+    els.inputText.addEventListener("pointerleave", scheduleClearHover, { passive: true });
     els.inputText.addEventListener("input", clearHover);
     els.inputText.addEventListener("blur", clearHover, { passive: true });
     els.inputText.addEventListener("scroll", clearHover, { passive: true });
   }
 
   init();
-  runtime.registerService("sourceHover", { clearHover, handlePointerMove });
+  runtime.registerService("sourceHover", {
+    clearHover,
+    handlePointerMove,
+    getPreviewableTokens,
+    getTextMetrics,
+    visualXForColumn,
+    invalidateTextMetrics
+  });
+})(window);
+</script>
+  <script>
+// inlined from: ./app/ui/03-source-underlines.js
+"use strict";
+
+(function registerSourceUnderlines(global) {
+  const runtime = global.AbapViewerRuntime;
+  if (!runtime || typeof runtime.registerService !== "function") {
+    throw new Error("ABAP Viewer service registry missing before source underlines loads.");
+  }
+
+  const state = runtime.state;
+  const els = runtime.els;
+  const sourceHover = runtime.requireServiceMethod("sourceHover", "getPreviewableTokens");
+  const getTextMetrics = runtime.requireServiceMethod("sourceHover", "getTextMetrics");
+  const visualXForColumn = runtime.requireServiceMethod("sourceHover", "visualXForColumn");
+  const computeLineOffsets = runtime.requireServiceMethod("output", "computeLineOffsets");
+
+  let overlay = null;
+  let refreshRaf = 0;
+
+  function ensureOverlay() {
+    if (overlay || !els.inputText || !els.inputText.parentElement) {
+      return overlay;
+    }
+    overlay = document.createElement("div");
+    overlay.className = "source-token-underlines";
+    overlay.setAttribute("aria-hidden", "true");
+    els.inputText.parentElement.appendChild(overlay);
+    return overlay;
+  }
+
+  function clearOverlay() {
+    if (overlay) {
+      overlay.replaceChildren();
+    }
+  }
+
+  function getLineText(source, offsets, line) {
+    const start = offsets[line - 1];
+    if (start === undefined) {
+      return "";
+    }
+    const end = offsets[line] === undefined ? source.length : Math.max(start, offsets[line] - 1);
+    return source.slice(start, end);
+  }
+
+  function positionOverlay(input) {
+    const host = input.parentElement;
+    if (!host || !overlay) {
+      return;
+    }
+    overlay.style.left = `${input.offsetLeft}px`;
+    overlay.style.top = `${input.offsetTop}px`;
+    overlay.style.width = `${input.clientWidth}px`;
+    overlay.style.height = `${input.clientHeight}px`;
+  }
+
+  function render() {
+    refreshRaf = 0;
+    const input = els.inputText;
+    const target = ensureOverlay();
+    if (!input || !target) {
+      return;
+    }
+    if (input.clientHeight === 0) {
+      clearOverlay();
+      return;
+    }
+    const source = String(state.parsedAbapSource || "");
+    if (state.inputMode === "json" || !source || source !== String(input.value || "")) {
+      clearOverlay();
+      return;
+    }
+
+    const currentMetrics = getTextMetrics(input);
+    const offsets = Array.isArray(state.inputLineOffsets) && state.inputLineOffsets.length
+      ? state.inputLineOffsets
+      : computeLineOffsets(source);
+    const firstLine = Math.max(
+      1,
+      Math.floor(Math.max(0, input.scrollTop - currentMetrics.paddingTop) / currentMetrics.lineHeight) + 1
+    );
+    const visibleLineCount = Math.ceil(input.clientHeight / currentMetrics.lineHeight) + 1;
+    const lastLine = Math.min(offsets.length, firstLine + visibleLineCount);
+    const tokens = sourceHover(firstLine, lastLine);
+    positionOverlay(input);
+    const fragment = document.createDocumentFragment();
+    for (const token of Array.isArray(tokens) ? tokens : []) {
+      const line = Number(token && token.lineStart);
+      const column = Number(token && token.columnStart);
+      const raw = String(token && token.raw || "");
+      if (!Number.isFinite(line) || line < firstLine || line > lastLine || !raw) {
+        continue;
+      }
+      const lineText = getLineText(source, offsets, line);
+      const left = currentMetrics.paddingLeft
+        + visualXForColumn(lineText, column, currentMetrics)
+        - input.scrollLeft;
+      const width = visualXForColumn(raw, raw.length + 1, currentMetrics);
+      const underline = document.createElement("span");
+      underline.className = "source-token-underline";
+      underline.style.left = `${left}px`;
+      underline.style.top = `${currentMetrics.paddingTop
+        + ((line - 1) * currentMetrics.lineHeight)
+        - input.scrollTop
+        + currentMetrics.lineHeight - 2}px`;
+      underline.style.width = `${Math.max(2, width)}px`;
+      fragment.appendChild(underline);
+    }
+    target.replaceChildren(fragment);
+  }
+
+  function refresh() {
+    if (!refreshRaf) {
+      refreshRaf = global.requestAnimationFrame(render);
+    }
+  }
+
+  function init() {
+    if (!els.inputText) {
+      return;
+    }
+    ensureOverlay();
+    els.inputText.addEventListener("scroll", refresh, { passive: true });
+    if (typeof global.ResizeObserver === "function") {
+      const observer = new global.ResizeObserver(refresh);
+      observer.observe(els.inputText);
+      if (els.inputText.parentElement) {
+        observer.observe(els.inputText.parentElement);
+      }
+    }
+    global.addEventListener("resize", refresh, { passive: true });
+    if (document.fonts && typeof document.fonts.addEventListener === "function") {
+      const refreshFontMetrics = () => {
+        runtime.services.sourceHover.invalidateTextMetrics();
+        refresh();
+      };
+      document.fonts.addEventListener("loadingdone", refreshFontMetrics);
+      document.fonts.addEventListener("loadingerror", refreshFontMetrics);
+    }
+    refresh();
+  }
+
+  init();
+  runtime.registerService("sourceUnderlines", { refresh });
 })(window);
 </script>
   <script>
@@ -34961,6 +35314,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     state.templatePreviewCache = null;
     resetTemplateSelectionStateMain();
     state.selectedDeclKey = "";
+    runtime.services.uiNavigation.refreshDeclarationCues();
 
     if (typeof resetTemplateVirtualState === "function") {
       resetTemplateVirtualState();
@@ -35529,7 +35883,7 @@ function start() {
 (function startAbapViewerApp(global) {
   const runtime = global.AbapViewerRuntime = global.AbapViewerRuntime || {};
   runtime.api = runtime.api || {};
-  const requiredServices = ["runtimeState", "output", "descriptions", "performSources", "templateExcel", "template", "templateFormEditor", "uiNavigation", "parserController", "bootstrap"];
+  const requiredServices = ["runtimeState", "output", "descriptions", "performSources", "templateExcel", "template", "templateFormEditor", "uiNavigation", "sourceHover", "sourceUnderlines", "parserController", "bootstrap"];
   const missing = requiredServices.filter((name) => !runtime.services || !runtime.services[name]);
   if (missing.length) {
     const message = "Viewer services missing: " + missing.join(", ") + ". Check script order in viewer/index.html.";
