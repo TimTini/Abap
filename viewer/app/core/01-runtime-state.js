@@ -2213,46 +2213,55 @@ const els = {
     return bodyRow + 1;
   }
 
-  function createConditionRowTemplate() {
-    return {
+  function createConditionRowTemplate(withStatementOptions = false) {
+    const header = withStatementOptions ? 2 : 1;
+    const body = header + 1;
+    const template = {
       _options: {
         hideEmptyRows: true,
         hideRowsWithoutValues: true,
         expandMultilineRows: true
       },
-      "A1:T1": createTemplateBaseStyle("#dbeef4"),
-      A1: {
+      [`A${header}:T${header}`]: createTemplateBaseStyle("#dbeef4"),
+      [`A${header}`]: {
         text: "Điều kiện trái"
       },
-      "U1:AN1": createTemplateBaseStyle("#dbeef4"),
-      U1: {
+      [`U${header}:AN${header}`]: createTemplateBaseStyle("#dbeef4"),
+      [`U${header}`]: {
         text: "Toán tử"
       },
-      "AO1:BH1": createTemplateBaseStyle("#dbeef4"),
-      AO1: {
+      [`AO${header}:BH${header}`]: createTemplateBaseStyle("#dbeef4"),
+      [`AO${header}`]: {
         text: "Điều kiện phải"
       },
-      "BI1:CB1": createTemplateBaseStyle("#dbeef4"),
-      BI1: {
+      [`BI${header}:CB${header}`]: createTemplateBaseStyle("#dbeef4"),
+      [`BI${header}`]: {
         text: "Kết nối"
       },
-      "A2:T2": createTemplateBaseStyle("#ffffff"),
-      A2: {
+      [`A${body}:T${body}`]: createTemplateBaseStyle("#ffffff"),
+      [`A${body}`]: {
         text: "{extras.ifCondition.conditions.leftOperandDecl.finalDesc}"
       },
-      "U2:AN2": createTemplateBaseStyle("#ffffff"),
-      U2: {
+      [`U${body}:AN${body}`]: createTemplateBaseStyle("#ffffff"),
+      [`U${body}`]: {
         text: "{extras.ifCondition.conditions.comparisonOperator}"
       },
-      "AO2:BH2": createTemplateBaseStyle("#ffffff"),
-      AO2: {
+      [`AO${body}:BH${body}`]: createTemplateBaseStyle("#ffffff"),
+      [`AO${body}`]: {
         text: "{extras.ifCondition.conditions.rightOperandDecl.finalDesc}"
       },
-      "BI2:CB2": createTemplateBaseStyle("#ffffff"),
-      BI2: {
+      [`BI${body}:CB${body}`]: createTemplateBaseStyle("#ffffff"),
+      [`BI${body}`]: {
         text: "{extras.ifCondition.conditions.logicalConnector}"
       }
     };
+    if (withStatementOptions) {
+      for (const [row, key] of [[1, "prefixRaw"], [body + 1, "suffixRaw"]]) {
+        template[`A${row}:CB${row}`] = createTemplateBaseStyle("#ffffff");
+        template[`A${row}`] = { text: `{extras.ifCondition.${key}}` };
+      }
+    }
+    return template;
   }
 
   function createKeywordAndConditionTemplate(conditionBlocks) {
@@ -2289,6 +2298,7 @@ const els = {
       CALL_METHOD: createKeywordDescriptionTemplate(),
       CALL_TRANSACTION: createKeywordDescriptionTemplate(),
       CASE: createKeywordDescriptionTemplate(),
+      LOGICAL_CONDITION: createConditionRowTemplate(true),
       CLEAR: createKeywordDescriptionTemplate(),
       CONSTANTS: createKeywordDescriptionTemplate(),
       DATA: createKeywordDescriptionTemplate(),

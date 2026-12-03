@@ -71,3 +71,8 @@
 - Sáu lệnh xử lý chuỗi xuất một bản mỗi operand ở values; lưu nhãn ABAP trên keywordText. Viewer tạo operands có key theo vai trò. Template mặc định dùng wildcard cho các biến thể; Paths và trace dùng tên cụ thể. Cấu hình có rows[index] được đọc theo thứ tự cũ vì một index có thể chỉ các operand khác nhau theo biến thể.
 - Test FIND và FIND PCRE dùng cùng đường dẫn source; SPLIT lặp target chọn đúng phần tử thứ hai. Nhập JSON cũ chuyển nhãn theo tên và số lần xuất hiện. Smoke Chromium offline mở artifact trực tiếp, copy cả hai chế độ ra HTML và TSV.
 - Parser 154/154, fast 307/307, full 317/317. 10 lệnh xử lý chuỗi trong examples có keywordText và không còn danh sách rows trùng. Smoke FORM/Data/Template và giao diện 390/1440 px đạt; xác minh bản inline khớp source.
+
+## Tách operand và chỉnh từng khai báo — r114
+- Tái hiện trên r113: SELECT INTO mất đích thứ hai, WHEN OR và điều kiện chỉ cho sửa field đầu, WRITE string template thiếu liên kết. Kiểm parser, chọn field trong modal, Data ↔ Template, clipboard và artifact offline.
+- Parser giữ riêng từng đích SELECT INTO, từng lựa chọn WHEN và các khai báo trong biểu thức, hai vế điều kiện và hai cận BETWEEN. Template cho chọn khai báo khi sửa. Đã kiểm sửa/xóa trong Data và Template, giữ field cùng tên ở hai struct và tham số FORM truy về caller. Giữ nguyên literal, nhãn tham số và WIDTH khi thay mô tả.
+- r114: parser 159/159, fast 317/317, full 327/327. Seed 114 kiểm 48 biểu thức trên Viewer. Chromium mở HTML offline, kiểm sửa hai chiều và clipboard HTML/TSV cả hai chế độ; smoke FORM và giao diện 390/1440 px đạt. Đối chiếu bản inline, config và sample đạt. Chưa chạy Excel desktop hay prover.

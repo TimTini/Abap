@@ -47,7 +47,7 @@ defineFocusedTest(test, "Viewer renders multiline and chained method expressions
     assert.deepEqual(getTemplateTableRows(tables[1]), [["CALL METHOD", "NEW cl( )->meth"]]);
     assert.deepEqual(getTemplateTableRows(tables[2]), [
       ["CALL METHOD", "cl_demo_output=>display"],
-      ["Argument", "`Hello ` && |{ sy-uname }!|"]
+      ["Argument", "`Hello ` && |{ Current user name }!|"]
     ]);
   } finally {
     dom.window.close();

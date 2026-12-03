@@ -172,7 +172,12 @@ test("functional and constructor-chain method expressions retain their call targ
   assert.equal(assignedChained.extras.callMethod.target, "NEW cl( )->meth");
   assert.equal(assignedChained.extras.callMethod.receiving[0].value, "lv_result");
   assert.equal(multiline.extras.callMethod.target, "cl_demo_output=>display");
-  assert.deepEqual(multiline.extras.callMethod.positional, [{ value: "`Hello ` && |{ sy-uname }!|" }]);
+  assert.deepEqual(multiline.extras.callMethod.positional.map(({ value }) => ({ value })), [
+    { value: "`Hello ` && |{ sy-uname }!|" }
+  ]);
+  assert.equal(multiline.extras.callMethod.positional[0].valueRef, "SY-UNAME");
+  assert.equal(multiline.extras.callMethod.positional[0].valueDecl.name, "SY-UNAME");
+  assert.equal(multiline.extras.callMethod.positional[0].decls, undefined);
 });
 
 test("multiline output templates and standalone constructor expressions keep statement boundaries", () => {

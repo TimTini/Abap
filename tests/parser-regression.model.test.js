@@ -197,7 +197,7 @@ function testWriteStatementModel() {
   assert.strictEqual(positionedInfo.position.lengthDecl.name, "lv_length");
   assert.strictEqual(getValue(positioned.values, "position"), "/lv_column(lv_length)");
   assert.strictEqual(getValue(positioned.values, "output"), "|Value { lv_output }|");
-  assert.strictEqual(positionedInfo.outputRef, undefined, "String template output must stay literal for declaration binding.");
+  assert.strictEqual(positionedInfo.outputRef, "lv_output", "Only the embedded expression binds a declaration.");
   assert.strictEqual(positionedInfo.destinationRef, "lv_destination");
   assert.strictEqual(positionedInfo.destinationDecl.name, "lv_destination");
   assert.strictEqual(getValue(positioned.values, "destination"), "lv_destination");

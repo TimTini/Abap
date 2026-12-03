@@ -361,6 +361,56 @@ defineFocusedTest(test, "Excel rows preserve LOOP bindings, dynamic filters and 
   }
 });
 
+defineFocusedTest(test, "Viewer renders SELECT tuple targets and WHEN alternatives as separate editable rows", ["sap-viewer-coverage"], async () => {
+  const dom = await renderFixture([
+    "TYPES: BEGIN OF ty_price, price TYPE decfloat16, END OF ty_price.",
+    'DATA ls_old TYPE ty_price. "Old root',
+    'DATA ls_new TYPE ty_price. "New root',
+    'DATA lv_choice TYPE string. "Choice description',
+    'SELECT SINGLE carrid, carrname FROM scarr INTO (@DATA(lv_a), @DATA(lv_b)). "Inline tuple',
+    "SELECT SINGLE carrid, carrname FROM scarr INTO (@ls_old-price, @ls_new-price).",
+    "CASE lv_choice.",
+    "  WHEN lv_choice OR 'fallback' OR ( lv_choice && ls_old-price ).",
+    "ENDCASE."
+  ].join("\n"));
+  try {
+    const { window } = dom;
+    const { els, state } = window.AbapViewerRuntime;
+    const select = state.data.objects.find((object) => object.objectType === "SELECT");
+    const when = state.data.objects.find((object) => object.objectType === "CASE").children.find((object) => object.objectType === "WHEN");
+    const selects = state.data.objects.filter((object) => object.objectType === "SELECT");
+    assert.equal(selects.length, 2);
+    assert.deepEqual(selects[0].extras.select.intoTargets.map((entry) => entry.value), ["@DATA(lv_a)", "@DATA(lv_b)"]);
+    assert.deepEqual(selects[1].extras.select.intoTargets.map((entry) => entry.value), ["@ls_old-price", "@ls_new-price"]);
+    assert.deepEqual(when.extras.when.alternatives.map((entry) => entry.value), ["lv_choice", "'fallback'", "( lv_choice && ls_old-price )"]);
+    const templateService = window.AbapViewerRuntime.services.template;
+    const selectContext = templateService.buildTemplateContextObject(select, 1);
+    const whenContext = templateService.buildTemplateContextObject(when, 2);
+    assert.deepEqual(selectContext.operands.intoTarget.map((row) => row.keyword), ["INTO", "INTO"]);
+    assert.deepEqual(whenContext.operands.alternative.map((row) => row.keyword), ["WHEN", "OR", "OR"]);
+
+    els.rightTabTemplateBtn.click();
+    await waitForViewerUi(window);
+    const selectTable = window.document.querySelector('.template-preview-table[data-object-type="SELECT"]');
+    const whenTable = window.document.querySelector('.template-preview-table[data-object-type="WHEN"]');
+    const selectRows = getTemplateTableRows(selectTable);
+    const whenRows = getTemplateTableRows(whenTable);
+    const selectTables = Array.from(window.document.querySelectorAll('.template-preview-table[data-object-type="SELECT"]'));
+    assert.equal(selectTables.length, 2);
+    const structuredSelectRows = getTemplateTableRows(selectTables[1]);
+    assert(structuredSelectRows.filter((row) => row[0] === "INTO").some((row) => row[1].includes("Old root")));
+    assert(structuredSelectRows.filter((row) => row[0] === "INTO").some((row) => row[1].includes("New root")));
+    assert.deepEqual(whenRows.filter((row) => ["WHEN", "OR"].includes(row[0])).map((row) => row.slice(0, 2)), [
+      ["WHEN", "Choice description"], ["OR", "'fallback'"], ["OR", "( Choice description && Old root-price )"]
+    ]);
+    assert(whenRows.filter((row) => row[0] === "OR").some((row) => row[1].includes("Choice description") && row[1].includes("Old root")));
+    assert.equal(selectRows.some((row) => row.join(" ").includes("@DATA(lv_a)")), false);
+    assert.equal(whenRows.some((row) => row.join(" ").includes("lv_choice OR")), false);
+  } finally {
+    dom.window.close();
+  }
+});
+
 defineFocusedTest(test, "Excel rows preserve EML headers, modes and complete operands", ["sap-viewer-coverage"], async () => {
   const dom = await renderFixture([
     "READ ENTITIES OF zroot IN LOCAL MODE ENTITY calc ALL FIELDS WITH CORRESPONDING #( keys ) RESULT DATA(rows).",
@@ -384,7 +434,7 @@ defineFocusedTest(test, "SAP statement additions survive parsing and Excel rende
     ["MOVE EXACT src TO dst.", { source: "src", target: "dst" }, [["MOVE EXACT", "src"], ["TO", "dst"]]],
     ["MOVE src ?TO dst.", { source: "src", target: "dst" }, [["MOVE", "src"], ["?TO", "dst"]]],
     ["DO n + 1 TIMES. ENDDO.", { times: "n + 1" }, [["DO", "n + 1"], ["TIMES"]]],
-    ["CHECK a > 0 AND b < 2.", { condition: "a > 0 AND b < 2" }, [["CHECK", "a > 0 AND b < 2"]]],
+    ["CHECK a > 0 AND b < 2.", { condition: "a > 0 AND b < 2" }, [["Điều kiện trái", "Toán tử", "Điều kiện phải", "Kết nối"], ["a", ">", "0", "AND"], ["b", "<", "2"]]],
     ["UPDATE dbtab SET col1 = @v1 , col2 = @v2 WHERE id = @key.",
       { set: "col1 = @v1 , col2 = @v2", where: "id = @key" },
       [["UPDATE", "dbtab"], ["SET", "col1 = @v1 , col2 = @v2"], ["WHERE", "id = @key"]]],

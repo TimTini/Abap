@@ -598,6 +598,54 @@ test("classic SELECT field lists stop before INTO and PACKAGE SIZE additions", (
   assert.equal(selects[2].values.intoTable.value, "lt_carriers");
 });
 
+test("SELECT INTO tuples preserve balanced targets and inline root declarations", () => {
+  const result = parseAbapTextDetailed([
+    "SELECT SINGLE carrid carrname INTO (lv_id, get_name( 'a,b', ( 1 + 2 ) )) FROM scarr.",
+    "SELECT SINGLE carrid, carrname FROM scarr INTO (@DATA(lv_a), @DATA(lv_b)).",
+    "TYPES: BEGIN OF ty_price, price TYPE decfloat16, END OF ty_price.",
+    "DATA ls_old TYPE ty_price. \"Old root",
+    "DATA ls_new TYPE ty_price. \"New root",
+    "SELECT SINGLE carrid, carrname FROM scarr INTO (@ls_old-price, @ls_new-price)."
+  ].join("\n"), configs, "select-into-tuple.abap");
+  const selects = result.objects.filter((object) => object.objectType === "SELECT");
+  assert.equal(selects.length, 3);
+  assert.equal(selects[0].values.into.value, "(lv_id, get_name( 'a,b', ( 1 + 2 ) ))");
+  assert.deepEqual(selects[0].extras.select.intoTargets.map((entry) => entry.value), [
+    "lv_id", "get_name( 'a,b', ( 1 + 2 ) )"
+  ]);
+  assert.deepEqual(selects[1].extras.select.intoTargets.map((entry) => [entry.value, entry.valueRef, entry.valueDecl && entry.valueDecl.name]), [
+    ["@DATA(lv_a)", "lv_a", "lv_a"], ["@DATA(lv_b)", "lv_b", "lv_b"]
+  ]);
+  assert.deepEqual(selects[2].extras.select.intoTargets.map((entry) => [entry.value, entry.valueRef, entry.valueDecl && entry.valueDecl.name]), [
+    ["@ls_old-price", "ls_old-price", "ls_old-price"], ["@ls_new-price", "ls_new-price", "ls_new-price"]
+  ]);
+  assert.deepEqual(selects[2].extras.select.intoTargets.map((entry) => entry.valueDecl.structComment), ["Old root", "New root"]);
+  assert.deepEqual(result.diagnostics, []);
+});
+
+test("WHEN splits only top-level OR alternatives and keeps TYPE branches intact", () => {
+  const result = parseAbapTextDetailed([
+    "DATA lv_choice TYPE i. \"Choice",
+    "CASE lv_choice.",
+    "  WHEN lv_choice OR 'OR' OR ( lv_choice + 1 ).",
+    "  WHEN TYPE lcl_child INTO DATA(lo_child).",
+    "  WHEN OTHERS.",
+    "ENDCASE."
+  ].join("\n"), configs, "when-alternatives.abap");
+  const whenObjects = result.objects[1].children.filter((object) => object.objectType === "WHEN");
+  assert.deepEqual(whenObjects[0].extras.when.alternatives.map((entry) => entry.value), [
+    "lv_choice", "'OR'", "( lv_choice + 1 )"
+  ]);
+  assert.equal(whenObjects[0].extras.when.alternatives[0].valueDecl.name, "lv_choice");
+  assert.equal(whenObjects[0].extras.when.alternatives[1].valueDecl, undefined);
+  assert.equal(whenObjects[1].extras.when.isType, true);
+  assert.deepEqual(whenObjects[1].extras.when.alternatives.map((entry) => entry.value), [
+    "TYPE lcl_child INTO DATA(lo_child)"
+  ]);
+  assert.equal(whenObjects[2].extras.when.isOthers, true);
+  assert.deepEqual(result.diagnostics, []);
+});
+
 test("SAP latest dynamic CALL METHOD parameter tables retain both table operands", () => {
   const result = parseAbapTextDetailed(
     "CALL METHOD lo_handler->(lv_method) PARAMETER-TABLE lt_parameters EXCEPTION-TABLE lt_exceptions.",

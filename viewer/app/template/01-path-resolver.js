@@ -295,6 +295,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       userDesc: "",
       codeDesc: "",
       declRef: String(clause[refKey] || "").trim(),
+      decls: clause[refKey.replace(/Ref$/, "Decls")],
+      declRefs: clause[refKey + "s"],
       decl: valueDecl
     });
     if (normalizedDeclKey === "rightoperanddecl"
@@ -987,11 +989,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return selectPerformSourceTemplateRootDecl(directTraceDecls) || value;
     }
 
-    if (Array.isArray(value?.decls) && value.value !== undefined && !value.declRefs) {
+    if (Array.isArray(value?.decls) && value.value !== undefined) {
       const mapped = value.decls.map((decl) =>
         getNamedCallTrace(decl)?.editDecl || selectPerformSourceTemplateRootDecl(resolvePerformSourceTemplateTraceDecls(ownerContext, decl)) || decl);
       if (mapped.some((decl, i) => decl !== value.decls[i])) {
-        value = { ...value, declRefs: value.decls.map((decl) => decl.name), decls: mapped };
+        value = { ...value, declRefs: value.declRefs || value.decls.map((decl) => decl.name), decls: mapped };
       }
     }
     if (!isTemplateValueEntryLikeObject(value)) {
@@ -1446,9 +1448,14 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         return createTemplateExpandedRow(rawOperand, []);
       }
       const rootDecl = remapTemplateDeclForPerformSource(localDecl, ownerContext);
-      const traceAwareClause = rootDecl === localDecl ? clause : { ...clause, [declKey]: rootDecl };
+      const locals = clause[declKey + "s"] || [];
+      const traceAwareClause = {
+        ...clause, [declKey]: rootDecl,
+        [declKey + "s"]: locals.map(decl => remapTemplateDeclForPerformSource(decl, ownerContext)),
+        [operandKey + "Refs"]: clause[operandKey + "Refs"] || locals.map(decl => decl.name)
+      };
       const text = String(resolveConditionOperandFinalDesc(traceAwareClause, declKey, rootDecl) || rawOperand).trim();
-      return createTemplateExpandedRow(text, collectTemplateTraceAwareDeclCandidates(localDecl, ownerContext));
+      return createTemplateExpandedRow(text, [localDecl, ...locals].flatMap(decl => collectTemplateTraceAwareDeclCandidates(decl, ownerContext)));
     };
 
     const left = resolveOperand("leftOperand", "leftOperandDecl");
@@ -1609,6 +1616,34 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
     if (keywordLabel === "group-by" && extras.select?.groupByRaw) {
       return [createTemplateExpandedRow(extras.select.groupByRaw, [])];
+    }
+
+    if (String(sourceObj && sourceObj.objectType || "").trim().toUpperCase() === "SELECT"
+      && keywordLabel === "into" && Array.isArray(extras.select?.intoTargets)
+      && extras.select.intoTargets.length) {
+      return extras.select.intoTargets.map((entry, index) => {
+        const row = buildTemplateSemanticValueRow(entry, ownerContext, {
+          extrasScope: "select",
+          sectionName: "intoTargets",
+          indexOneBased: index + 1,
+          objectIndexOneBased
+        });
+        return createTemplateExpandedRow(row.text, row.declCandidates, row.provenance, "INTO");
+      });
+    }
+
+    if (String(sourceObj && sourceObj.objectType || "").trim().toUpperCase() === "WHEN"
+      && keywordLabel === "stmt" && extras.when && !extras.when.isOthers && !extras.when.isType
+      && extras.when.alternatives.length > 1) {
+      return (Array.isArray(extras.when.alternatives) ? extras.when.alternatives : []).map((entry, index) => {
+        const row = buildTemplateSemanticValueRow(entry, ownerContext, {
+          extrasScope: "when",
+          sectionName: "alternatives",
+          indexOneBased: index + 1,
+          objectIndexOneBased
+        });
+        return createTemplateExpandedRow(row.text, row.declCandidates, row.provenance, index ? "OR" : "WHEN");
+      });
     }
 
     if (extras.loopAtItab) {
@@ -2163,12 +2198,16 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         objectIndexOneBased
       );
       if (Array.isArray(expandedRows) && expandedRows.length) {
+        const semanticOperandName = objectType === "SELECT" && keywordLabel === "into"
+          && Array.isArray(sourceObj.extras?.select?.intoTargets) ? "intoTarget"
+          : objectType === "WHEN" && keywordLabel === "stmt"
+            && Array.isArray(sourceObj.extras?.when?.alternatives) ? "alternative" : "";
         for (const expandedRow of expandedRows) {
           const rowKeyword = expandedRow && typeof expandedRow === "object" && expandedRow.keyword
             ? expandedRow.keyword
             : keywordText;
           add(
-            rowKeyword === keywordText ? (valueEntry?.name || keyword.label) : rowKeyword.toLowerCase(), rowKeyword,
+            semanticOperandName || (rowKeyword === keywordText ? (valueEntry?.name || keyword.label) : rowKeyword.toLowerCase()), rowKeyword,
             expandedRow && typeof expandedRow === "object" ? expandedRow.text : expandedRow,
             expandedRow && typeof expandedRow === "object" ? expandedRow.declCandidates : [],
             expandedRow && typeof expandedRow === "object" && expandedRow.provenance
@@ -2203,7 +2242,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         : [];
       const rawValue = String(valueEntry && valueEntry.value !== undefined ? valueEntry.value : "").trim();
       const isDataOperand = Boolean(valueEntry && isTemplateDataValueEntry(sourceObj, valueEntry));
-      const renderedValue = isTemplateLiteralOrWildcard(rawValue)
+      const boundTemplate = rawValue.startsWith("|") && (valueEntry?.decl || valueEntry?.decls?.length);
+      const renderedValue = isTemplateLiteralOrWildcard(rawValue) && !boundTemplate
         ? rawValue
         : (traceAwareValueEntry ? resolveTemplateValueRowFinalDesc(traceAwareValueEntry) : "");
       add(
@@ -2421,18 +2461,22 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
     };
 
+    const addOperand = (key) => {
+      add(source[key]);
+      for (const decl of source[key + "s"] || []) add(decl);
+    };
     add(record && record.value);
     add(record && record.owner);
     if (source && /leftOperand/i.test(token)) {
-      add(source.leftOperandDecl);
+      addOperand("leftOperandDecl");
     } else if (source && /rightOperand/i.test(token)) {
-      add(source.rightOperandDecl);
-      add(source.lowerOperandDecl);
-      add(source.upperOperandDecl);
+      addOperand("rightOperandDecl");
+      addOperand("lowerOperandDecl");
+      addOperand("upperOperandDecl");
     } else if (source && /lowerOperand/i.test(token)) {
-      add(source.lowerOperandDecl);
+      addOperand("lowerOperandDecl");
     } else if (source && /upperOperand/i.test(token)) {
-      add(source.upperOperandDecl);
+      addOperand("upperOperandDecl");
     } else if (source) {
       add(source.valueDecl);
       add(source.decl);
@@ -4155,6 +4199,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       && obj.extras.append
       && String(obj.extras.append.variant || "") === "linesOf";
     const preferredKeys = isAppendLinesOf ? ["APPEND_LINES_OF", "APPEND"] : [objectType];
+    if (["CHECK", "WHILE", "ASSERT"].includes(objectType) && obj.extras?.ifCondition?.conditions?.length) {
+      preferredKeys.push("LOGICAL_CONDITION");
+    }
     for (const templateKey of preferredKeys) {
       if (templateKey && Object.prototype.hasOwnProperty.call(templates, templateKey)) {
         const resolved = resolveTemplateDefinitionForPreview(templates[templateKey]);

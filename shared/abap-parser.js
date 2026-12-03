@@ -880,20 +880,11 @@
         continue;
       }
       if (char === "|") {
-        const start = index++;
-        let closed = false;
-        let braceDepth = 0;
-        while (index < source.length) {
-          const current = source[index];
-          if (current === "\\") { index += Math.min(2, source.length - index); continue; }
-          if (current === "{") braceDepth += 1;
-          if (current === "}" && braceDepth > 0) braceDepth -= 1;
-          if (current === "|" && source[index + 1] === "|") { index += 2; continue; }
-          if (current === "|" && braceDepth === 0) { index += 1; closed = true; break; }
-          index += 1;
-        }
+        const start = index;
+        const template = scanAbapStringTemplate(source, start);
+        index = template.end;
         emit("template", start, index);
-        if (!closed) diagnostics.push(makeLexDiagnostic("UNTERMINATED_TEMPLATE", "Unterminated string template.", source, start, index, lineStarts));
+        if (!template.closed) diagnostics.push(makeLexDiagnostic("UNTERMINATED_TEMPLATE", "Unterminated string template.", source, start, index, lineStarts));
         continue;
       }
       if (char === "#" && source[index + 1] === "#") {
@@ -912,7 +903,14 @@
       if (char === "<") {
         const close = source.indexOf(">", index + 1);
         if (close > index + 1 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(source.slice(index + 1, close))) {
-          const start = index; index = close + 1; emit("identifier", start, index); continue;
+          const start = index;
+          index = close + 1;
+          while (source[index] === "-" && /[A-Za-z_]/.test(source[index + 1] || "")) {
+            index += 2;
+            while (index < source.length && /[A-Za-z0-9_]/.test(source[index])) index++;
+          }
+          emit("identifier", start, index);
+          continue;
         }
       }
       if (/[A-Za-z_]/.test(char)) {
@@ -2033,10 +2031,16 @@
   }
 
   function isMethodCallExpressionStatement(raw) {
+    if (/^(?:IF|ELSEIF|CHECK|ASSERT|WHILE|UNTIL|COND|SWITCH)\b/i.test(String(raw || "").trim())) {
+      return false;
+    }
     return Boolean(parseMethodCallExpressionFromRaw(raw));
   }
 
   function buildExtras(config, context) {
+    if (config.object === "WHEN") {
+      return buildWhenExtras(context);
+    }
     const extrasConfig = config.extras || null;
     if (!extrasConfig || !extrasConfig.type) {
       return null;
@@ -2256,6 +2260,10 @@
       || sections.receivingRaw
       || (parsed && parsed.receivingTarget ? `result = ${parsed.receivingTarget}` : "");
     const hasNamedSections = /\b(?:EXPORTING|IMPORTING|CHANGING|RECEIVING|EXCEPTIONS)\b/i.test(parsed ? parsed.argsRaw : "");
+    const hasNamedArguments = Boolean(
+      parsed
+      && parseAssignments(sections.exportingRaw || "").length
+    );
 
     return {
       callMethod: {
@@ -2265,7 +2273,9 @@
         changing: parseAssignments(map.changingRaw || sections.changingRaw || ""),
         receiving: parseAssignments(receivingRaw),
         exceptions: parseAssignments(map.exceptionsRaw || sections.exceptionsRaw || ""),
-        positional: !hasNamedSections && parsed && parsed.argsRaw ? [{ value: parsed.argsRaw }] : []
+        positional: !hasNamedSections && !hasNamedArguments && parsed && parsed.argsRaw
+          ? [{ value: parsed.argsRaw }]
+          : []
       }
     };
   }
@@ -2748,22 +2758,86 @@
     };
   }
 
-  function buildIfConditionExtras({ values }) {
+  function buildIfConditionExtras({ raw, values }) {
     const map = valuesToFirstValueMap(values);
-    const conditionRaw = map.condition || "";
-
-    return {
-      ifCondition: {
-        conditionRaw,
-        conditions: parseConditionClauses(conditionRaw, { allowImplicitAnd: false })
-      }
+    const parts = extractStatementConditionParts(raw, map.condition || "");
+    const ifCondition = {
+      conditionRaw: parts.conditionRaw,
+      conditions: parseConditionClauses(parts.conditionRaw, { allowImplicitAnd: false })
     };
+    if (parts.prefixRaw) ifCondition.prefixRaw = parts.prefixRaw;
+    if (parts.suffixRaw) ifCondition.suffixRaw = parts.suffixRaw;
+    return { ifCondition };
+  }
+
+  function extractStatementConditionParts(raw, capturedCondition) {
+    const source = String(capturedCondition || "").trim();
+    if (!source) return { conditionRaw: "", prefixRaw: "", suffixRaw: "" };
+    const statement = String(raw || "").trim();
+    const first = statement.match(/^([A-Z][A-Z-]*)\b/i)?.[1]?.toUpperCase() || "";
+    if (first === "ASSERT") {
+      const token = findAssertConditionKeyword(source);
+      if (token) {
+        return {
+          conditionRaw: source.slice(token.offsetEnd).replace(/\.\s*$/, "").trim(),
+          prefixRaw: source.slice(0, token.offsetStart).trim(),
+          suffixRaw: ""
+        };
+      }
+    }
+    if (first === "WHILE") {
+      const token = findWhileVaryKeyword(source);
+      if (token) {
+        return {
+          conditionRaw: source.slice(0, token.offsetStart).replace(/\.\s*$/, "").trim(),
+          prefixRaw: "",
+          suffixRaw: source.slice(token.offsetStart).replace(/\.\s*$/, "").trim()
+        };
+      }
+    }
+    return { conditionRaw: source.replace(/\.\s*$/, "").trim(), prefixRaw: "", suffixRaw: "" };
+  }
+
+  function findAssertConditionKeyword(source) {
+    const tokens = lexAbapSource(String(source || "")).tokens.filter((token) => token.kind !== "comment");
+    let depth = 0;
+    let conditionIndex = -1;
+    for (let index = 0; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (depth === 0 && token.upper === "CONDITION") {
+        conditionIndex = index;
+        break;
+      }
+      if (["(", "[", "{"].includes(token.raw)) depth += 1;
+      if ([")", "]", "}"].includes(token.raw)) depth = Math.max(0, depth - 1);
+    }
+    if (conditionIndex <= 0) return null;
+    const prefix = tokens.slice(0, conditionIndex).map((token) => token.upper);
+    if (!prefix.some((token) => ["ID", "SUBKEY", "FIELDS"].includes(token))) return null;
+    return tokens[conditionIndex];
+  }
+
+  function findWhileVaryKeyword(source) {
+    const tokens = lexAbapSource(String(source || "")).tokens.filter((token) => token.kind !== "comment");
+    let depth = 0;
+    for (let index = 0; index < tokens.length; index += 1) {
+      if (depth !== 0 || tokens[index].upper !== "VARY") {
+        if (["(", "[", "{"].includes(tokens[index].raw)) depth += 1;
+        if ([")", "]", "}"].includes(tokens[index].raw)) depth = Math.max(0, depth - 1);
+        continue;
+      }
+      const next = tokens[index + 1]?.upper || "";
+      const afterNext = tokens[index + 2]?.upper || "";
+      if (next && ["FROM", "NEXT"].includes(afterNext)) return tokens[index];
+    }
+    return null;
   }
 
   function buildSelectExtras({ raw, values }) {
     const map = valuesToFirstValueMap(values);
     const whereRaw = map.where || "";
     const havingRaw = map.having || "";
+    const intoTargets = parseSelectIntoTargets(map.into || "");
     const groupByRaw = extractTopLevelClauseRaw(raw, ["GROUP", "BY"], ["HAVING", "ORDER", "UP", "INTO", "APPENDING", "UNION", "FOR", "OFFSET", "PACKAGE"]);
     if (groupByRaw) {
       const groupByEntry = getFirstValueEntry(values, "groupBy");
@@ -2779,9 +2853,97 @@
         groupByRaw,
         upTo: map.upTo || "",
         offset: map.offset || "",
-        packageSize: map.packageSize || ""
+        packageSize: map.packageSize || "",
+        intoTargets
       }
     };
+  }
+
+  function buildWhenExtras({ raw }) {
+    const alternatives = splitWhenAlternatives(raw).map((value) => ({
+      name: "alternative",
+      value,
+      label: "alternative",
+      userDesc: "",
+      codeDesc: ""
+    }));
+    return {
+      when: {
+        alternatives,
+        isOthers: alternatives.length === 1 && String(alternatives[0].value || "").trim().toUpperCase() === "OTHERS",
+        isType: /^\s*WHEN\s+TYPE\b/i.test(String(raw || ""))
+      }
+    };
+  }
+
+  function parseSelectIntoTargets(raw) {
+    const text = String(raw || "").trim();
+    const inner = getWrappedParenthesizedInner(text);
+    if (inner === null) {
+      return [];
+    }
+    if (!inner) {
+      return [];
+    }
+    return splitByCommaOutsideQuotes(inner).map((value) => String(value || "").trim()).filter(Boolean).map((value) => ({
+      name: "intoTarget",
+      value,
+      label: "into",
+      userDesc: "",
+      codeDesc: ""
+    }));
+  }
+
+  function getWrappedParenthesizedInner(value) {
+    const text = String(value || "").trim();
+    const tokens = lexAbapSource(text).tokens.filter((token) => token.kind !== "comment");
+    if (!tokens.length || tokens[0].raw !== "(") {
+      return null;
+    }
+    let depth = 0;
+    let close = null;
+    for (const token of tokens) {
+      if (token.raw === "(") depth += 1;
+      else if (token.raw === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          close = token;
+          break;
+        }
+      }
+    }
+    if (!close || close !== tokens[tokens.length - 1]) {
+      return null;
+    }
+    return text.slice(tokens[0].offsetEnd, close.offsetStart).trim();
+  }
+
+  function splitWhenAlternatives(raw) {
+    const source = String(raw || "");
+    const tokens = lexAbapSource(source).tokens.filter((token) => token.kind !== "comment");
+    const whenIndex = tokens.findIndex((token) => token.upper === "WHEN");
+    if (whenIndex < 0) {
+      return [];
+    }
+    const start = tokens[whenIndex].offsetEnd;
+    const last = tokens.at(-1);
+    const end = last && last.kind === "period" ? last.offsetStart : source.length;
+    const parts = [];
+    let cursor = start;
+    let depth = 0;
+    for (const token of tokens.slice(whenIndex + 1)) {
+      if (token.offsetStart >= end) break;
+      if (token.raw === "(" || token.raw === "[" || token.raw === "{") depth += 1;
+      else if (token.raw === ")" || token.raw === "]" || token.raw === "}") depth = Math.max(0, depth - 1);
+      else if (token.upper === "OR" && depth === 0) {
+        const part = source.slice(cursor, token.offsetStart).trim();
+        if (part) parts.push(part);
+        cursor = token.offsetEnd;
+      }
+    }
+    const tail = source.slice(cursor, end).trim();
+    if (tail) parts.push(tail);
+    return parts;
   }
 
   function tokenizeSqlClauses(source) {
@@ -4997,6 +5159,9 @@
       }
       const objectType = String(context && context.obj && context.obj.objectType || "").toUpperCase();
       const entryName = String(entry.name || "").trim().toLowerCase();
+      if (["ASSERT", "CHECK", "WHILE"].includes(objectType) && entryName === "condition") {
+        return;
+      }
       if (objectType === "MESSAGE") {
         const mode = String(context.obj.extras && context.obj.extras.message && context.obj.extras.message.mode || "");
         if (entryName === "raising" || entryName === "withraw" || (["shorthand", "reference"].includes(mode) && ["message", "id", "messagetype", "number"].includes(entryName))) {
@@ -5017,28 +5182,12 @@
       }
 
       // Keep the legacy primary binding above, but expose every resolvable
-      // identifier in assignment expressions for additive Template editing.
-      if (objectType !== "ASSIGNMENT" || entryName !== "expr") {
-        return;
-      }
-      const refs = extractIdentifierCandidatesFromExpression(entry.value);
-      const decls = [];
-      const seenDecls = new Set();
-      for (const candidateRef of refs) {
-        const candidateDecl = resolveDecl(candidateRef, context);
-        if (!candidateDecl) {
-          continue;
-        }
-        const key = `${String(candidateDecl.scopeId ?? "")}:${String(candidateDecl.objectType || "")}:${String(candidateDecl.name || candidateRef).toUpperCase()}`;
-        if (seenDecls.has(key)) {
-          continue;
-        }
-        seenDecls.add(key);
-        decls.push(candidateDecl);
-      }
-      if (decls.length > 1 || (!decl && decls.length)) {
-        entry.decls = decls;
-      }
+      // identifier in compound expressions for additive Template editing.
+      const isCompoundEntry = (objectType === "ASSIGNMENT" && entryName === "expr")
+        || (objectType === "WRITE" && entryName === "output")
+        || (["MOVE", "MOVE-CORRESPONDING"].includes(objectType) && entryName === "source")
+        || Boolean(context.obj.extras && context.obj.extras.stringProcessing && entry.keywordText);
+      if (isCompoundEntry) annotateExpressionDecls(entry, context);
     };
 
     if (Array.isArray(values)) {
@@ -5061,6 +5210,51 @@
         continue;
       }
       annotateEntry(entryOrList);
+    }
+  }
+
+  function annotateExpressionDecls(entry, context) {
+    const { refs, decls } = collectResolvedExpressionDecls(entry && entry.value, context);
+    if (!entry.decl && decls.length) {
+      entry.declRef = refs[0];
+      entry.decl = decls[0];
+    }
+    if (decls.length > 1 || (!entry.decl && decls.length)) {
+      entry.decls = decls;
+      entry.declRefs = refs;
+    }
+  }
+
+  function collectResolvedExpressionDecls(expression, context) {
+    const refs = [];
+    const decls = [];
+    const seenDecls = new Set();
+    for (const candidateRef of extractIdentifierCandidatesFromExpression(expression)) {
+      const candidateDecl = resolveDecl(candidateRef, context);
+      if (!candidateDecl) continue;
+      const key = `${String(candidateDecl.scopeId ?? "")}:${String(candidateDecl.objectType || "")}:${String(candidateDecl.name || candidateRef).toUpperCase()}`;
+      if (seenDecls.has(key)) continue;
+      seenDecls.add(key);
+      decls.push(candidateDecl);
+      refs.push(candidateRef);
+    }
+    return { refs, decls };
+  }
+
+  function annotateResolvedExpressionEntry(entry, context) {
+    if (!entry || !entry.value) return;
+    const bindings = collectResolvedExpressionDecls(entry.value, context);
+    let ref = extractFirstIdentifierFromExpression(entry.value);
+    let decl = ref ? resolveDecl(ref, context) : null;
+    if (!ref && bindings.refs.length) {
+      ref = bindings.refs[0];
+      decl = bindings.decls[0] || null;
+    }
+    if (ref) entry.valueRef = ref;
+    if (decl) entry.valueDecl = decl;
+    if (bindings.decls.length > 1 || (!decl && bindings.decls.length)) {
+      entry.decls = bindings.decls;
+      entry.declRefs = bindings.refs;
     }
   }
 
@@ -5091,6 +5285,10 @@
 
     if (extras.select) {
       annotateSelectExtras(extras.select, context);
+    }
+
+    if (extras.when) {
+      annotateWhenExtras(extras.when, context);
     }
 
     if (extras.readTable) {
@@ -5235,22 +5433,29 @@
       entry.declRef = ref;
       entry.decl = resolveDecl(ref, context);
       entry.valueDecl = entry.decl;
+      annotateExpressionDecls(entry, context);
     }
   }
 
   function annotateNamedCallExtras(call, context) {
     for (const section of ["exporting", "importing", "changing", "receiving", "tables", "exceptions", "positional"]) {
       for (const entry of call[section] || []) {
-        const ref = extractFirstIdentifierFromExpression(entry.value);
-        const decl = ref && (resolveDecl(ref, context) || buildPerformFormParamFieldDecl(ref, context));
+        const bindings = collectResolvedExpressionDecls(entry.value, context);
+        let ref = extractFirstIdentifierFromExpression(entry.value);
+        let decl = ref && (resolveDecl(ref, context) || buildPerformFormParamFieldDecl(ref, context));
+        if (!ref && bindings.refs.length) {
+          ref = bindings.refs[0];
+          decl = bindings.decls[0] || null;
+        }
         if (ref && (decl || section !== "positional")) {
           entry.valueRef = ref;
           entry.valueDecl = decl;
         }
         if (section === "exporting" || section === "positional") {
-          const decls = extractIdentifierCandidatesFromExpression(entry.value)
-            .map(name => resolveDecl(name, context)).filter(Boolean);
-          if (decls.length > 1 || (!decl && decls.length)) entry.decls = decls;
+          if (bindings.decls.length > 1 || (!decl && bindings.decls.length)) {
+            entry.decls = bindings.decls;
+            entry.declRefs = bindings.refs;
+          }
         }
       }
     }
@@ -5346,6 +5551,15 @@
     }
     annotateConditionClausesWithDecls(selectExtras.whereConditions, context);
     annotateConditionClausesWithDecls(selectExtras.havingConditions, context);
+    for (const entry of Array.isArray(selectExtras.intoTargets) ? selectExtras.intoTargets : []) {
+      annotateResolvedExpressionEntry(entry, context);
+    }
+  }
+
+  function annotateWhenExtras(whenExtras, context) {
+    for (const entry of Array.isArray(whenExtras && whenExtras.alternatives) ? whenExtras.alternatives : []) {
+      annotateResolvedExpressionEntry(entry, context);
+    }
   }
 
   function annotateConditionClausesWithDecls(conditions, context) {
@@ -5355,24 +5569,13 @@
         continue;
       }
 
-      const leftRef = extractFirstIdentifierFromExpression(clause.leftOperand);
-      if (leftRef) {
-        clause.leftOperandRef = leftRef;
-        clause.leftOperandDecl = resolveDecl(leftRef, context) || buildSyntheticConditionOperandDeclInfo(clause.leftOperand, leftRef);
-      } else {
-        clause.leftOperandDecl = buildSyntheticConditionOperandDeclInfo(clause.leftOperand, "");
-      }
-
       const operatorUpper = String(clause.comparisonOperator || "").toUpperCase();
       const skipRightAnnotation = (operatorUpper === "IS" || operatorUpper === "IS NOT") && isUnaryIsPredicate(clause.rightOperand);
-      const rightRef = skipRightAnnotation ? "" : extractFirstIdentifierFromExpression(clause.rightOperand);
-      if (rightRef) {
-        clause.rightOperandRef = rightRef;
-        clause.rightOperandDecl = resolveDecl(rightRef, context) || buildSyntheticConditionOperandDeclInfo(clause.rightOperand, rightRef);
-      } else if (skipRightAnnotation) {
+      annotateConditionOperandDecl(clause, "leftOperand", context);
+      if (skipRightAnnotation) {
         clause.rightOperandDecl = buildUnaryIsPredicateDeclInfo(clause.rightOperand);
       } else {
-        clause.rightOperandDecl = buildSyntheticConditionOperandDeclInfo(clause.rightOperand, "");
+        annotateConditionOperandDecl(clause, "rightOperand", context);
       }
 
       const hasRangeBounds = String(clause.comparisonOperator || "").toUpperCase() === "BETWEEN"
@@ -5388,18 +5591,20 @@
 
   function annotateConditionOperandDecl(clause, operandKey, context) {
     const operand = String(clause && clause[operandKey] || "").trim();
-    if (!operand) {
-      return;
-    }
+    if (!operand) return;
     const refKey = `${operandKey}Ref`;
     const declKey = `${operandKey}Decl`;
-    const ref = extractFirstIdentifierFromExpression(operand);
-    if (ref) {
-      clause[refKey] = ref;
-      clause[declKey] = resolveDecl(ref, context)
-        || buildSyntheticConditionOperandDeclInfo(operand, ref);
-    } else {
-      clause[declKey] = buildSyntheticConditionOperandDeclInfo(operand, "");
+    const refs = extractIdentifierCandidatesFromExpression(operand);
+    const firstRef = refs[0] || "";
+    const firstDecl = firstRef ? resolveDecl(firstRef, context) : null;
+    const bindings = collectResolvedExpressionDecls(operand, context);
+    const primaryRef = firstDecl ? firstRef : (bindings.refs[0] || firstRef);
+    const primaryDecl = firstDecl || bindings.decls[0] || buildSyntheticConditionOperandDeclInfo(operand, firstRef);
+    if (primaryRef) clause[refKey] = primaryRef;
+    clause[declKey] = primaryDecl;
+    if (bindings.decls.length > 1) {
+      clause[`${operandKey}Decls`] = bindings.decls;
+      clause[`${operandKey}Refs`] = bindings.refs;
     }
   }
 
@@ -5579,7 +5784,7 @@
     if (!text) {
       return "";
     }
-    if (text.startsWith("'") || text.startsWith("`") || text.startsWith("|")) {
+    if (text.startsWith("'") || text.startsWith("`")) {
       return "";
     }
     if (/^[+-]?\d/.test(text)) {
@@ -5605,6 +5810,14 @@
       return inline;
     }
 
+    const templateRefs = extractIdentifierCandidatesFromExpression(text);
+    if (templateRefs.length) {
+      return templateRefs[0];
+    }
+    if (text.startsWith("|")) {
+      return "";
+    }
+
     const fieldPath = extractFirstFieldPathFromExpression(text);
     if (fieldPath) {
       return fieldPath;
@@ -5621,15 +5834,86 @@
     return "";
   }
 
+  const EXPRESSION_RESERVED_WORDS = new Set([
+    "AND", "OR", "NOT", "IS", "INITIAL", "ASSIGNED", "BOUND", "SUPPLIED", "REQUESTED",
+    "EQ", "NE", "LT", "GT", "LE", "GE", "CO", "CN", "CA", "NA", "CS", "NS", "CP", "NP",
+    "IN", "BETWEEN", "BT", "NB", "LIKE", "EQUIV", "DIV", "MOD",
+    "WHEN", "THEN", "ELSE", "END", "COND", "SWITCH", "CASE", "DEFAULT", "LET", "INTO", "FROM",
+    "VALUE", "CONV", "EXACT", "NEW", "REF", "REDUCE", "FOR", "NEXT", "BASE", "THEN",
+    "DATA", "FINAL", "FIELD-SYMBOL", "FIELD-SYMBOLS", "TABLE", "LINE", "OF", "TYPE", "LIKE",
+    "CASTING", "TO", "USING", "KEY", "COMPONENTS", "WHERE", "HAVING", "GROUP", "BY",
+    "EXPORTING", "IMPORTING", "CHANGING", "RECEIVING", "EXCEPTIONS", "OPTIONAL", "DEFAULT",
+    "TRUE", "FALSE", "NULL", "ABAP_BOOL", "CONDITION", "VALUE", "TYPE", "SUBKEY", "FIELDS"
+  ]);
+
+  function isExpressionReservedToken(tokens, index) {
+    const token = tokens[index];
+    const upper = String(token && token.upper || "").toUpperCase();
+    if (!EXPRESSION_RESERVED_WORDS.has(upper)) return false;
+    if (upper === "CONDITION") return false;
+    if (upper === "VALUE") {
+      const next = tokens[index + 1];
+      const afterNext = tokens[index + 2];
+      return next && (next.raw === "#" || next.raw === "(" || (next.kind === "identifier" && afterNext && afterNext.raw === "("));
+    }
+    if (upper === "TYPE") {
+      return tokens[index + 1] && tokens[index + 1].upper === "OF";
+    }
+    return true;
+  }
+
+  // Odd levels are template text, even levels are embedded ABAP expressions.
+  function scanAbapStringTemplate(source, start = 0) {
+    const expressions = [];
+    let level = 1;
+    let expressionStart = 0;
+    let quote = "";
+    for (let i = start + 1; i < source.length; i++) {
+      const ch = source[i];
+      if (level % 2) {
+        if (ch === "\\") i++;
+        else if (ch === "{") {
+          if (level === 1) expressionStart = i + 1;
+          level++;
+        } else if (ch === "|") {
+          if (source[i + 1] === "|") i++;
+          else if (--level === 0) return { end: i + 1, closed: true, expressions };
+        }
+      } else if (quote) {
+        if (ch === quote && source[i + 1] === quote) i++;
+        else if (ch === quote) quote = "";
+      } else if (ch === "'" || ch === "`") quote = ch;
+      else if (ch === "|") level++;
+      else if (ch === "}") {
+        if (--level === 1) expressions.push({ start: expressionStart, end: i });
+      }
+    }
+    return { end: source.length, closed: false, expressions };
+  }
+
   function extractIdentifierCandidatesFromExpression(expression) {
     const tokens = lexAbapSource(String(expression || "")).tokens;
     const candidates = [];
     const seen = new Set();
     for (let index = 0; index < tokens.length; index += 1) {
       const token = tokens[index];
-      if (!token || token.kind !== "identifier") {
+      if (!token) {
         continue;
       }
+      if (token.kind === "template") {
+        for (const range of scanAbapStringTemplate(token.raw).expressions) {
+          const templateExpression = token.raw.slice(range.start, range.end);
+          for (const candidate of extractIdentifierCandidatesFromExpression(templateExpression)) {
+            const key = String(candidate || "").toUpperCase();
+            if (candidate && !seen.has(key)) {
+              seen.add(key);
+              candidates.push(candidate);
+            }
+          }
+        }
+        continue;
+      }
+      if (token.kind !== "identifier") continue;
       const previous = tokens[index - 1] && tokens[index - 1].raw;
       const next = tokens[index + 1] && tokens[index + 1].raw;
       const previousPrevious = tokens[index - 2] && tokens[index - 2].raw;
@@ -5637,12 +5921,21 @@
         || (previous === ">" && String(previousPrevious || "").endsWith("-"))) {
         continue;
       }
+      if (next === "(") {
+        continue;
+      }
       if (next === "=" && ["(", ",", ":"].includes(previous)) {
+        continue;
+      }
+      // WRITE's WIDTH option is an identifier-shaped format keyword. Reserve
+      // it only in option position so a DATA field named `width` remains a
+      // real expression candidate on either side of the option.
+      if (token.upper === "WIDTH" && next === "=") {
         continue;
       }
       const candidate = normalizeIdentifierCandidate(token.raw);
       const key = String(candidate || "").toUpperCase();
-      if (!candidate || seen.has(key)) {
+      if (!candidate || isExpressionReservedToken(tokens, index) || seen.has(key)) {
         continue;
       }
       seen.add(key);
@@ -6386,7 +6679,13 @@
         continue;
       }
 
-      if (char === "'" || char === "|" || char === "`") {
+      if (char === "|") {
+        const end = scanAbapStringTemplate(withoutDot, index).end;
+        tokens.push(withoutDot.slice(index, end));
+        index = end;
+        continue;
+      }
+      if (char === "'" || char === "`") {
         const quoteChar = char;
         let end = index + 1;
         while (end < withoutDot.length) {
@@ -6754,6 +7053,12 @@
   }
 
   function captureValue(tokens, startIndex, rule, source) {
+    if (rule.name === "into" && /^\s*SELECT\b/i.test(String(source || ""))) {
+      const raw = extractTopLevelClauseRaw(source, rule.afterTokens, [
+        "FROM", "WHERE", "GROUP", "HAVING", "ORDER", "UP", "OFFSET", "PACKAGE", "UNION", "APPENDING"
+      ]);
+      return { raw, upper: raw.toUpperCase() };
+    }
     if (rule.capture === "source") {
       const raw = extractTopLevelClauseRaw(source, rule.afterTokens, rule.stopTokensUpper);
       return { raw, upper: raw.toUpperCase() };
@@ -6811,6 +7116,7 @@
     parseAbapTextDetailed,
     isSelectLoopHeader,
     lexAbapSource,
+    scanAbapStringTemplate,
     splitStatements
   };
 });

@@ -516,6 +516,116 @@ function testAssignmentExpressionBindsAllDecls() {
   assert.deepStrictEqual((expr.decls || []).map((decl) => decl.name), ["lv_left", "lv_right"]);
 }
 
+function testExpressionAndConditionDeclarationBindings() {
+  const source = [
+    "DATA lv_a TYPE i.",
+    "DATA lv_b TYPE i.",
+    "DATA lv_c TYPE i.",
+    "DATA lv_d TYPE i.",
+    "DATA lv_low TYPE i.",
+    "DATA lv_high TYPE i.",
+    "DATA lv_text TYPE string.",
+    "DATA condition TYPE abap_bool.",
+    "DATA vary TYPE i.",
+    "DATA: BEGIN OF gs, a TYPE i, END OF gs.",
+    "CHECK ( lv_a + lv_b ) = ( lv_c + lv_d ).",
+    "CHECK lv_a BETWEEN lv_low AND lv_high.",
+    "ASSERT ID assert_id SUBKEY assert_subkey FIELDS lv_a CONDITION lv_a = lv_b.",
+    "WHILE lv_a = lv_b VARY lv_c FROM 1 NEXT lv_c + 1.",
+    "ENDWHILE.",
+    "CHECK condition = lv_a.",
+    "WHILE vary = lv_a.",
+    "ENDWHILE.",
+    "MOVE lv_a + lv_b TO lv_c.",
+    "WRITE |literal text|.",
+    "WRITE |{ lv_a } { gs-a }|.",
+    "FIND |{ lv_a } { lv_b }| IN lv_text MATCH OFFSET lv_c."
+  ].join("\n");
+  const objects = flattenObjects(parse(source).objects);
+
+  const checks = findObjects(objects, "CHECK");
+  const compoundCheck = checks.find((object) => String(getValue(object.values, "condition")).includes("lv_a + lv_b"));
+  assert(compoundCheck && compoundCheck.extras.ifCondition, "Expected compound CHECK condition extras.");
+  const compoundClause = compoundCheck.extras.ifCondition.conditions[0];
+  assert.deepStrictEqual(compoundClause.leftOperandDecls.map((decl) => decl.name), ["lv_a", "lv_b"]);
+  assert.deepStrictEqual(compoundClause.leftOperandRefs, ["lv_a", "lv_b"]);
+  assert.deepStrictEqual(compoundClause.rightOperandDecls.map((decl) => decl.name), ["lv_c", "lv_d"]);
+  assert.deepStrictEqual(compoundClause.rightOperandRefs, ["lv_c", "lv_d"]);
+
+  const between = checks.find((object) => String(getValue(object.values, "condition")).includes("BETWEEN"));
+  const betweenClause = between.extras.ifCondition.conditions[0];
+  assert.strictEqual(betweenClause.lowerOperandDecl.name, "lv_low");
+  assert.strictEqual(betweenClause.upperOperandDecl.name, "lv_high");
+
+  const assertion = findObject(objects, "ASSERT");
+  assert.strictEqual(assertion.extras.ifCondition.prefixRaw, "ID assert_id SUBKEY assert_subkey FIELDS lv_a");
+  assert.strictEqual(assertion.extras.ifCondition.conditionRaw, "lv_a = lv_b");
+
+  const whileWithVary = findObjects(objects, "WHILE").find((object) => getValue(object.values, "condition").includes("VARY"));
+  assert.strictEqual(whileWithVary.extras.ifCondition.conditionRaw, "lv_a = lv_b");
+  assert.strictEqual(whileWithVary.extras.ifCondition.suffixRaw, "VARY lv_c FROM 1 NEXT lv_c + 1");
+
+  const namedCondition = checks.find((object) => getValue(object.values, "condition").startsWith("condition "));
+  assert.strictEqual(namedCondition.extras.ifCondition.conditionRaw, "condition = lv_a");
+  const namedVary = findObjects(objects, "WHILE").find((object) => getValue(object.values, "condition").startsWith("vary "));
+  assert.strictEqual(namedVary.extras.ifCondition.conditionRaw, "vary = lv_a");
+
+  const move = findObject(objects, "MOVE");
+  assert.deepStrictEqual(move.values.source.decls.map((decl) => decl.name), ["lv_a", "lv_b"]);
+  assert.deepStrictEqual(move.values.source.declRefs, ["lv_a", "lv_b"]);
+
+  const writes = findObjects(objects, "WRITE");
+  assert.strictEqual(writes[0].values.output.decl, undefined);
+  assert.deepStrictEqual(writes[1].values.output.decls.map((decl) => decl.name), ["lv_a", "gs-a"]);
+  const find = findObject(objects, "FIND");
+  assert.deepStrictEqual(find.values.pattern.decls.map((decl) => decl.name), ["lv_a", "lv_b"]);
+}
+
+function testWhenExpressionAfterLiteralBindsDeclarations() {
+  const objects = flattenObjects(parse([
+    "DATA lv_a TYPE i.",
+    "DATA lv_b TYPE i.",
+    "DATA lv_c TYPE i.",
+    "CASE lv_a.",
+    "WHEN 1 + lv_b OR lv_c.",
+    "ENDCASE."
+  ].join("\n")).objects);
+  const when = findObject(objects, "WHEN");
+  assert(when && when.extras && when.extras.when, "Expected WHEN extras.");
+  assert.strictEqual(when.extras.when.alternatives[0].valueRef, "lv_b");
+  assert.strictEqual(when.extras.when.alternatives[0].valueDecl.name, "lv_b");
+}
+
+function testKeywordNamedIdentifiersBindInOperandPositions() {
+  const objects = flattenObjects(parse([
+    "DATA lv_a TYPE i.",
+    "DATA condition TYPE i.",
+    "DATA value TYPE i.",
+    "DATA type TYPE i.",
+    "IF missing + condition > value.",
+    "ENDIF.",
+    "IF lv_a + condition > value.",
+    "ENDIF.",
+    "lv_a = type.",
+    "lv_a = VALUE #( condition )."
+  ].join("\n")).objects);
+  const ifs = findObjects(objects, "IF");
+  const unresolvedFirst = ifs[0].extras.ifCondition.conditions[0];
+  assert.strictEqual(unresolvedFirst.leftOperandRef, "condition");
+  assert.strictEqual(unresolvedFirst.leftOperandDecl.name, "condition");
+  assert.strictEqual(unresolvedFirst.leftOperandDecl.objectType, "DATA");
+  assert.strictEqual(unresolvedFirst.rightOperandDecl.name, "value");
+
+  const normal = ifs[1].extras.ifCondition.conditions[0];
+  assert.deepStrictEqual(normal.leftOperandRefs, ["lv_a", "condition"]);
+  assert.strictEqual(normal.rightOperandRef, "value");
+
+  const assignments = findObjects(objects, "ASSIGNMENT");
+  assert.strictEqual(assignments[0].values.expr.decl.name, "type");
+  assert.strictEqual(assignments[1].values.expr.decl.name, "condition");
+  assert.strictEqual(assignments[1].values.expr.declRef, "condition");
+}
+
 function testNestedPerformStructFieldOriginDecls() {
   const result = parse([
     "DATA: BEGIN OF gs_first,",
@@ -1906,6 +2016,18 @@ defineFocusedTest(test, "parser statements regression", ["statements"], async (t
 
   await t.test("assignment expression binds all declaration operands", () => {
     testAssignmentExpressionBindsAllDecls();
+  });
+
+  await t.test("expression and condition bindings keep all declaration operands", () => {
+    testExpressionAndConditionDeclarationBindings();
+  });
+
+  await t.test("WHEN expression after a literal binds declarations", () => {
+    testWhenExpressionAfterLiteralBindsDeclarations();
+  });
+
+  await t.test("keyword-named identifiers bind in operand positions", () => {
+    testKeywordNamedIdentifiersBindInOperandPositions();
   });
 
   await t.test("nested PERFORM struct fields keep origin declarations", () => {

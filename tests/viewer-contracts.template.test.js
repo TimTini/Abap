@@ -5,6 +5,8 @@ const { defineFocusedTest } = require("./helpers/test-focus");
 const {
   assert,
   assertViewerFixtureDirectoriesStayInSync,
+  findDataDeclGroup,
+  findDataDeclRow,
   findTemplateCellByText,
   getDeclOverrideStorageKeyFromRuntime,
   getTemplateTableRows,
@@ -1161,6 +1163,219 @@ async function assertTemplateRowDescriptionTargetsExactConditionDecls() {
   dom.window.close();
 }
 
+async function assertCompoundConditionDescriptionsRoundTripBetweenDataAndTemplate() {
+  const source = [
+    'DATA gv_left TYPE string. "Left code',
+    'DATA gv_right TYPE string. "Right code',
+    'DATA gv_third TYPE string. "Third code',
+    'DATA gv_fourth TYPE string. "Fourth code',
+    "IF gv_left = gv_right + gv_third AND gv_fourth = gv_left.",
+    "ENDIF."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  const { window } = dom;
+  const runtime = window.AbapViewerRuntime;
+  const { els, state } = runtime;
+
+  const dataTab = async () => {
+    els.rightTabDescBtn.click();
+    await waitForViewerUi(window);
+  };
+  const templateTab = async () => {
+    els.rightTabTemplateBtn.click();
+    runtime.api.renderTemplatePreview();
+    await waitForViewerUi(window);
+  };
+  const dataRow = (name) => findDataDeclRow(findDataDeclGroup(els, "GLOBAL"), name);
+  const editData = async (name, text) => {
+    await dataTab();
+    const row = dataRow(name);
+    assert(row, `Expected Data row for ${name}.`);
+    row.querySelector('button[data-action="edit-description"]').click();
+    await waitForViewerUi(window);
+    els.editDesc.value = text;
+    els.editSaveBtn.click();
+    await waitForViewerUi(window);
+  };
+  const clearData = async (name) => {
+    await dataTab();
+    const row = dataRow(name);
+    assert(row, `Expected Data row for ${name}.`);
+    row.querySelector('button[data-action="edit-description"]').click();
+    await waitForViewerUi(window);
+    els.editClearBtn.click();
+    await waitForViewerUi(window);
+  };
+  const conditionTable = () => els.templatePreviewOutput.querySelector('table[data-object-type="IF"]');
+
+  await editData("gv_left", "Left via Data");
+  await editData("gv_right", "Right via Data");
+  await templateTab();
+  let table = conditionTable();
+  assert(table, "Expected the compound IF Template table.");
+  assert(findTemplateCellByText(table, "Left via Data"), "Expected Data edit of the first condition left operand in Template.");
+  const firstRight = findTemplateCellByText(table, "Right via Data + Third code");
+  assert(firstRight, "Expected multiple fields on one condition side to render as one editable expression.");
+  assert.strictEqual(
+    firstRight.__templateCellMeta.declCandidates.map((decl) => decl.name).join("|"),
+    "gv_right|gv_third",
+    "Expected one condition side to expose every expression declaration candidate."
+  );
+
+  const secondLeft = findTemplateCellByText(table, "Fourth code");
+  const leftCells = Array.from(table.querySelectorAll("td"))
+    .filter((cell) => String(cell.textContent || "").trim() === "Left via Data");
+  const secondRight = leftCells[1];
+  assert(secondLeft && secondRight, "Expected both operands of the second compound condition clause.");
+  assert.strictEqual(
+    secondLeft.__templateCellMeta.declCandidates.map((decl) => decl.name).join("|"),
+    "gv_fourth",
+    "Expected the second left operand to expose only its own declaration candidate."
+  );
+  assert.strictEqual(
+    secondRight.__templateCellMeta.declCandidates.map((decl) => decl.name).join("|"),
+    "gv_left",
+    "Expected the second right operand to expose only its own declaration candidate."
+  );
+
+  let modal = await openTemplateCellDescriptionTab(window, firstRight);
+  const selector = modal.querySelector("select");
+  assert(selector && selector.options.length === 2, "Expected a selector for the two fields on the first condition right side.");
+  selector.value = "1";
+  selector.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await waitForViewerUi(window);
+  const thirdDescription = modal.querySelector("textarea.template-config-json");
+  assert(thirdDescription && thirdDescription.value === "Third code", "Expected selecting the second condition candidate to load gv_third.");
+  thirdDescription.value = "Third via Template";
+  thirdDescription.dispatchEvent(new window.Event("input", { bubbles: true }));
+  modal.querySelector("button").click();
+  await waitForViewerUi(window);
+  await dataTab();
+  let row = dataRow("gv_third");
+  assert(row.querySelector('[data-column="effective-description"]').textContent.includes("Third via Template"),
+    "Expected selecting and editing the second field on one condition side to reach Data.");
+
+  await templateTab();
+  table = conditionTable();
+  modal = await openTemplateCellDescriptionTab(window, findTemplateCellByText(table, "Right via Data + Third via Template"));
+  const clearSelector = modal.querySelector("select");
+  clearSelector.value = "1";
+  clearSelector.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await waitForViewerUi(window);
+  const clearDescription = modal.querySelector("textarea.template-config-json");
+  clearDescription.value = "";
+  clearDescription.dispatchEvent(new window.Event("input", { bubbles: true }));
+  modal.querySelector("button").click();
+  await waitForViewerUi(window);
+  await dataTab();
+  row = dataRow("gv_third");
+  assert(!row.querySelector('[data-column="effective-description"]').textContent.includes("Third via Template"),
+    "Expected clearing the selected second field to restore its code description in Data.");
+  assert(dataRow("gv_right").textContent.includes("Right via Data"),
+    "Expected clearing the selected second field not to clear the first field on the same condition side.");
+
+  await clearData("gv_left");
+  await templateTab();
+  table = conditionTable();
+  assert(findTemplateCellByText(table, "Left code"), "Expected Data clear to restore the first condition left code description in Template.");
+  assert(findTemplateCellByText(table, "Right via Data + Third code"), "Expected clearing one compound-condition operand not to clear its sibling.");
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(state.descOverrides, "GLOBAL:GV_LEFT"), false);
+
+  dom.window.close();
+}
+
+async function assertExpressionStructCandidatesKeepDistinctKeysAndCopy() {
+  const source = [
+    "DATA: BEGIN OF alpha,",
+    'zip TYPE i, "Alpha zip',
+    "END OF alpha.",
+    "DATA: BEGIN OF beta,",
+    'zip TYPE i, "Beta zip',
+    "END OF beta.",
+    "DATA result TYPE i.",
+    "result = alpha-zip + beta-zip.",
+    "WRITE |{ alpha-zip }/{ beta-zip }|."
+  ].join("\n");
+  const dom = await renderFixture(source);
+  const { window } = dom;
+  const runtime = window.AbapViewerRuntime;
+  const { els, state } = runtime;
+  const alpha = state.data.decls.find((decl) => decl.name === "alpha-zip");
+  const beta = state.data.decls.find((decl) => decl.name === "beta-zip");
+  assert(alpha && beta, "Expected both same-leaf structure fields in Data.");
+  const alphaKey = getDeclOverrideStorageKeyFromRuntime(window, alpha);
+  const betaKey = getDeclOverrideStorageKeyFromRuntime(window, beta);
+  assert(alphaKey && betaKey && alphaKey !== betaKey, "Expected structure-field override keys to include distinct roots.");
+  state.descOverrides[alphaKey] = "Alpha edited";
+  state.descOverrides[betaKey] = "Beta edited";
+
+  els.rightTabTemplateBtn.click();
+  runtime.api.renderTemplatePreview();
+  await waitForViewerUi(window);
+  const assignmentTable = els.templatePreviewOutput.querySelector('table[data-object-type="ASSIGNMENT"]');
+  assert(assignmentTable, "Expected the structure expression assignment Template.");
+  const expressionCell = findTemplateCellByText(assignmentTable, "alpha-Alpha edited + beta-Beta edited");
+  assert(expressionCell, "Expected both structure-field descriptions in the expression Template cell.");
+  assert.strictEqual(
+    expressionCell.__templateCellMeta.declCandidates.map((decl) => decl.name).join("|"),
+    "alpha-zip|beta-zip",
+    "Expected an expression cell to expose both same-leaf structure fields."
+  );
+
+  const writeTable = els.templatePreviewOutput.querySelector('table[data-object-type="WRITE"]');
+  const writeCell = findTemplateCellByText(writeTable, "|{ alpha-Alpha edited }/{ beta-Beta edited }|");
+  assert(writeCell, "Expected WRITE string interpolation to resolve both structure-field descriptions.");
+  assert.strictEqual(
+    writeCell.__templateCellMeta.declCandidates.map((decl) => decl.name).join("|"),
+    "alpha-zip|beta-zip",
+    "Expected WRITE interpolation to retain both editable structure-field candidates."
+  );
+
+  const modal = await openTemplateCellDescriptionTab(window, expressionCell);
+  const selector = modal.querySelector("select");
+  assert(selector && selector.options.length === 2, "Expected a candidate selector for same-leaf structure fields.");
+  assert.deepStrictEqual(Array.from(selector.options, (option) => option.textContent), [
+    "alpha-zip @ GLOBAL",
+    "beta-zip @ GLOBAL"
+  ]);
+  selector.value = "1";
+  selector.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await waitForViewerUi(window);
+  const itemArea = modal.querySelectorAll("textarea.template-config-json")[1];
+  assert(itemArea && itemArea.value === "Beta edited", "Expected selecting beta to load only beta's struct-field item description.");
+  itemArea.value = "Beta selected";
+  itemArea.dispatchEvent(new window.Event("input", { bubbles: true }));
+  modal.querySelector('button').click();
+  await waitForViewerUi(window);
+  assert.strictEqual(String(state.descOverrides[betaKey] || ""), "Beta selected");
+  assert.strictEqual(String(state.descOverrides[alphaKey] || ""), "Alpha edited");
+
+  const items = runtime.services.template.getRenderableObjectListForTemplate();
+  const assignmentIndex = items.findIndex(({ obj }) => obj && obj.objectType === "ASSIGNMENT");
+  assert(assignmentIndex >= 0, "Expected a copyable assignment Template item.");
+  const payload = runtime.api.buildTemplateCollectionCopyPayload(items, [assignmentIndex], state.templateConfig, true);
+  assert(payload && payload.text.includes("alpha-Alpha edited + beta-Beta selected"), "Expected copied Template text to include both selected expression descriptions.");
+
+  const refreshedAssignment = els.templatePreviewOutput.querySelector('table[data-object-type="ASSIGNMENT"]');
+  const selectedCell = findTemplateCellByText(refreshedAssignment, "alpha-Alpha edited + beta-Beta selected");
+  const clearModal = await openTemplateCellDescriptionTab(window, selectedCell);
+  const clearSelector = clearModal.querySelector("select");
+  clearSelector.value = "1";
+  clearSelector.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await waitForViewerUi(window);
+  const clearItemArea = clearModal.querySelectorAll("textarea.template-config-json")[1];
+  clearItemArea.value = "";
+  clearItemArea.dispatchEvent(new window.Event("input", { bubbles: true }));
+  clearModal.querySelector('button').click();
+  await waitForViewerUi(window);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(state.descOverrides, betaKey), false, "Expected clearing the selected beta item to remove only beta's override.");
+  assert.strictEqual(String(state.descOverrides[alphaKey] || ""), "Alpha edited");
+  assert(findTemplateCellByText(els.templatePreviewOutput.querySelector('table[data-object-type="ASSIGNMENT"]'), "alpha-Alpha edited + beta-Beta zip"),
+    "Expected clearing beta to retain alpha's expression description and restore beta's code description.");
+
+  dom.window.close();
+}
+
 async function assertBetweenConditionTemplateBindsBothBounds() {
   const source = [
     "DATA lv_value TYPE i.",
@@ -2240,6 +2455,7 @@ async function assertMessageAndWriteViewerContracts() {
 
 async function assertInlineFieldSymbolDescriptionFlowsIntoAssignment() {
   const source = [
+    "DATA width TYPE i. \"Width description",
     "DATA gt_priority TYPE STANDARD TABLE OF string.",
     "FORM frm_prepare_priority_list.",
     "  READ TABLE gt_priority ASSIGNING FIELD-SYMBOL(<ls_first_priority>) INDEX 1.",
@@ -2290,6 +2506,22 @@ async function assertInlineFieldSymbolDescriptionFlowsIntoAssignment() {
     "|{ Priority lead-route_text } { Priority lead-carrier }|",
     "Expected every field of the same inline symbol to use its root description."
   );
+  assert.strictEqual(
+    runtime.api.resolveValueLevelFinalDesc({
+      ...assignment.values.expr,
+      value: "|don't change literal names: { '}' && |field: { <ls_first_priority>-carrier }| }|"
+    }),
+    "|don't change literal names: { '}' && |field: { Priority lead-carrier }| }|"
+  );
+  for (const [raw, expected] of [
+    ["|{ width WIDTH = width }|", "|{ Width description WIDTH = Width description }|"],
+    ["format( width = width )", "format( width = Width description )"],
+    ["xsdbool( width = 1 )", "xsdbool( Width description = 1 )"]
+  ]) {
+    assert.strictEqual(runtime.api.resolveValueLevelFinalDesc({
+      value: raw, declRef: "width", decl: state.data.decls.find(decl => decl.name === "width")
+    }), expected);
+  }
   window.close();
 }
 
@@ -2508,6 +2740,22 @@ assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("condition row renders and exposes both range bounds", async () => {
     await assertBetweenConditionTemplateBindsBothBounds();
+  });
+});
+
+defineFocusedTest(test, "viewer compound condition bidirectional contract", ["template-bidirectional-condition"], async (t) => {
+assertViewerFixtureDirectoriesStayInSync();
+
+  await t.test("compound condition operands round-trip between Data and Template", async () => {
+    await assertCompoundConditionDescriptionsRoundTripBetweenDataAndTemplate();
+  });
+});
+
+defineFocusedTest(test, "viewer expression structure candidate contract", ["template-expression-struct-candidates"], async (t) => {
+assertViewerFixtureDirectoriesStayInSync();
+
+  await t.test("same-leaf structure fields keep distinct keys, candidate edits, interpolation and copy", async () => {
+    await assertExpressionStructCandidatesKeepDistinctKeysAndCopy();
   });
 });
 

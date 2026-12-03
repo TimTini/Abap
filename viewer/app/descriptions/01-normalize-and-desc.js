@@ -2206,7 +2206,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   }
 
   const VALUE_LEVEL_IDENTIFIER_REGEX =
-    /(?:<[^>]+>(?:(?:->|=>|~|-)[A-Za-z_][A-Za-z0-9_]*)*|SY-[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*(?:(?:->|=>|~|-)[A-Za-z_][A-Za-z0-9_]*)*)(?:\[\])?/g;
+    /(?:<[A-Za-z_][A-Za-z0-9_]*>(?:(?:->|=>|~|-)[A-Za-z_][A-Za-z0-9_]*)*|SY-[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*(?:(?:->|=>|~|-)[A-Za-z_][A-Za-z0-9_]*)*)(?:\[\])?/g;
 
   function normalizeValueIdentifierKey(text) {
     return String(text || "").trim().toUpperCase();
@@ -2266,14 +2266,14 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
           continue;
         }
         const fieldDecl = { ...decl, name: identifier, fieldPath, comment: "" };
-        map[normalizeValueIdentifierKey(identifier)] = String(getFinalDeclDesc(fieldDecl) || identifier).trim();
+        map[normalizeValueIdentifierKey(identifier)] ??= String(getFinalDeclDesc(fieldDecl) || identifier).trim();
       }
     }
 
     return Object.keys(map).length ? map : null;
   }
 
-  function replaceIdentifiersOutsideLiterals(rawText, replacementMap) {
+  function replaceIdentifiersOutsideLiterals(rawText, replacementMap, inTemplateExpression = false) {
     const text = String(rawText || "");
     if (!text || !replacementMap || typeof replacementMap !== "object") {
       return "";
@@ -2283,7 +2283,24 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     let i = 0;
     const length = text.length;
 
-    const replaceSegment = (segment) => segment.replace(VALUE_LEVEL_IDENTIFIER_REGEX, (token) => {
+    const labels = new Set();
+    if (text.includes("=")) {
+      const tokens = global.AbapParser.lexAbapSource(text).tokens;
+      const calls = [];
+      for (const [index, token] of tokens.entries()) {
+        const previous = tokens[index - 1];
+        if (token.raw === "(") {
+          calls.push(previous?.kind === "identifier" && previous.offsetEnd === token.offsetStart
+            && !["XSDBOOL", "BOOLC", "BOOLX"].includes(previous.upper));
+        } else if (token.raw === ")") calls.pop();
+        else if (token.kind === "identifier" && tokens[index + 1]?.raw === "="
+          && (calls.at(-1) || (inTemplateExpression && !calls.length && index > 0))) {
+          labels.add(token.offsetStart);
+        }
+      }
+    }
+    const replaceSegment = (segment, start) => segment.replace(VALUE_LEVEL_IDENTIFIER_REGEX, (token, offset) => {
+      if (labels.has(start + offset)) return token;
       const identifier = token.endsWith("[]") ? token.slice(0, -2) : token;
       const key = normalizeValueIdentifierKey(identifier);
       if (key && Object.prototype.hasOwnProperty.call(replacementMap, key)) {
@@ -2292,48 +2309,25 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       return token;
     });
 
-    const replaceTemplateExpressions = (template) => {
-      let result = "";
-      let start = 0;
-      for (let index = 0; index < template.length; index += 1) {
-        if (template[index] === "\\") {
-          index += 1;
-          continue;
-        }
-        if (template[index] !== "{") {
-          continue;
-        }
-        let end = index + 1;
-        while (end < template.length && template[end] !== "}") {
-          if (template[end] === "\\") {
-            end += 1;
-          }
-          end += 1;
-        }
-        if (end >= template.length) {
-          break;
-        }
-        result += template.slice(start, index + 1);
-        result += replaceIdentifiersOutsideLiterals(template.slice(index + 1, end), replacementMap);
-        result += "}";
-        start = end + 1;
-        index = end;
-      }
-      return result + template.slice(start);
-    };
-
     while (i < length) {
       const ch = text[i];
 
-      if (ch === "'" || ch === "`" || ch === "|") {
+      if (ch === "|") {
+        const template = global.AbapParser.scanAbapStringTemplate(text, i);
+        for (const range of template.expressions) {
+          out += text.slice(i, range.start);
+          out += replaceIdentifiersOutsideLiterals(text.slice(range.start, range.end), replacementMap, true);
+          i = range.end;
+        }
+        out += text.slice(i, template.end);
+        i = template.end;
+        continue;
+      }
+      if (ch === "'" || ch === "`") {
         const quote = ch;
         const start = i;
         i += 1;
         while (i < length) {
-          if (quote === "|" && text[i] === "\\" && i + 1 < length) {
-            i += 2;
-            continue;
-          }
           if (text[i] !== quote) {
             i += 1;
             continue;
@@ -2346,7 +2340,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
           break;
         }
         const literal = text.slice(start, i);
-        out += quote === "|" ? replaceTemplateExpressions(literal) : literal;
+        out += literal;
         continue;
       }
 
@@ -2354,7 +2348,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       while (i < length && text[i] !== "'" && text[i] !== "`" && text[i] !== "|") {
         i += 1;
       }
-      out += replaceSegment(text.slice(start, i));
+      out += replaceSegment(text.slice(start, i), start);
     }
 
     return out;
