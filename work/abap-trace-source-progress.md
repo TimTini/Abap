@@ -56,3 +56,7 @@
 ## Copy Template sang Excel — r110
 - r109 dùng một td colspan trên dòng trống khi Copy Selected. Kiểm ba điểm vào Copy, Copy Selected và Copy All; đối chiếu cấu trúc ô trong HTML, TSV, cấp lồng và merge trong nội dung.
 - Copy Selected và Copy All xuất chung một bảng; dòng trống gồm các ô đơn. Preview và bảng Excel thụt theo độ sâu nguồn; HTML/TSV dùng chung tọa độ cột. Chromium offline kiểm clipboard thật trên Copy riêng, Selected, All: A/B/C, đúng số dòng trống và merge nội dung giữ nguyên. Fast 303/303, full 313/313; inline/config/sample freshness đạt. Không có Excel desktop để kiểm paste trực tiếp.
+
+## Copy toàn block theo cấp lệnh — r111
+- Cả hai trạng thái Copy table only dùng chung bảng Excel, cấp thụt và dòng trống. Khi bỏ chọn, thêm các dòng tiêu đề và thông tin nguồn. Kiểm clipboard thật cho từng nút copy và kiểm cây lệnh từ parser đến Viewer.
+- Chromium offline kiểm clipboard HTML và TSV cho 15 tổ hợp chọn ở cả hai chế độ (30 ca), Copy riêng và Copy All. Đối chiếu cột, dòng tiêu đề/nguồn, spacer và merge gốc. Fast 304, full 314, exit 0; inline/config/sample freshness đạt. Đã kiểm cây FORM/IF/DO/ELSE, CLASS/METHOD và FUNCTION. Chưa kiểm trên Excel desktop.

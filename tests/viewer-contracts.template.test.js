@@ -2002,6 +2002,70 @@ async function assertTemplateMultiSelectionAndClipboardSpacing() {
   dom.window.close();
 }
 
+async function assertTemplateClipboardModesShareExcelGrid() {
+  const dom = await renderFixture([
+    "DATA n TYPE i.",
+    "IF n = 1.",
+    "DO 2 TIMES.",
+    "WRITE n.",
+    "ENDDO.",
+    "ENDIF."
+  ].join("\n"));
+  try {
+    const { window } = dom;
+    const runtime = window.AbapViewerRuntime;
+    const items = runtime.services.template.getRenderableObjectListForTemplate();
+    const selected = [];
+    const seenDepths = new Set();
+    for (let index = 0; index < items.length; index += 1) {
+      const depth = Number(items[index].depth) || 0;
+      if (!seenDepths.has(depth)) {
+        selected.push(index);
+        seenDepths.add(depth);
+      }
+      if (seenDepths.size === 3) break;
+    }
+    assert.deepStrictEqual(Array.from(seenDepths), [0, 1, 2], "Expected root, child, and grandchild Template blocks.");
+
+    for (const tableOnly of [true, false]) {
+      const payload = runtime.api.buildTemplateCollectionCopyPayload(
+        items,
+        selected,
+        runtime.state.templateConfig,
+        tableOnly
+      );
+      const host = window.document.createElement("div");
+      host.innerHTML = payload.html;
+      const table = host.querySelector("table");
+      assert(table, `Expected one Excel table when tableOnly=${tableOnly}.`);
+      assert.strictEqual(host.querySelectorAll("table").length, 1);
+      assert.strictEqual(host.querySelectorAll("tr[data-template-spacer]").length, selected.length - 1);
+      const contentRows = Array.from(table.querySelectorAll("tr:not([data-template-spacer])"));
+      const width = Math.max(...contentRows.map(row => Array.from(row.cells)
+        .reduce((sum, cell) => sum + Math.max(1, Number(cell.colSpan) || 1), 0)));
+      for (const spacer of table.querySelectorAll("tr[data-template-spacer]")) {
+        assert(!spacer.querySelector("td[colspan]"));
+        assert.strictEqual(spacer.cells.length, width);
+        assert(Array.from(spacer.cells).every(cell => !cell.textContent.trim()));
+      }
+      if (!tableOnly) {
+        const titleRows = Array.from(table.querySelectorAll("tr"))
+          .filter(row => row.querySelector(".template-block-title"));
+        assert.strictEqual(titleRows.length, selected.length, "Full-block copy must keep each block title on its own row.");
+      }
+
+      const textBlocks = String(payload.text || "").split("\n\n");
+      assert.strictEqual(textBlocks.length, selected.length);
+      selected.forEach((index, blockIndex) => {
+        const depth = Number(items[index].depth) || 0;
+        assert(textBlocks[blockIndex].split("\n").every(line => line.startsWith("\t".repeat(depth))));
+      });
+    }
+  } finally {
+    dom.window.close();
+  }
+}
+
 async function assertMessageAndWriteViewerContracts() {
   const source = [
     "DATA lv_message TYPE string. \"Message text",
@@ -2460,6 +2524,10 @@ assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("template multi selection and clipboard spacing", async () => {
     await assertTemplateMultiSelectionAndClipboardSpacing();
+  });
+
+  await t.test("both clipboard modes share one indented Excel grid", async () => {
+    await assertTemplateClipboardModesShareExcelGrid();
   });
 });
 
