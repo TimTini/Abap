@@ -68,6 +68,53 @@ defineFocusedTest(test, "Viewer renders string processing operands in the defaul
   }
 });
 
+defineFocusedTest(test, "named operands keep their meaning across optional clauses, repeated targets and JSON import", ["sap-viewer-coverage"], async () => {
+  const dom = await renderFixture([
+    'DATA lv_text TYPE string. "Original text',
+    "FIND 'x' IN lv_text.",
+    "FIND ALL OCCURRENCES OF PCRE 'x' IN lv_text MATCH COUNT lv_count.",
+    "SPLIT lv_text AT ',' INTO lv_left lv_right."
+  ].join("\n"));
+  try {
+    const runtime = dom.window.AbapViewerRuntime;
+    const { state, services } = runtime;
+    const config = state.templateConfig;
+    config.templates.FIND = { A1: { text: "{operands.source.finalDesc}" }, B1: { text: "{operands.pattern.keyword}" } };
+    config.templates.SPLIT = { A1: { text: "{operands.target[1].finalDesc}" } };
+    runtime.els.rightTabTemplateBtn.click();
+    runtime.api.renderTemplatePreview();
+    await waitForViewerUi(dom.window);
+    const tables = runtime.els.templatePreviewOutput.querySelectorAll('table[data-object-type="FIND"]');
+    assert.equal(tables.length, 2);
+    for (const [index, table] of Array.from(tables).entries()) {
+      const cell = findTemplateCellByText(table, "Original text");
+      assert.equal(cell.__templateCellMeta.sourcePath, "operands.source.finalDesc");
+      assert(findTemplateCellByText(table, ["Pattern", "ALL OCCURRENCES OF"][index]));
+    }
+    const splitTable = runtime.els.templatePreviewOutput.querySelector('table[data-object-type="SPLIT"]');
+    assert.equal(findTemplateCellByText(splitTable, "lv_right").__templateCellMeta.sourcePath, "operands.target[1].finalDesc");
+
+    const old = JSON.parse(JSON.stringify(state.data.objects.find(obj => obj.objectType === "SPLIT")));
+    old.extras.stringProcessing.rows = Object.values(old.values).flat().map(entry => {
+      const row = { entry: { ...entry }, keywordText: entry.keywordText };
+      delete entry.keywordText;
+      return row;
+    });
+    const imported = services.output.normalizeParsedJson([old]).objects[0];
+    assert.equal(imported.extras.stringProcessing.rows, undefined);
+    assert.deepEqual(imported.values.target.map(entry => entry.keywordText), ["INTO", "INTO"]);
+    const context = services.template.buildTemplateContextObject(imported, 1);
+    assert.equal(Object.hasOwn(context, "rows"), false);
+    assert.equal(context.operands.target[1].finalDesc, "lv_right");
+
+    const oldConfig = { version: 1, templates: { FIND: { ranges: { A1: { text: "Label {rows.keyword}: {rows.finalDesc}" } } } } };
+    services.runtimeState.mergeMissingDefaultTemplatesInPlace(oldConfig);
+    assert.equal(oldConfig.templates.FIND.ranges.A1.text, "Label {operands.*.keyword}: {operands.*.finalDesc}");
+  } finally {
+    dom.window.close();
+  }
+});
+
 defineFocusedTest(test, "Viewer preserves extended string modes and table operands in Excel rows", ["sap-viewer-coverage"], async () => {
   const source = [
     "SHIFT get_text( lv_left + lv_right ) UP TO lv_marker CIRCULAR IN BYTE MODE.",

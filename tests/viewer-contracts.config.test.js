@@ -608,8 +608,8 @@ async function assertStatementSpecificTwentyCellTemplates() {
     const template = state.templateConfig.templates[templateKey];
     assert(template["A1:T1"], `Expected ${templateKey} keyword frame to span A:T.`);
     assert(template["U1:AN1"], `Expected ${templateKey} description frame to span U:AN.`);
-    assert.strictEqual(template.A1.text, "{rows.keyword}");
-    assert.strictEqual(template.U1.text, "{rows.finalDesc}");
+    assert.strictEqual(template.A1.text, "{operands.*.keyword}");
+    assert.strictEqual(template.U1.text, "{operands.*.finalDesc}");
   }
 
   const appendLinesOf = state.templateConfig.templates.APPEND_LINES_OF;
@@ -650,8 +650,8 @@ async function assertStatementSpecificTwentyCellTemplates() {
 
   for (const templateKey of ["SELECT", "READ_TABLE", "LOOP_AT_ITAB", "MODIFY_ITAB", "DELETE_ITAB"]) {
     const hybrid = state.templateConfig.templates[templateKey];
-    assert.strictEqual(hybrid.A1.text, "{rows.keyword}");
-    assert.strictEqual(hybrid.U1.text, "{rows.finalDesc}");
+    assert.strictEqual(hybrid.A1.text, "{operands.*.keyword}");
+    assert.strictEqual(hybrid.U1.text, "{operands.*.finalDesc}");
     assert(hybrid.A2 || hybrid.A3, `Expected ${templateKey} condition block rows.`);
   }
 
@@ -750,7 +750,7 @@ async function assertLegacyTemplateImportAddsMissingSpecificConfigs() {
       APPEND: {
         _options: { hideEmptyRows: true },
         "A1:T1": { text: "Custom append" },
-        "U1:AN1": { text: "{rows.finalDesc}" }
+        "U1:AN1": { text: "{operands.*.finalDesc}" }
       }
     }
   };

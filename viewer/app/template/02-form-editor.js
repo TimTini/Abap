@@ -434,7 +434,7 @@
     };
     const TEMPLATE_TOKEN_SUGGESTION_LIMIT = 12;
     const TEMPLATE_TOKEN_SUGGESTION_OBJECT_SAMPLE = 16;
-    const TEMPLATE_TOKEN_CHAR_RE = /[A-Za-z0-9_.\[\]]/;
+    const TEMPLATE_TOKEN_CHAR_RE = /[A-Za-z0-9_.*\[\]-]/;
     const templateTokenSuggestionCache = new Map();
     const templateTokenSuggestionPriorityPaths = new Map();
     let activeTokenSuggest = null;

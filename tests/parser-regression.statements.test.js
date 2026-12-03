@@ -1567,7 +1567,16 @@ function testStringProcessingStatementModels() {
   assert.strictEqual(getValue(replace.values, "pattern"), "'x'");
   assert.strictEqual(getValue(replace.values, "replacement"), "'y'");
   assert.strictEqual(getValue(replace.values, "replacementCount"), "lv_count");
-  assert.strictEqual(replace.extras.stringProcessing.rows[0].entry.value, "'x'");
+  assert.strictEqual(condense.extras.stringProcessing.rows, undefined);
+  assert.strictEqual(replace.extras.stringProcessing.rows, undefined);
+  assert.strictEqual(replace.values.pattern.keywordText, "FIRST OCCURRENCE OF");
+  assert.strictEqual(replace.values.source.keywordText, "IN");
+  assert.strictEqual(replace.values.replacement.keywordText, "WITH");
+  assert.strictEqual(replace.values.replacementCount.keywordText, "REPLACEMENT COUNT");
+  assert.deepStrictEqual(
+    Object.values(replace.values).flat().map((entry) => entry.name),
+    ["pattern", "source", "replacement", "replacementCount"]
+  );
 }
 
 function testStringProcessingExtendedVariants() {
@@ -1626,10 +1635,26 @@ function testStringProcessingTableRangesAndShiftCircular() {
   assert.strictEqual(getValue(find.values, "fromOffset"), "5");
   assert.strictEqual(getValue(find.values, "to"), "4");
   assert.strictEqual(getValue(find.values, "toOffset"), "5");
-  assert.strictEqual(find.extras.stringProcessing.rows[0].keywordText, "ALL OCCURRENCES OF");
+  assert.strictEqual(find.extras.stringProcessing.rows, undefined);
+  assert.strictEqual(find.values.pattern.keywordText, "ALL OCCURRENCES OF");
+  assert.strictEqual(find.values.table.keywordText, "IN TABLE");
+  assert.strictEqual(find.values.from.keywordText, "FROM");
+  assert.strictEqual(find.values.fromOffset.keywordText, "OFFSET");
+  assert.strictEqual(find.values.to.keywordText, "TO");
+  assert.strictEqual(find.values.toOffset.keywordText, "OFFSET");
+  assert.strictEqual(find.values.matchLine.keywordText, "MATCH LINE");
+  assert.deepStrictEqual(
+    Object.values(find.values).flat().map((entry) => entry.name),
+    ["pattern", "table", "from", "fromOffset", "to", "toOffset", "matchLine"]
+  );
   assert.strictEqual(getValue(replace.values, "from"), "lv_from");
   assert.strictEqual(getValue(replace.values, "to"), "lv_to");
-  assert.strictEqual(replace.extras.stringProcessing.rows[0].keywordText, "FIRST OCCURRENCE OF");
+  assert.strictEqual(replace.extras.stringProcessing.rows, undefined);
+  assert.strictEqual(replace.values.pattern.keywordText, "FIRST OCCURRENCE OF");
+  assert.strictEqual(replace.values.from.keywordText, "FROM");
+  assert.strictEqual(replace.values.to.keywordText, "TO");
+  assert.strictEqual(replace.values.replacement.keywordText, "WITH");
+  assert.strictEqual(replace.values.replacementLine.keywordText, "REPLACEMENT LINE");
 }
 
 function testShiftVariantsKeepOperandReferences() {

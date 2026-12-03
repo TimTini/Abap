@@ -2110,11 +2110,11 @@ const els = {
       },
       "A1:T1": createTemplateBaseStyle("#dbeef4"),
       A1: {
-        text: "{rows.keyword}"
+        text: "{operands.*.keyword}"
       },
       "U1:AN1": createTemplateBaseStyle("#ffffff"),
       U1: {
-        text: "{rows.finalDesc}"
+        text: "{operands.*.finalDesc}"
       }
     };
   }
@@ -2660,6 +2660,16 @@ const els = {
     }
 
     let changed = false;
+    for (const template of Object.values(config.templates)) {
+      for (const cell of Object.values(template?.ranges || template || {})) {
+        if (typeof cell?.text !== "string") continue;
+        const text = cell.text.replace(/\{\s*rows\.(keyword|finalDesc)\s*\}/g, "{operands.*.$1}");
+        if (text !== cell.text) {
+          cell.text = text;
+          changed = true;
+        }
+      }
+    }
     if (!Object.prototype.hasOwnProperty.call(config.templates, "APPEND_LINES_OF")) {
       const legacyAppend = config.templates.APPEND;
       const defaultAppend = TEMPLATE_DEFAULT_CONFIG_V1.templates.APPEND;

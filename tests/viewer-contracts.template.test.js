@@ -556,8 +556,8 @@ async function assertAutocompleteUnrelatedSuggestionsKeepDepthOrder() {
     }
     return left.localeCompare(right);
   };
-  const expectedSuggestions = paths
-    .concat(["rows[0].finalDesc", "rows[1].finalDesc", "rows[2].finalDesc"])
+  // The dropdown is capped at 80 entries; autocomplete searches the complete schema.
+  const expectedSuggestions = paths.concat("operands.to.finalDesc", "operands.source[0].finalDesc", "operands.source[1].finalDesc")
     .filter((path) => /\.finalDesc$/i.test(path))
     .filter((path, index, all) => all.indexOf(path) === index)
     .sort((left, right) => {
@@ -1329,7 +1329,7 @@ async function assertTemplateAppendLiteralKeepsOnlyTargetEditable() {
   assert(targetCell, "Expected the APPEND target cell.");
   assert.strictEqual(targetCell.__templateCellMeta && targetCell.__templateCellMeta.status, "editable");
   assert.strictEqual(targetCell.__templateCellMeta && targetCell.__templateCellMeta.reasonCode, "");
-  assert.strictEqual(targetCell.__templateCellMeta && targetCell.__templateCellMeta.sourcePath, "rows[1].finalDesc");
+  assert.strictEqual(targetCell.__templateCellMeta && targetCell.__templateCellMeta.sourcePath, "operands.to.finalDesc");
   const targetModal = await openTemplateCellDescriptionTab(window, targetCell);
   const targetTextarea = targetModal.querySelector("textarea.template-config-json");
   assert(targetTextarea && !targetTextarea.disabled, "Expected b to remain editable when APPEND source is a literal.");
@@ -1425,7 +1425,7 @@ async function assertTemplateIndexedAndCompositePlaceholdersKeepProvenance() {
   assert(appendTable, "Expected the custom APPEND template table.");
   const indexedCell = findTemplateCellByText(appendTable, "a");
   assert(indexedCell, "Expected indexed rows[0] output.");
-  assert.strictEqual(indexedCell.__templateCellMeta && indexedCell.__templateCellMeta.sourcePath, "rows[0].finalDesc");
+  assert.strictEqual(indexedCell.__templateCellMeta && indexedCell.__templateCellMeta.sourcePath, "operands.what.finalDesc");
   const indexedModal = await openTemplateCellDescriptionTab(window, indexedCell);
   assert(String(indexedModal.textContent || "").includes("a"), "Expected indexed rows[0] to retain a provenance.");
 

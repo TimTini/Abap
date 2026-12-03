@@ -2446,14 +2446,13 @@
   function buildStringProcessingExtras({ raw, values, statement }) {
     const kind = String(statement || "").trim().toUpperCase();
     const tokens = tokenize(raw);
-    const rows = [];
     const valueEntries = [];
     const add = (name, value, keywordLabel, keywordText) => {
       const text = String(value || "").trim();
       if (!text) return null;
       const entry = makeCustomValueEntry(name, text, keywordLabel);
+      entry.keywordText = keywordText || keywordLabel;
       valueEntries.push(entry);
-      rows.push({ entry, keywordLabel, keywordText: keywordText || keywordLabel });
       return entry;
     };
     const textAfter = (start, stopWords) => {
@@ -2539,7 +2538,7 @@
     }
 
     replaceCustomCapturedValues(values, valueEntries);
-    return { stringProcessing: { statement: kind, rows } };
+    return { stringProcessing: { statement: kind } };
   }
 
   function findStringClauseIndex(tokens, start, stopWords) {
@@ -5123,7 +5122,7 @@
     }
 
     if (extras.stringProcessing) {
-      annotateStringProcessingExtras(extras.stringProcessing, context);
+      annotateStringProcessingValues(context.obj.values, context);
     }
   }
 
@@ -5223,20 +5222,19 @@
     }
   }
 
-  function annotateStringProcessingExtras(processing, context) {
-    const rows = Array.isArray(processing && processing.rows) ? processing.rows : [];
-    for (const row of rows) {
-      if (!row || !row.entry) continue;
-      let value = String(row.entry.value || "").trim();
-      if (row.entry.name === "deleting") {
+  function annotateStringProcessingValues(values, context) {
+    for (const entry of Object.values(values || {}).flat()) {
+      if (!entry || !entry.keywordText) continue;
+      let value = String(entry.value || "").trim();
+      if (entry.name === "deleting") {
         value = value.replace(/^(?:LEADING|TRAILING)\b\s*/i, "");
       }
       const ref = extractFirstIdentifierFromExpression(value);
       if (!ref) continue;
-      row.entry.valueRef = ref;
-      row.entry.declRef = ref;
-      row.entry.decl = resolveDecl(ref, context);
-      row.entry.valueDecl = row.entry.decl;
+      entry.valueRef = ref;
+      entry.declRef = ref;
+      entry.decl = resolveDecl(ref, context);
+      entry.valueDecl = entry.decl;
     }
   }
 

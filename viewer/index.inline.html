@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.03-r112">
-  <meta name="abap-viewer-updated-at" content="2026-12-03T08:25:40+07:00">
-  <meta name="abap-viewer-updated-note" content="Align nested ABAP branches and SELECT loop bodies in both Excel copy modes.">
+  <meta name="abap-viewer-version" content="v2026.12.03-r113">
+  <meta name="abap-viewer-updated-at" content="2026-12-03T08:55:55+07:00">
+  <meta name="abap-viewer-updated-note" content="Use named Template operands and store string processing operands once in parser JSON.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -5353,14 +5353,13 @@
   function buildStringProcessingExtras({ raw, values, statement }) {
     const kind = String(statement || "").trim().toUpperCase();
     const tokens = tokenize(raw);
-    const rows = [];
     const valueEntries = [];
     const add = (name, value, keywordLabel, keywordText) => {
       const text = String(value || "").trim();
       if (!text) return null;
       const entry = makeCustomValueEntry(name, text, keywordLabel);
+      entry.keywordText = keywordText || keywordLabel;
       valueEntries.push(entry);
-      rows.push({ entry, keywordLabel, keywordText: keywordText || keywordLabel });
       return entry;
     };
     const textAfter = (start, stopWords) => {
@@ -5446,7 +5445,7 @@
     }
 
     replaceCustomCapturedValues(values, valueEntries);
-    return { stringProcessing: { statement: kind, rows } };
+    return { stringProcessing: { statement: kind } };
   }
 
   function findStringClauseIndex(tokens, start, stopWords) {
@@ -8030,7 +8029,7 @@
     }
 
     if (extras.stringProcessing) {
-      annotateStringProcessingExtras(extras.stringProcessing, context);
+      annotateStringProcessingValues(context.obj.values, context);
     }
   }
 
@@ -8130,20 +8129,19 @@
     }
   }
 
-  function annotateStringProcessingExtras(processing, context) {
-    const rows = Array.isArray(processing && processing.rows) ? processing.rows : [];
-    for (const row of rows) {
-      if (!row || !row.entry) continue;
-      let value = String(row.entry.value || "").trim();
-      if (row.entry.name === "deleting") {
+  function annotateStringProcessingValues(values, context) {
+    for (const entry of Object.values(values || {}).flat()) {
+      if (!entry || !entry.keywordText) continue;
+      let value = String(entry.value || "").trim();
+      if (entry.name === "deleting") {
         value = value.replace(/^(?:LEADING|TRAILING)\b\s*/i, "");
       }
       const ref = extractFirstIdentifierFromExpression(value);
       if (!ref) continue;
-      row.entry.valueRef = ref;
-      row.entry.declRef = ref;
-      row.entry.decl = resolveDecl(ref, context);
-      row.entry.valueDecl = row.entry.decl;
+      entry.valueRef = ref;
+      entry.declRef = ref;
+      entry.decl = resolveDecl(ref, context);
+      entry.valueDecl = entry.decl;
     }
   }
 
@@ -15744,11 +15742,11 @@ const els = {
       },
       "A1:T1": createTemplateBaseStyle("#dbeef4"),
       A1: {
-        text: "{rows.keyword}"
+        text: "{operands.*.keyword}"
       },
       "U1:AN1": createTemplateBaseStyle("#ffffff"),
       U1: {
-        text: "{rows.finalDesc}"
+        text: "{operands.*.finalDesc}"
       }
     };
   }
@@ -16294,6 +16292,16 @@ const els = {
     }
 
     let changed = false;
+    for (const template of Object.values(config.templates)) {
+      for (const cell of Object.values(template?.ranges || template || {})) {
+        if (typeof cell?.text !== "string") continue;
+        const text = cell.text.replace(/\{\s*rows\.(keyword|finalDesc)\s*\}/g, "{operands.*.$1}");
+        if (text !== cell.text) {
+          cell.text = text;
+          changed = true;
+        }
+      }
+    }
     if (!Object.prototype.hasOwnProperty.call(config.templates, "APPEND_LINES_OF")) {
       const legacyAppend = config.templates.APPEND;
       const defaultAppend = TEMPLATE_DEFAULT_CONFIG_V1.templates.APPEND;
@@ -17651,17 +17659,29 @@ function isValueLikeEntryObject(value) {
   }
 
   function normalizeParsedJson(json) {
-    if (Array.isArray(json)) {
-      return { file: "", objects: json, decls: [] };
+    const objects = Array.isArray(json) ? json : json?.objects;
+    if (!Array.isArray(objects)) return null;
+    // Older JSON serialized each string operand twice. Restore its label by name and occurrence.
+    const pending = objects.slice();
+    while (pending.length) {
+      const obj = pending.pop();
+      if (!obj || typeof obj !== "object") continue;
+      if (Array.isArray(obj.children)) for (const child of obj.children) pending.push(child);
+      const processing = obj.extras?.stringProcessing;
+      if (!Array.isArray(processing?.rows)) continue;
+      const occurrences = new Map();
+      for (const row of processing.rows) {
+        const name = row?.entry?.name;
+        if (!name) continue;
+        const index = occurrences.get(name) || 0;
+        occurrences.set(name, index + 1);
+        const field = obj.values?.[name];
+        const entry = Array.isArray(field) ? field[index] : field;
+        if (entry && !entry.keywordText) entry.keywordText = row.keywordText || row.keywordLabel;
+      }
+      delete processing.rows;
     }
-    if (json && typeof json === "object" && Array.isArray(json.objects)) {
-      return {
-        file: String(json.file || ""),
-        objects: json.objects,
-        decls: Array.isArray(json.decls) ? json.decls : []
-      };
-    }
-    return null;
+    return { file: String(json.file || ""), objects, decls: Array.isArray(json.decls) ? json.decls : [] };
   }
 
   function getTemplateVirtualStateForGutter() {
@@ -23213,6 +23233,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   }
 
   function resolveTemplatePathValue(root, pathExpression) {
+    const selection = selectTemplateOperands(root, pathExpression);
+    if (selection) return selection.selected.map(item => item.entry[selection.propertyName]);
     const segments = parseTemplatePathSegments(pathExpression);
     if (!segments) {
       return undefined;
@@ -24932,38 +24954,44 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       : null;
   }
 
-  function buildTemplateKeywordRows(sourceObj, ownerContext, objectIndexOneBased) {
-    if (!sourceObj || typeof sourceObj !== "object") {
-      return [];
+  const operandOrder = Symbol("templateOperandOrder");
+
+  function buildTemplateOperands(sourceObj, ownerContext, objectIndexOneBased) {
+    const operands = Object.create(null);
+    const order = [];
+    Object.defineProperty(operands, operandOrder, { value: order });
+
+    function add(name, keyword, text, decls, provenance) {
+      const key = String(name || keyword).trim().replace(/[^a-zA-Z0-9_-]+(.)?/g, (_, ch) => ch ? ch.toUpperCase() : "");
+      const entry = createTemplateKeywordRow(keyword, text, decls, provenance);
+      const previous = operands[key];
+      if (!previous) operands[key] = entry;
+      else if (Array.isArray(previous)) previous.push(entry);
+      else operands[key] = [previous, entry];
+      order.push({ key, index: previous ? operands[key].length - 1 : 0, entry });
     }
 
-    const stringProcessingRows = sourceObj.extras?.stringProcessing?.rows;
-    if (Array.isArray(stringProcessingRows) && stringProcessingRows.length) {
-      return stringProcessingRows.map((row, index) => {
-        const semantic = buildTemplateSemanticValueRow(row && row.entry, ownerContext, {
-          extrasScope: "stringProcessing",
-          sectionName: "rows",
-          indexOneBased: index + 1,
-          objectIndexOneBased
+    if (!sourceObj || typeof sourceObj !== "object") return operands;
+    const valueEntries = flattenTemplateValueEntries(sourceObj);
+    if (sourceObj.extras?.stringProcessing) {
+      for (const [index, entry] of valueEntries.entries()) {
+        // Preserve stored description keys for unresolved operands from older Viewers.
+        const semantic = buildTemplateSemanticValueRow(entry, ownerContext, {
+          extrasScope: "stringProcessing", sectionName: "rows", indexOneBased: index + 1, objectIndexOneBased
         });
-        return createTemplateKeywordRow(
-          row && row.keywordText || row && row.keywordLabel || "",
-          semantic.text,
-          semantic.declCandidates,
-          semantic.provenance
-        );
-      }).filter((row) => row.keyword || row.finalDesc);
+        add(entry.name, entry.keywordText || entry.label, semantic.text, semantic.declCandidates, semantic.provenance);
+      }
+      return operands;
     }
-
     const eml = sourceObj.extras?.readEntity || sourceObj.extras?.modifyEntity;
     if (eml?.clauses?.length) {
-      return eml.clauses.map(clause => createTemplateKeywordRow(clause.keyword, clause.value, [], {
+      for (const clause of eml.clauses) add(String(clause.keyword || "").toLowerCase(), clause.keyword, clause.value, [], {
         status: "not_applicable",
         reasonCode: "NON_DECL_SCHEMA_VALUE"
-      }));
+      });
+      return operands;
     }
 
-    const valueEntries = flattenTemplateValueEntries(sourceObj);
     const objectType = String(sourceObj.objectType || "").trim().toUpperCase();
     const raw = String(sourceObj.raw || "");
     const keywords = sortKeywordEntriesByRawPosition(
@@ -24971,7 +24999,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       raw,
       objectType
     );
-    const rows = [];
+
 
     let submitWithIndex = 0;
     const keywordOccurrences = new Map();
@@ -24991,7 +25019,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         const entry = sourceObj.extras.submit.with[submitWithIndex++];
         if (entry) {
           const row = buildTemplateSemanticValueRow(entry, ownerContext);
-          rows.push(createTemplateKeywordRow(keywordText, row.text, row.declCandidates, row.provenance));
+          add("with", keywordText, row.text, row.declCandidates, row.provenance);
         }
         continue;
       }
@@ -25007,8 +25035,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           const rowKeyword = expandedRow && typeof expandedRow === "object" && expandedRow.keyword
             ? expandedRow.keyword
             : keywordText;
-          rows.push(createTemplateKeywordRow(
-            rowKeyword,
+          add(
+            rowKeyword === keywordText ? (valueEntry?.name || keyword.label) : rowKeyword.toLowerCase(), rowKeyword,
             expandedRow && typeof expandedRow === "object" ? expandedRow.text : expandedRow,
             expandedRow && typeof expandedRow === "object" ? expandedRow.declCandidates : [],
             expandedRow && typeof expandedRow === "object" && expandedRow.provenance
@@ -25025,7 +25053,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
                         false
                       )
                 }
-          ));
+          );
         }
         continue;
       }
@@ -25046,8 +25074,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       const renderedValue = isTemplateLiteralOrWildcard(rawValue)
         ? rawValue
         : (traceAwareValueEntry ? resolveTemplateValueRowFinalDesc(traceAwareValueEntry) : "");
-      rows.push(createTemplateKeywordRow(
-        keywordText,
+      add(
+        valueEntry?.name || keyword.label, keywordText,
         renderedValue,
         declCandidates,
         {
@@ -25056,10 +25084,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
             ? ""
             : getTemplateNoDeclReason(rawValue, isDataOperand, Boolean(valueEntry && !isDataOperand))
         }
-      ));
+      );
     }
 
-    return rows;
+    return operands;
   }
 
   function orderTemplateDeclCandidates(list) {
@@ -25070,18 +25098,38 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     ];
   }
 
-  function getTemplateRowProvenanceByLine(contextObj, tokenExpression) {
-    const token = String(tokenExpression || "").trim();
-    const match = token.match(/^rows(?:\[(\d+)\])?\.(keyword|finalDesc)$/i);
-    if (!match || !contextObj || !Array.isArray(contextObj.rows)) {
+  function selectTemplateOperands(context, token) {
+    const operands = context?.operands;
+    if (!operands?.[operandOrder]) return null;
+    const named = /^operands\.(\*|[\w-]+)(?:\[(\d+)\])?\.(keyword|finalDesc)$/.exec(token);
+    // Older imported templates may select a different operand for each ABAP variant.
+    const legacy = !named && /^rows(?:\[(\d+)\])?\.(keyword|finalDesc)$/.exec(token);
+    if (!named && !legacy) return null;
+    const order = operands[operandOrder];
+    const propertyName = named ? named[3] : legacy[2];
+    let selected = order;
+    if (named && named[1] !== "*") {
+      const key = named[1];
+      const field = operands[key];
+      const entries = Array.isArray(field) ? field : field ? [field] : [];
+      if (named[2] === undefined) {
+        selected = entries.map((entry, index) => ({ entry, key, index }));
+      } else {
+        const index = Number(named[2]);
+        selected = entries[index] ? [{ entry: entries[index], key, index }] : [];
+      }
+    } else if (named && named[2] !== undefined) {
       return null;
+    } else if (legacy && legacy[1] !== undefined) {
+      selected = order.slice(Number(legacy[1]), Number(legacy[1]) + 1);
     }
+    return { selected, propertyName };
+  }
 
-    const indexedRow = match[1] === undefined ? null : Number(match[1]);
-    const propertyName = String(match[2] || "").toLowerCase() === "keyword" ? "keyword" : "finalDesc";
-    const rows = indexedRow === null
-      ? contextObj.rows.map((row, index) => ({ row, index }))
-      : (contextObj.rows[indexedRow] ? [{ row: contextObj.rows[indexedRow], index: indexedRow }] : []);
+  function getTemplateRowProvenanceByLine(contextObj, token) {
+    const selection = selectTemplateOperands(contextObj, token);
+    if (!selection) return null;
+    const { selected: rows, propertyName } = selection;
     if (!rows.length) {
       return {
         declCandidatesByLine: [[]],
@@ -25096,14 +25144,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const reasonCodeByLine = [];
     const sourcePathByLine = [];
     for (const item of rows) {
-      const rowMeta = getTemplateKeywordRowProvenance(item.row);
-      const rowText = String(item.row && item.row[propertyName] !== undefined ? item.row[propertyName] : "");
+      const rowMeta = getTemplateKeywordRowProvenance(item.entry);
+      const rowText = String(item.entry && item.entry[propertyName] !== undefined ? item.entry[propertyName] : "");
       const textLines = splitTemplateTextLines(rowText);
       for (let lineIndex = 0; lineIndex < textLines.length; lineIndex += 1) {
         declCandidatesByLine.push(orderTemplateDeclCandidates(rowMeta.declCandidates));
         statusByLine.push(rowMeta.declCandidates.length ? "editable" : String(rowMeta.status || "not_applicable"));
         reasonCodeByLine.push(rowMeta.declCandidates.length ? "" : String(rowMeta.reasonCode || "MISSING_PROVENANCE"));
-        sourcePathByLine.push(`rows[${item.index}].${propertyName}`);
+        const suffix = Array.isArray(contextObj.operands[item.key]) ? `[${item.index}]` : "";
+        sourcePathByLine.push(`operands.${item.key}${suffix}.${propertyName}`);
       }
     }
     return { declCandidatesByLine, statusByLine, reasonCodeByLine, sourcePathByLine };
@@ -25624,7 +25673,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         enumerable: false,
         value: normalizationErrors.slice()
       });
-      context.rows = buildTemplateKeywordRows(obj, obj, objectIndex);
+      context.operands = buildTemplateOperands(obj, obj, objectIndex);
     }
     return context;
   }
@@ -31206,7 +31255,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     };
     const TEMPLATE_TOKEN_SUGGESTION_LIMIT = 12;
     const TEMPLATE_TOKEN_SUGGESTION_OBJECT_SAMPLE = 16;
-    const TEMPLATE_TOKEN_CHAR_RE = /[A-Za-z0-9_.\[\]]/;
+    const TEMPLATE_TOKEN_CHAR_RE = /[A-Za-z0-9_.*\[\]-]/;
     const templateTokenSuggestionCache = new Map();
     const templateTokenSuggestionPriorityPaths = new Map();
     let activeTokenSuggest = null;

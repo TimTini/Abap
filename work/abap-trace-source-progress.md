@@ -66,3 +66,8 @@
 - Test hồi quy kiểm cả HTML và TSV với tất cả block và với riêng các WRITE, gồm IF/ELSE bên trong ON CHANGE OF và hai SELECT lồng có SELECT SINGLE/INTO TABLE xen giữa. Parser kiểm literal và subquery chứa từ khóa SQL. Fixture sinh tự động đối chiếu 36 cặp và 32 bộ ba (seed 112), tổng 747 vị trí lệnh qua Viewer.
 - Chromium mở trực tiếp bản inline offline. Hai chế độ × Copy riêng, Selected và All đúng cột A–D, đúng dòng trống ô đơn. 30 tổ hợp chọn của r111 cũng đạt. Smoke trace FORM, cập nhật Data/Template, clipboard editor và hai viewport 390/1440 px đạt. Máy không đăng ký Excel.Application để xác minh paste trong Excel desktop.
 - Review độc lập phát hiện phần tử primitive trong JSON nhập có thể tạo block rỗng. Đã sửa và kiểm hồi quy. Parser 154/154, fast 306/306, full 316/316, exit 0. Kiểm freshness inline, config, sample và diff đạt.
+
+## Migration rows sang operand có tên — r113
+- Sáu lệnh xử lý chuỗi xuất một bản mỗi operand ở values; lưu nhãn ABAP trên keywordText. Viewer tạo operands có key theo vai trò. Template mặc định dùng wildcard cho các biến thể; Paths và trace dùng tên cụ thể. Cấu hình có rows[index] được đọc theo thứ tự cũ vì một index có thể chỉ các operand khác nhau theo biến thể.
+- Test FIND và FIND PCRE dùng cùng đường dẫn source; SPLIT lặp target chọn đúng phần tử thứ hai. Nhập JSON cũ chuyển nhãn theo tên và số lần xuất hiện. Smoke Chromium offline mở artifact trực tiếp, copy cả hai chế độ ra HTML và TSV.
+- Parser 154/154, fast 307/307, full 317/317. 10 lệnh xử lý chuỗi trong examples có keywordText và không còn danh sách rows trùng. Smoke FORM/Data/Template và giao diện 390/1440 px đạt; xác minh bản inline khớp source.

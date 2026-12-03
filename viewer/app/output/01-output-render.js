@@ -800,17 +800,29 @@ function isValueLikeEntryObject(value) {
   }
 
   function normalizeParsedJson(json) {
-    if (Array.isArray(json)) {
-      return { file: "", objects: json, decls: [] };
+    const objects = Array.isArray(json) ? json : json?.objects;
+    if (!Array.isArray(objects)) return null;
+    // Older JSON serialized each string operand twice. Restore its label by name and occurrence.
+    const pending = objects.slice();
+    while (pending.length) {
+      const obj = pending.pop();
+      if (!obj || typeof obj !== "object") continue;
+      if (Array.isArray(obj.children)) for (const child of obj.children) pending.push(child);
+      const processing = obj.extras?.stringProcessing;
+      if (!Array.isArray(processing?.rows)) continue;
+      const occurrences = new Map();
+      for (const row of processing.rows) {
+        const name = row?.entry?.name;
+        if (!name) continue;
+        const index = occurrences.get(name) || 0;
+        occurrences.set(name, index + 1);
+        const field = obj.values?.[name];
+        const entry = Array.isArray(field) ? field[index] : field;
+        if (entry && !entry.keywordText) entry.keywordText = row.keywordText || row.keywordLabel;
+      }
+      delete processing.rows;
     }
-    if (json && typeof json === "object" && Array.isArray(json.objects)) {
-      return {
-        file: String(json.file || ""),
-        objects: json.objects,
-        decls: Array.isArray(json.decls) ? json.decls : []
-      };
-    }
-    return null;
+    return { file: String(json.file || ""), objects, decls: Array.isArray(json.decls) ? json.decls : [] };
   }
 
   function getTemplateVirtualStateForGutter() {
