@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.04-r118">
-  <meta name="abap-viewer-updated-at" content="2026-12-04T00:36:50+07:00">
-  <meta name="abap-viewer-updated-note" content="Underlined variables in ABAP and Data show declarations with fixed line numbers and horizontal scrolling.">
+  <meta name="abap-viewer-version" content="v2026.12.04-r119">
+  <meta name="abap-viewer-updated-at" content="2026-12-04T14:10:01+07:00">
+  <meta name="abap-viewer-updated-note" content="Data and Template warn before saving a duplicate description on the selected call branch.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -142,6 +142,16 @@
       </div>
     </div>
   </div>
+
+  <dialog id="declCollisionWarning" role="alertdialog" aria-labelledby="declCollisionTitle" aria-describedby="declCollisionMessage" hidden>
+    <strong id="declCollisionTitle">Duplicate description</strong>
+    <p id="declCollisionMessage">Another declaration on this call branch uses the same description.</p>
+    <ul id="declCollisionList"></ul>
+    <div class="modal-actions">
+      <button type="button" id="declCollisionBack" autofocus>Back to editing</button>
+      <button type="button" id="declCollisionConfirm" class="secondary">Save anyway</button>
+    </div>
+  </dialog>
 
   <div class="modal" id="settingsModal" hidden>
     <div class="modal-content">

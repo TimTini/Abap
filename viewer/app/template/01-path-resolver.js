@@ -4826,6 +4826,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           reasonCode: String(cellMeta.reasonCode || "MISSING_PROVENANCE"),
           sourcePath: String(cellMeta.sourcePath || token),
           declCandidates: modalDeclCandidates,
+          branchContext: obj,
           onSaveDesc: ({ decl, decls, text: nextDesc, skipNormalize }) => {
             if (typeof getDeclOverrideStorageKey !== "function" || typeof saveDescOverrides !== "function") {
               return { ok: false, error: "Description override helpers are unavailable." };
@@ -7840,6 +7841,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       syncActiveInputState();
 
       const operations = [];
+      const descriptionChanges = [];
+      const addDescription = (label, change) => {
+        descriptionChanges.push(change);
+        operations.push({
+          label,
+          run: () => onSaveDesc(change),
+          fallbackError: "Save " + label + " failed."
+        });
+      };
       const nextTemplateText = String(textValue || "");
       if (nextTemplateText !== currentText) {
         operations.push({
@@ -7859,16 +7869,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         if (draft.mode === "structField") {
           const structChanged = String(draft.structText || "") !== String(draft.initialStructText || "");
           if (structChanged) {
-            operations.push({
-              label: "struct description",
-              run: () => onSaveDesc({
-                decl: draft.structDecl || null,
-                declKey: String(draft.structKey || ""),
-                text: String(draft.structText || ""),
-                skipNormalize: false
-              }),
-              fallbackError: "Save struct description failed.",
-              getError: (result) => result.error || "Save struct description failed."
+            addDescription("struct description", {
+              decl: draft.structDecl || null,
+              declKey: String(draft.structKey || ""),
+              text: String(draft.structText || ""),
+              skipNormalize: false
             });
           }
 
@@ -7877,16 +7882,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
             || Boolean(draft.skipNormalize) !== Boolean(draft.initialSkipNormalize)
           );
           if (itemChanged) {
-            operations.push({
-              label: "item description",
-              run: () => onSaveDesc({
-                decl: selected ? selected.decl : (draft.itemDecl || null),
-                declKey: selected ? selected.declKey : String(draft.itemKey || ""),
-                text: String(draft.itemText || ""),
-                skipNormalize: Boolean(draft.skipNormalize)
-              }),
-              fallbackError: "Save item description failed.",
-              getError: (result) => result.error || "Save item description failed."
+            addDescription("item description", {
+              decl: selected ? selected.decl : (draft.itemDecl || null),
+              declKey: selected ? selected.declKey : String(draft.itemKey || ""),
+              text: String(draft.itemText || ""),
+              skipNormalize: Boolean(draft.skipNormalize)
             });
           }
         } else {
@@ -7896,18 +7896,13 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           );
           if (descChanged) {
             const saveDecl = selected ? selected.decl : null;
-            operations.push({
-              label: "description",
-              run: () => onSaveDesc({
-                decl: saveDecl,
-                declKey: saveDecl && typeof getDeclOverrideStorageKey === "function"
-                  ? String(getDeclOverrideStorageKey(saveDecl) || "")
-                  : (selected ? selected.declKey : ""),
-                text: String(draft.text || ""),
-                skipNormalize: Boolean(draft.skipNormalize)
-              }),
-              fallbackError: "Save description failed.",
-              getError: (result) => result.error || "Save description failed."
+            addDescription("description", {
+              decl: saveDecl,
+              declKey: saveDecl && typeof getDeclOverrideStorageKey === "function"
+                ? String(getDeclOverrideStorageKey(saveDecl) || "")
+                : (selected ? selected.declKey : ""),
+              text: String(draft.text || ""),
+              skipNormalize: Boolean(draft.skipNormalize)
             });
           }
         }
@@ -7918,6 +7913,14 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         return;
       }
 
+      const save = () => saveOperations(operations);
+      if (descPart.branchContext && runtime.services.descriptions.warnAboutDescriptionConflicts(
+        descPart.branchContext, descriptionChanges, save
+      )) return;
+      save();
+    };
+
+    const saveOperations = (operations) => {
       const snapshots = {
         templateConfig: cloneModalStateValue(state.templateConfig && typeof state.templateConfig === "object"
           ? state.templateConfig

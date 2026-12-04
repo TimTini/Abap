@@ -120,3 +120,12 @@
   .fc .container { padding: 8px; }
   .fc h1 { font-size: 26px; }
 }
+#declCollisionWarning {
+  max-width: min(36rem, calc(100vw - 3rem));
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font: inherit;
+}
+#declCollisionWarning::backdrop { background: var(--overlay); }
+#declCollisionList { max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }

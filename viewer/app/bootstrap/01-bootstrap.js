@@ -34,7 +34,7 @@
   const getEffectiveDeclDesc = runtime.requireServiceMethod("descriptions", "getEffectiveDeclDesc");
   const getFinalDeclDesc = runtime.requireServiceMethod("descriptions", "getFinalDeclDesc");
   const closeEditModal = runtime.requireServiceMethod("descriptions", "closeEditModal");
-  const applyEditModal = runtime.requireServiceMethod("descriptions", "applyEditModal");
+  const submitEditModal = runtime.requireServiceMethod("descriptions", "submitEditModal");
   const resolveValueLevelFinalDesc = runtime.requireServiceMethod("descriptions", "resolveValueLevelFinalDesc");
   const buildPerformCallPathRegistry = runtime.requireServiceMethod("performSources", "buildPerformCallPathRegistry");
   const selectPerformSourceCandidate = runtime.requireServiceMethod("performSources", "selectPerformSourceCandidate");
@@ -381,19 +381,16 @@ function start() {
       }
     });
     els.editSaveBtn.addEventListener("click", () => {
-      applyEditModal("save");
-      closeEditModal();
+      submitEditModal("save");
     });
     els.editClearBtn.addEventListener("click", () => {
-      applyEditModal("clear");
-      closeEditModal();
+      submitEditModal("clear");
     });
 
     const onEditKeydown = (ev) => {
       if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
         ev.preventDefault();
-        applyEditModal("save");
-        closeEditModal();
+        submitEditModal("save");
       }
     };
 

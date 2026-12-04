@@ -105,3 +105,9 @@
 - Kiểm chính: rê thật trên từng tên sau khi cuộn tới cuối mẫu; đổi nguồn của tham số FORM; đối chiếu gạch dưới và popup ở code và Data, trước/sau sửa input, với bàn phím và ở kích thước 390 px.
 - Chromium offline r118: cả 10 tên trong FREE có nét đứt và mở đúng dòng khai báo. Hai viewport 390/1500 px giữ đúng năm dòng ABAP, mỗi dòng cao 19.5 px; cuộn ngang bằng chuột di chuyển code và giữ nguyên cột số dòng. Di chuột từ tên vào popup qua nhiều bước vẫn đọc và cuộn được.
 - Hai lượt chạy ở 390/1600 px, mỗi lượt 10 lần chọn nguồn có seed: code và Data cùng mở đúng field zip của struct đã chọn, Escape và thay đổi input đóng popup, không có request HTTP(S). Fast 329/329, full 342/342; đã chạy lại navigation sau thay đổi cuối và kiểm độ mới HTML.
+
+## Cảnh báo trùng mô tả trên nhánh gọi — r119
+- Quy tắc đã chốt: lấy scope nơi mở editor, các caller đã chọn và các lời gọi con trên nhánh đó. Khi sửa bên trong B của A → B → C, bỏ A → X, caller chưa chọn và các alias về cùng field gốc.
+- Kiểm từ cả Data và Template: cảnh báo trước khi lưu; quay lại giữ bản nháp, xác nhận mới lưu. Kiểm cả xóa mô tả, field struct và chuyển nguồn.
+- Bài học đã kiểm chứng ngày 2026-12-04: dùng scope của dòng Data hoặc block Template để xác định nhánh, dùng khóa override của khai báo gốc để nhận diện biến. Hai thông tin này khác nhau khi tham số trỏ về field của caller. Tên hiển thị được so sau chuẩn hóa, bỏ khoảng trắng hai đầu, không phân biệt hoa/thường và giữ dấu.
+- Chạy lại bằng `node tests/run.js viewer --focus description-collision`: 4/4 ca, gồm 16 lần đổi caller với seed 119, FORM → METHOD → FUNCTION và sửa từ field global. Chromium chạy HTML offline đã mở popup ở cả Data và Template, chỉ liệt kê lv_b thuộc FORM:CALLER_ACTIVE dòng 5; quay lại giữ nháp, xác nhận lưu đúng lv_a. Không có request HTTP(S) hay lỗi trang. Fast 333/333, full 346/346; HTML inline --check đạt.

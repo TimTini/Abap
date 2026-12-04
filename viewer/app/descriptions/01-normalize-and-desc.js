@@ -671,7 +671,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         });
         btn.addEventListener("click", (ev) => {
           ev.stopPropagation();
-          editDeclDesc(row.editDecl);
+          editDeclDesc(row.editDecl, row.decl);
         });
         actionCell.appendChild(btn);
         tr.appendChild(actionCell);
@@ -1453,7 +1453,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return `${structPart}-${itemPart}`;
   }
 
-  function formatStructFieldDesc(decl) {
+  function formatStructFieldDesc(decl, resolveAtomic = getEffectiveDeclAtomicDescNormalized) {
     if (!isStructFieldDecl(decl)) {
       return getEffectiveDeclAtomicDesc(decl);
     }
@@ -1472,8 +1472,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     })();
 
     const structDecl = buildStructDeclFromFieldDecl(decl);
-    const structDescRaw = structDecl ? getEffectiveDeclAtomicDescNormalized(structDecl) : "";
-    const itemDescRaw = getEffectiveDeclAtomicDescNormalized(decl);
+    const structDescRaw = structDecl ? resolveAtomic(structDecl) : "";
+    const itemDescRaw = resolveAtomic(decl);
 
     const structText = stripDeclCategoryPrefix(String(structDescRaw || "").trim()) || structTech;
     const itemTextRaw = stripDeclCategoryPrefix(String(itemDescRaw || "").trim()) || itemTech;
@@ -1484,12 +1484,12 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       .replace(/\{\{item\}\}/g, itemText);
   }
 
-  function getEffectiveDeclDesc(decl) {
+  function getEffectiveDeclDesc(decl, resolveAtomic = getEffectiveDeclAtomicDescNormalized) {
     if (!isStructFieldDecl(decl)) {
-      return getEffectiveDeclAtomicDescNormalized(decl);
+      return resolveAtomic(decl);
     }
 
-    const composed = sanitizeStructCompositeText(formatStructFieldDesc(decl), decl);
+    const composed = sanitizeStructCompositeText(formatStructFieldDesc(decl, resolveAtomic), decl);
     if (!hasStructCompositeMeta(decl)) {
       const normalized = normalizeDeclDescByTemplate(decl, composed);
       return normalized || composed;
@@ -1534,7 +1534,91 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return String(formatStructFieldFinalDesc(decl) || "").trim();
   }
 
-  function openEditModal({ mode, key, structKey, itemKey, label, hint, initialValue, structValue, itemValue, skipNormalize }) {
+  function getCollisionScopeKey(decl) {
+    return normalizeKeyToken(decl?.__abapPerformSourceFormUpper || decl?.scopeLabel)
+      .replace(/^FORM:/, "").replace(/^METHODSIG:/, "METHOD:");
+  }
+
+  function getCollisionScopes(context, changes) {
+    const owner = getCollisionScopeKey(context) || "GLOBAL";
+    const scopes = new Set(["GLOBAL", owner]);
+    const registry = state.performSourceRegistry;
+    if (!registry) return scopes;
+    const selected = registry.formOrder.map(key => registry.getSelectedCandidate(key)).filter(Boolean);
+    const changedKeys = new Set(changes.map(change => getDeclOverrideStorageKey(change.decl)));
+    const enclosingStructs = new Set(changes.filter(change => isStructFieldDecl(change.decl))
+      .map(change => getDeclOverrideStorageKey(buildStructDeclFromFieldDecl(change.decl))));
+    const usesEditedGlobal = candidate => {
+      for (const chain of candidate.bindingContext?.byParamUpper?.values() || []) {
+        const root = selectDataCatalogRootDecl(chain);
+        if (!root) continue;
+        const key = getDeclOverrideStorageKey(root);
+        if (changedKeys.has(key) || enclosingStructs.has(key)) return true;
+        if (isStructFieldDecl(root) && changedKeys.has(getDeclOverrideStorageKey(buildStructDeclFromFieldDecl(root)))) return true;
+      }
+      return false;
+    };
+    // The first call in a pasted procedure may have no incoming candidate of its own.
+    const entryProcedures = [...registry.formsByNameUpper, ...registry.procedureDefinitionsByKey];
+    const callerOf = candidate => entryProcedures.find(([, node]) =>
+      node.lineStart <= candidate.lineStart && candidate.lineStart <= node.block?.lineEnd)?.[0];
+    const anchors = selected.filter(candidate => candidate.formNameUpper === owner
+      || (owner === "GLOBAL" ? usesEditedGlobal(candidate)
+        : !candidate.ancestry.length && callerOf(candidate) === owner));
+    for (const anchor of anchors) {
+      for (const candidate of selected) {
+        if (anchor.callChain.includes(candidate.key) || candidate.ancestry.includes(anchor.key)) {
+          scopes.add(candidate.formNameUpper);
+          if (!candidate.ancestry.length) scopes.add(callerOf(candidate));
+        }
+      }
+    }
+    return scopes;
+  }
+
+  function getBranchDescriptionConflicts(context, changes) {
+    const scopes = getCollisionScopes(context, changes);
+    const roots = new Map();
+    for (const decl of getDataCatalogSourceDecls()) {
+      if (decl.objectType === "TYPES" || decl.structObjectType === "TYPES" || !scopes.has(getCollisionScopeKey(decl))) continue;
+      const root = buildDataCatalogTraceModel(decl).editDecl;
+      roots.set(getDeclOverrideStorageKey(root), root);
+    }
+    const drafts = new Map();
+    for (const change of changes) {
+      const key = getDeclOverrideStorageKey(change.decl);
+      if (!key) continue;
+      roots.set(key, change.decl);
+      drafts.set(key, change);
+    }
+    const resolveAtomic = decl => {
+      const draft = drafts.get(getDeclOverrideStorageKey(decl));
+      if (!draft) return getEffectiveDeclAtomicDescNormalized(decl);
+      const text = draft.text.trim();
+      if (draft.skipNormalize && text) return text;
+      const stored = stripDeclCategoryPrefix(text) || getSourceDeclDesc(decl) || getBaseDeclDesc(decl);
+      return stored ? normalizeDeclDescText(decl, stored) : getDeclTechName(decl);
+    };
+    const byDescription = new Map();
+    for (const [key, decl] of roots) {
+      const names = [resolveAtomic(decl)];
+      if (isStructFieldDecl(decl)) names.push(getEffectiveDeclDesc(decl, resolveAtomic));
+      for (const text of new Set(names.map(name => String(name || "").trim().normalize("NFC").toUpperCase()).filter(Boolean))) {
+        if (!byDescription.has(text)) byDescription.set(text, []);
+        byDescription.get(text).push(key);
+      }
+    }
+    const conflicts = new Set();
+    for (const keys of byDescription.values()) {
+      if (keys.length < 2) continue;
+      for (const changed of keys.filter(key => drafts.get(key)?.text.trim())) {
+        for (const other of keys) if (other !== changed) conflicts.add(roots.get(other));
+      }
+    }
+    return [...conflicts];
+  }
+
+  function openEditModal({ decl, context, structDecl, mode, key, structKey, itemKey, label, hint, initialValue, structValue, itemValue, skipNormalize }) {
     const editMode = mode === "structField" ? "structField" : "single";
 
     if (editMode === "single" && !key) {
@@ -1550,8 +1634,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
 
     state.activeEdit = editMode === "structField"
-      ? { mode: "structField", structKey, itemKey, structValue, itemValue, skipNormalize }
-      : { mode: "single", key };
+      ? { mode: "structField", context, decl, structDecl, structKey, itemKey, structValue, itemValue, skipNormalize }
+      : { mode: "single", context, decl, key, initialValue, skipNormalize };
     els.editLabel.textContent = label ? String(label) : "";
 
     const hintText = hint ? String(hint) : "";
@@ -1609,6 +1693,65 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     state.activeEdit = null;
   }
 
+  function warnAboutDescriptionConflicts(context, changes, onConfirm) {
+    if (!changes.some(change => String(change.text || "").trim())) return false;
+    const conflicts = getBranchDescriptionConflicts(context, changes);
+    if (!conflicts.length) return false;
+
+    const dialog = document.getElementById("declCollisionWarning");
+    const previousFocus = document.activeElement;
+    document.getElementById("declCollisionList").replaceChildren(...conflicts.map(decl => {
+      const line = getDataCatalogJumpLine(decl);
+      return el("li", { text: [decl.name, decl.scopeLabel, line && "line " + line].filter(Boolean).join(" · ") });
+    }));
+    const back = document.getElementById("declCollisionBack");
+    const confirm = document.getElementById("declCollisionConfirm");
+    const finish = (save) => {
+      back.onclick = confirm.onclick = dialog.onkeydown = dialog.oncancel = null;
+      if (dialog.open && typeof dialog.close === "function") dialog.close();
+      dialog.hidden = true;
+      previousFocus?.focus();
+      if (save) onConfirm();
+    };
+    back.onclick = () => finish(false);
+    confirm.onclick = () => finish(true);
+    dialog.oncancel = event => { event.preventDefault(); finish(false); };
+    dialog.onkeydown = event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(false);
+      }
+    };
+    dialog.hidden = false;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    back.focus();
+    return true;
+  }
+
+  function submitEditModal(action) {
+    const edit = state.activeEdit;
+    if (!edit) return;
+    const save = () => { applyEditModal(action); closeEditModal(); };
+    if (action === "save") {
+      const changes = [];
+      const skipNormalize = els.editSkipNormalize.checked;
+      const add = (decl, input, initial, skip, initialSkip) => {
+        if (input.value !== initial || skip !== Boolean(initialSkip)) {
+          changes.push({ decl, text: input.value, skipNormalize: skip });
+        }
+      };
+      if (edit.mode === "structField") {
+        add(edit.structDecl, els.editStructDesc, edit.structValue, false, false);
+        add(edit.decl, els.editItemDesc, edit.itemValue, skipNormalize, edit.skipNormalize);
+      } else {
+        add(edit.decl, els.editDesc, edit.initialValue, skipNormalize, edit.skipNormalize);
+      }
+      if (warnAboutDescriptionConflicts(edit.context, changes, save)) return;
+    }
+    save();
+  }
+
   function applyEditModal(action) {
     if (!state.activeEdit) {
       return;
@@ -1661,7 +1804,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     refreshRightPanelAfterStateChange();
   }
 
-  function editDeclDesc(decl) {
+  function editDeclDesc(decl, context = decl) {
     if (!decl || !decl.name) {
       return;
     }
@@ -1709,6 +1852,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
 
     if (!isStructField) {
       openEditModal({
+        decl, context,
         mode: "single",
         key,
         label: `${decl.objectType || "DECL"} ${getDeclTechName(decl)}`,
@@ -1736,6 +1880,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     hintParts.push(`ItemKey: ${key}`);
 
     openEditModal({
+      decl, context, structDecl,
       mode: "structField",
       structKey,
       itemKey: key,
@@ -2458,8 +2603,11 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     buildStructDeclFromFieldDecl,
     getEffectiveDeclDesc,
     getFinalDeclDesc,
+    getBranchDescriptionConflicts,
     closeEditModal,
     applyEditModal,
+    submitEditModal,
+    warnAboutDescriptionConflicts,
     escapeSelectorValue,
     safeJson,
     getArrayItemTagName,
