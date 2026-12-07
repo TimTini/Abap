@@ -1366,6 +1366,49 @@
       min-width: min(280px, 100%);
     }
 
+    .template-json-tools {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .template-placeholder-picker {
+      padding: 8px;
+      border: 1px solid var(--border);
+    }
+
+    .template-placeholder-picker input {
+      width: 100%;
+      margin-bottom: 6px;
+    }
+
+    .template-placeholder-results {
+      display: grid;
+      gap: 4px;
+      max-height: 12rem;
+      overflow: auto;
+    }
+
+    .template-placeholder-results button,
+    .template-json-error-link {
+      text-align: start;
+      overflow-wrap: anywhere;
+    }
+
+    .template-json-error-link {
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .template-json-errors {
+      max-height: min(24vh, 12rem);
+      overflow: auto;
+    }
+
+    .template-json-errors:empty {
+      display: none;
+    }
+
     .template-config-builder .template-builder-textarea {
       min-height: clamp(220px, 45vh, 520px);
       max-height: 65vh;

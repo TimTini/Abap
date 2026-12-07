@@ -28,6 +28,69 @@
   const isValueEntry = requireMethod("template", "isTemplateValueEntryLikeObject");
   const buildContext = requireMethod("template", "buildTemplateContextObject");
   const collectPaths = requireMethod("template", "collectTemplateDumpPaths");
+  const resolveText = requireMethod("template", "resolveTemplateText");
+
+  function jsonTokens(source, start = 0) {
+    const tokens = /"(?:\\[\s\S]|[^"\\])*"|[{}\[\]:,]|[^\s{}\[\]:,"]+/g;
+    tokens.lastIndex = start;
+    return source.matchAll(tokens);
+  }
+
+  function findJsonProperty(source, path) {
+    let start = 0;
+    let property = null;
+    for (const key of path) {
+      if (start && source[start] !== "{") return null;
+      let depth = 0;
+      let previous = null;
+      property = null;
+      for (const token of jsonTokens(source, start)) {
+        const text = token[0];
+        if (text === "{" || text === "[") depth += 1;
+        if (text === "}" || text === "]") depth -= 1;
+        if (depth === 0 && (text === "}" || text === "]")) break;
+        if (depth === 1 && text === ":" && previous?.[0].startsWith('"') && JSON.parse(previous[0]) === key) {
+          const valueStart = token.index + 1 + source.slice(token.index + 1).search(/\S/);
+          property = { keyStart: previous.index, keyEnd: previous.index + previous[0].length, valueStart };
+        }
+        previous = token;
+      }
+      if (!property) return null;
+      start = property.valueStart;
+    }
+    return property;
+  }
+
+  function isTemplateTextSelection(input) {
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    let previous = "";
+    let property = "";
+    for (const token of jsonTokens(input.value)) {
+      if (token.index > start) break;
+      if (property === "text" && token[0].startsWith('"')
+        && start > token.index && end < token.index + token[0].length) return true;
+      property = token[0] === ":" && previous.startsWith('"') ? JSON.parse(previous) : "";
+      previous = token[0];
+    }
+    return false;
+  }
+
+  function jsonParseOffset(message, source) {
+    const match = /\bposition (\d+)/i.exec(message);
+    if (match) return Math.min(source.length, Number(match[1]));
+    if (/unexpected end/i.test(message)) return source.length;
+    const unexpected = /^Unexpected token '(.)'/s.exec(message)?.[1];
+    if (!unexpected) return null;
+    let previous = "";
+    for (const token of jsonTokens(source)) {
+      const text = token[0];
+      if (previous === ":" && text.startsWith(unexpected)
+        && !/^(?:["{\[]|-?\d|true$|false$|null$)/.test(text)) return token.index;
+      previous = text;
+    }
+    return null;
+  }
 
   function normalizePct(value) {
     const n = Number(value);
@@ -77,10 +140,10 @@
     excelStatus.className = "template-excel-status";
     excelStatus.hidden = true;
     const error = document.createElement("div");
-    error.className = "template-error";
+    error.className = "template-error template-json-errors";
     error.setAttribute("role", "alert");
     error.setAttribute("aria-live", "polite");
-    editorPane.append(host, excelStatus, error);
+    editorPane.append(error, host, excelStatus);
 
     const preview = document.createElement("section");
     preview.className = "template-config-live-preview";
@@ -211,7 +274,10 @@
         draft.templates[key] = value;
         invalid.delete(key);
       } catch (reason) {
-        invalid.set(key, `templates.${key}: JSON parse error: ${reason.message}`);
+        invalid.set(key, {
+          message: `templates.${key}: JSON parse error: ${reason.message}`,
+          offset: jsonParseOffset(reason.message, raw)
+        });
       }
     };
     const isValidCssColor = (value) => {
@@ -244,22 +310,15 @@
       });
       return errors;
     };
-    const selectedErrors = () => {
-      if (invalid.has(selectedKey)) return [invalid.get(selectedKey)];
-      const definition = draft.templates[selectedKey];
-      const { errors } = validateConfig({ version: 1, templates: { [selectedKey]: definition } });
-      errors.push(...styleErrors(selectedKey, definition));
-      return errors;
-    };
-    const allErrors = () => {
-      const errors = [...invalid.values(), ...validateConfig(draft).errors];
-      for (const key of Object.keys(draft.templates)) {
-        if (!invalid.has(key)) errors.push(...styleErrors(key, draft.templates[key]));
-      }
+    const errorsForKey = (key) => {
+      if (invalid.has(key)) return [invalid.get(key).message];
+      const definition = draft.templates[key];
+      const { errors } = validateConfig({ version: 1, templates: { [key]: definition } });
+      errors.push(...styleErrors(key, definition));
       return errors;
     };
     const showSelectedErrors = () => {
-      const errors = selectedErrors();
+      const errors = errorsForKey(selectedKey);
       report(errors.join("\n"));
       return errors;
     };
@@ -274,6 +333,7 @@
     const suggestionLimit = 12;
     const suggestionCache = new Map();
     const priorityCache = new Map();
+    let pathContexts = new Map();
     let activeSuggestion = null;
     const hideSuggestions = () => {
       if (!activeSuggestion) return;
@@ -313,7 +373,7 @@
         priorityCache.set(selectedKey, new Set());
         return [];
       }
-      const output = new Set();
+      pathContexts = new Map();
       const preferred = new Set();
       const items = getObjects({ includeHidden: true });
       let sampled = 0;
@@ -328,13 +388,16 @@
         (collectPaths(context) || []).forEach((path) => {
           const value = String(path || "").trim();
           if (!value) return;
-          output.add(value);
-          if (value.indexOf("keywords.") === 0) output.add("keyword." + value.slice(9));
+          if (!pathContexts.has(value)) pathContexts.set(value, context);
+          if (value.indexOf("keywords.") === 0) {
+            const alias = "keyword." + value.slice(9);
+            if (!pathContexts.has(alias)) pathContexts.set(alias, context);
+          }
         });
         sampled += 1;
         return sampled >= 16;
       });
-      const list = Array.from(output).sort((a, b) => {
+      const list = Array.from(pathContexts.keys()).sort((a, b) => {
         const ap = preferred.has(a);
         const bp = preferred.has(b);
         if (ap !== bp) return ap ? -1 : 1;
@@ -441,7 +504,7 @@
         setPreviewState("Key: " + selectedKey, "Render ABAP first to unlock live preview.", "No parsed data loaded.", false);
         return;
       }
-      const errors = selectedErrors();
+      const errors = errorsForKey(selectedKey);
       if (errors.length) {
         setPreviewState("Key: " + selectedKey, "Fix validation issues to resume preview.", errors[0], true);
         return;
@@ -462,7 +525,7 @@
       const fragment = document.createDocumentFragment();
       let count = 0;
       matches.slice(0, 4).forEach((match) => {
-        const block = buildTemplateBlock(match.item, match.index, config, false);
+        const block = buildTemplateBlock(match.item, match.index, config, false, locateCellInJson);
         if (block) { fragment.appendChild(block); count += 1; }
       });
       if (!count) {
@@ -471,7 +534,9 @@
       }
       previewTitle.textContent = "Live preview";
       previewMeta.textContent = "Key: " + selectedKey + " • showing " + count + "/" + matches.length + " matching objects";
-      previewNote.textContent = "Preview refreshes while you edit.";
+      previewNote.textContent = fragment.querySelector("[data-template-range-key]")
+        ? "Select a cell to edit its source in JSON."
+        : "";
       previewNote.classList.remove("is-warning");
       previewBody.classList.remove("muted");
       previewBody.replaceChildren(fragment);
@@ -484,6 +549,59 @@
       node.textContent = label;
       node.addEventListener("click", handler);
       return node;
+    };
+    const jsonInput = () => host.querySelector("#template-builder-json");
+    const rangePath = (key, rangeKey) => Object.hasOwn(draft.templates[key] || {}, "ranges")
+      ? ["ranges", rangeKey]
+      : [rangeKey];
+    const focusJson = (input, start, end = start) => {
+      input.focus({ preventScroll: true });
+      input.scrollIntoView?.({ block: "nearest" });
+      if (start == null) return;
+      input.setSelectionRange(start, end);
+      const before = input.value.slice(0, start);
+      const lines = before.split("\n");
+      const style = window.getComputedStyle(input);
+      input.scrollTop = Math.max(0, (lines.length - 2) * (parseFloat(style.lineHeight) || 20));
+      input.scrollLeft = Math.max(0, (lines.at(-1).length - 10) * (parseFloat(style.fontSize) || 13) * 0.6);
+    };
+    function locateCellInJson(cell) {
+      const input = jsonInput();
+      if (!input || invalid.has(selectedKey)) return;
+      const path = rangePath(selectedKey, cell.rangeKey);
+      const text = findJsonProperty(input.value, [...path, "text"]);
+      if (text && input.value[text.valueStart] === '"') {
+        const literal = jsonTokens(input.value, text.valueStart).next().value[0];
+        focusJson(input, text.valueStart + 1, text.valueStart + literal.length - 1);
+        return;
+      }
+      const range = findJsonProperty(input.value, path);
+      if (range) focusJson(input, range.keyStart, range.keyEnd);
+    }
+    const draftErrors = () => Object.keys(draft.templates).flatMap((key) => {
+      const raw = buffers.get(key) ?? JSON.stringify(draft.templates[key], null, 2);
+      return errorsForKey(key).map((message) => {
+        const prefix = [`templates.${key}.`, `[${key}] `].find((candidate) => message.startsWith(candidate));
+        const field = prefix && message.slice(prefix.length).split(/: | must be /, 1)[0];
+        const path = field && (["ranges", "_options", "options"].includes(field) ? [field] : rangePath(key, field));
+        const property = path && findJsonProperty(raw, path);
+        const start = invalid.get(key)?.offset ?? property?.keyStart;
+        const line = start == null ? null : raw.slice(0, start).split("\n").length;
+        return { key, message, start, end: property?.keyEnd ?? start, line };
+      });
+    });
+    const showApplyErrors = (errors) => {
+      report(errors.map(({ message }) => message).join("\n"));
+      error.replaceChildren(...errors.map((issue) => button(
+        issue.line ? `Line ${issue.line} · ${issue.message}` : issue.message,
+        () => {
+          if (selectedKey !== issue.key) selectDraftKey(issue.key);
+          showApplyErrors(errors);
+          focusJson(jsonInput(), issue.start, issue.end);
+        },
+        "template-json-error-link"
+      )));
+      error.scrollIntoView?.({ block: "nearest" });
     };
     const currentDefinition = () => {
       return showSelectedErrors().length ? null : draft.templates[selectedKey];
@@ -649,6 +767,90 @@
       bindSuggestions(textArea, popup);
       wrap.append(textArea, popup);
       field.append(fieldLabel, wrap);
+
+      const tools = document.createElement("div");
+      tools.className = "template-json-tools";
+      const picker = document.createElement("div");
+      picker.className = "template-placeholder-picker";
+      picker.hidden = true;
+      const search = document.createElement("input");
+      search.type = "search";
+      search.placeholder = "Search placeholder paths";
+      search.setAttribute("aria-label", search.placeholder);
+      const results = document.createElement("div");
+      results.className = "template-placeholder-results";
+      picker.append(search, results);
+      const closePicker = () => {
+        picker.hidden = true;
+        insertButton.setAttribute("aria-expanded", "false");
+      };
+      const renderPaths = () => {
+        const query = search.value.trim().toLowerCase();
+        const paths = getSuggestions().filter((path) => path.toLowerCase().includes(query)).slice(0, suggestionLimit);
+        results.replaceChildren(...paths.map((path) => {
+          const placeholder = `{${path}}`;
+          const sample = resolveText(placeholder, pathContexts.get(path)).text.replace(/\s+/g, " ").trim();
+          return button(sample ? `${placeholder} = ${sample.slice(0, 100)}` : placeholder, () => {
+            const start = textArea.selectionStart;
+            const end = textArea.selectionEnd;
+            if (invalid.has(selectedKey) || !isTemplateTextSelection(textArea)) {
+              report('Place the cursor inside a "text" value in valid JSON.');
+              closePicker();
+              focusJson(textArea, start, end);
+              return;
+            }
+            const insertion = JSON.stringify(placeholder).slice(1, -1);
+            try {
+              JSON.parse(textArea.value.slice(0, start) + insertion + textArea.value.slice(end));
+            } catch {
+              report("Select complete characters before inserting a placeholder.");
+              closePicker();
+              focusJson(textArea, start, end);
+              return;
+            }
+            textArea.setRangeText(insertion, start, end, "end");
+            textArea.dispatchEvent(new Event("input", { bubbles: true }));
+            closePicker();
+            focusJson(textArea, textArea.selectionStart);
+          });
+        }));
+        if (!paths.length) {
+          results.textContent = getSuggestions().length
+            ? "No matching placeholder paths."
+            : "Render ABAP that uses this key to see available paths.";
+        }
+      };
+      const insertButton = button("Insert placeholder", () => {
+        if (!picker.hidden) { closePicker(); return; }
+        if (invalid.has(selectedKey) || !isTemplateTextSelection(textArea)) {
+          report('Place the cursor inside a "text" value in valid JSON.');
+          textArea.focus();
+          return;
+        }
+        hideSuggestions();
+        picker.hidden = false;
+        insertButton.setAttribute("aria-expanded", "true");
+        search.value = "";
+        renderPaths();
+        search.focus();
+      });
+      insertButton.setAttribute("aria-expanded", "false");
+      search.addEventListener("input", renderPaths);
+      picker.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        closePicker();
+        insertButton.focus();
+      });
+      tools.append(insertButton, button("Format JSON", () => {
+        if (invalid.has(selectedKey)) {
+          showApplyErrors(draftErrors());
+          return;
+        }
+        textArea.value = JSON.stringify(draft.templates[selectedKey], null, 2);
+        textArea.dispatchEvent(new Event("input", { bubbles: true }));
+      }));
+      root.append(tools, picker);
       root.appendChild(field);
       if (guide) root.appendChild(guide);
 
@@ -740,8 +942,8 @@
       renderPreview();
     }
     function applyDraft() {
-      const errors = allErrors();
-      if (errors.length) { report(errors.join("\n")); return; }
+      const errors = draftErrors();
+      if (errors.length) { showApplyErrors(errors); return; }
       if (!applyConfig(draft, { save: true })) {
         const message = String(els.templateConfigError && els.templateConfigError.textContent || "").trim();
         if (message) report(message);

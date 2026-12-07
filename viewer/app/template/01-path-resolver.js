@@ -3888,9 +3888,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       : normalizeTemplatePreviewOptions(null, null, null);
     const squareCells = options.squareCells !== false;
     const squareCellSize = parseTemplateOptionNumber(options.squareCellSize, 18, 16, 240);
-    const handleCellDblClick = handlers && typeof handlers.onCellDblClick === "function"
-      ? handlers.onCellDblClick
-      : null;
+    const locateCell = handlers?.onLocateCell;
+    const handleCellDblClick = handlers?.onCellDblClick;
+    const handleCellEdit = locateCell || handleCellDblClick;
     const invokeCellHandler = (handler, cellMeta, cellEl, ev) => {
       if (typeof handler !== "function") {
         return false;
@@ -3997,7 +3997,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         if (cellMeta && cellMeta.rangeKey) {
           td.setAttribute("data-template-range-key", String(cellMeta.rangeKey));
         }
-        if (handleCellDblClick) {
+        if (handleCellEdit && (!locateCell || cellMeta?.rangeKey)) {
           const fallbackMeta = cellMeta || {
             rangeKey: String(td.getAttribute("data-template-range-key") || ""),
             templateKey: String(table.getAttribute("data-template-key") || ""),
@@ -4012,14 +4012,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           hasEditableTabStop = true;
           td.setAttribute("role", "button");
           td.setAttribute("data-template-grid-row", String(rowIndex));
-          td.setAttribute("title", "Double-click to edit this template cell");
+          td.setAttribute("title", locateCell ? "Edit in JSON" : "Double-click to edit this template cell");
           const coordinate = getTemplateCellCoordinate(rowIndex, colIndex);
           const accessibleText = cellText.trim();
+          const action = locateCell ? "Edit in JSON" : "Edit template cell";
           td.setAttribute(
             "aria-label",
             accessibleText
-              ? `Edit template cell ${coordinate}: ${accessibleText}`
-              : `Edit empty template cell ${coordinate}`
+              ? `${action} ${coordinate}: ${accessibleText}`
+              : (locateCell ? `${action} ${coordinate}` : `Edit empty template cell ${coordinate}`)
           );
           td.addEventListener("focus", () => {
             const editableCells = table.querySelectorAll("td.template-preview-editable");
@@ -4027,11 +4028,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
               editableCell.tabIndex = editableCell === td ? 0 : -1;
             }
           });
-          td.addEventListener("dblclick", (ev) => {
+          td.addEventListener(locateCell ? "click" : "dblclick", (ev) => {
             if (ev.__abapTemplateHandled) {
               return;
             }
-            invokeCellHandler(handleCellDblClick, fallbackMeta, td, ev);
+            invokeCellHandler(handleCellEdit, fallbackMeta, td, ev);
           });
           td.addEventListener("keydown", (ev) => {
             if (ev.__abapTemplateHandled) {
@@ -4047,7 +4048,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
             if (ev.key !== "Enter" && ev.key !== " ") {
               return;
             }
-            invokeCellHandler(handleCellDblClick, fallbackMeta, td, ev);
+            invokeCellHandler(handleCellEdit, fallbackMeta, td, ev);
           });
         }
 
@@ -4478,7 +4479,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     copy: '<svg viewBox="0 0 16 16" width="14" height="14"><rect x="5.5" y="2.5" width="7.5" height="9.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M3.5 5.5v7.3c0 .7.5 1.2 1.2 1.2h6"/></svg>'
   };
 
-  function buildTemplateBlockElement(item, absIndex, config, interactive) {
+  function buildTemplateBlockElement(item, absIndex, config, interactive, onLocateCell) {
     const row = item && typeof item === "object" ? item : null;
     const obj = row && row.obj ? row.obj : null;
     if (!obj) {
@@ -4774,12 +4775,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
             const nextTemplate = currentTemplate && typeof currentTemplate === "object" && !Array.isArray(currentTemplate)
               ? { ...currentTemplate }
               : {};
-            const existingCell = nextTemplate[rangeKey];
+            const wrappedRanges = nextTemplate.ranges && typeof nextTemplate.ranges === "object" && !Array.isArray(nextTemplate.ranges);
+            const nextRanges = wrappedRanges ? { ...nextTemplate.ranges } : nextTemplate;
+            const existingCell = nextRanges[rangeKey];
             const nextCell = existingCell && typeof existingCell === "object" && !Array.isArray(existingCell)
               ? { ...existingCell }
               : {};
             nextCell.text = String(nextText === undefined || nextText === null ? "" : nextText);
-            nextTemplate[rangeKey] = nextCell;
+            nextRanges[rangeKey] = nextCell;
+            if (wrappedRanges) nextTemplate.ranges = nextRanges;
             nextConfig.templates[templateKey] = nextTemplate;
             const applied = applyTemplateConfigObject(nextConfig, { save: true });
             if (!applied) {
@@ -4882,7 +4886,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         }
         openCellUnifiedEditor(cellMeta, cellElement);
       }
-    } : null);
+    } : { onLocateCell });
     if (table) {
       const previewTable = table.querySelector(".template-preview-table");
       if (previewTable) {
@@ -7964,6 +7968,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     isTemplateValueEntryLikeObject,
     buildTemplateContextObject,
     collectTemplateDumpPaths,
+    resolveTemplateText,
     resolveTemplateMapForObject,
     normalizeTemplateColorValue,
     buildTemplateCellStyle,

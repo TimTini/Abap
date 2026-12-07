@@ -3036,6 +3036,79 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
     assert.strictEqual(parsed.ranges["A1:D2"].background, "#dbeef4");
   });
 
+  await t.test("Template Editor locates escaped text, inserts paths, formats drafts, and diagnoses other keys", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    const { window } = dom;
+    const runtime = window.AbapViewerRuntime;
+    const { state } = runtime;
+    const escapedText = 'Value "quoted" \\ path {objectType}';
+    state.templateConfig.templates.WRITE = { A1: { text: escapedText } };
+    state.templateConfig.templates.READ_TABLE = { A1: { text: "Other key" } };
+    const storageKey = runtime.constants.TEMPLATE_CONFIG_STORAGE_KEY_V1;
+    const persistedBefore = window.localStorage.getItem(storageKey);
+
+    try {
+      runtime.services.template.openTemplateConfigModal();
+      await waitForViewerUi(window);
+      const currentPage = () => Array.from(window.document.querySelectorAll(".template-dynamic-page"))
+        .find((node) => String(node.textContent || "").includes("Template Editor"));
+      assert(currentPage(), "Expected Template Editor page.");
+      const select = () => currentPage().querySelector(".template-builder-key-field select");
+      const editor = () => currentPage().querySelector(".template-builder-textarea");
+      const action = (label) => Array.from(currentPage().querySelectorAll("button"))
+        .find((button) => String(button.textContent || "").trim() === label);
+      const selectKey = async (key) => {
+        select().value = key;
+        select().dispatchEvent(new window.Event("change", { bubbles: true }));
+        await waitForViewerUi(window);
+      };
+
+      await selectKey("WRITE");
+      const previewCell = currentPage().querySelector('.template-config-live-preview td[data-template-range-key="A1"]');
+      assert(previewCell, "Expected the live preview WRITE A1 cell.");
+      previewCell.click();
+      const textArea = editor();
+      const selectedRawText = textArea.value.slice(textArea.selectionStart, textArea.selectionEnd);
+      assert.strictEqual(selectedRawText, JSON.stringify(escapedText).slice(1, -1), "Expected preview navigation to select the escaped JSON string body.");
+
+      action("Insert placeholder").click();
+      const picker = currentPage().querySelector(".template-placeholder-picker");
+      assert(picker && !picker.hidden, "Expected the placeholder picker to open.");
+      const search = picker.querySelector('input[type="search"]');
+      search.value = "objectType";
+      search.dispatchEvent(new window.Event("input", { bubbles: true }));
+      const pathOption = Array.from(picker.querySelectorAll("button"))
+        .find((button) => String(button.textContent || "").trim().startsWith("{objectType}"));
+      assert(pathOption, "Expected the objectType placeholder with a sample value.");
+      pathOption.click();
+      assert.strictEqual(JSON.parse(editor().value).A1.text, "{objectType}", "Expected the selected text to be replaced by the inserted placeholder.");
+
+      editor().value = '{"A1":{"text":"{objectType}"}}';
+      editor().dispatchEvent(new window.Event("input", { bubbles: true }));
+      action("Format JSON").click();
+      assert(editor().value.includes("\n"), "Expected Format JSON to pretty-print the current draft.");
+      assert.strictEqual(JSON.parse(editor().value).A1.text, "{objectType}");
+      assert.strictEqual(window.localStorage.getItem(storageKey), persistedBefore, "Draft edits must not persist before Apply.");
+
+      await selectKey("READ_TABLE");
+      const invalidEditor = editor();
+      invalidEditor.value = "{";
+      invalidEditor.dispatchEvent(new window.Event("input", { bubbles: true }));
+      await selectKey("WRITE");
+      action("Apply").click();
+      const errorButtons = Array.from(currentPage().querySelectorAll("button.template-json-error-link"));
+      assert(errorButtons.some((button) => String(button.textContent || "").includes("READ_TABLE")), "Expected Apply diagnostics to include the invalid non-selected key.");
+      const readTableError = errorButtons.find((button) => String(button.textContent || "").includes("READ_TABLE"));
+      assert(readTableError, "Expected a READ_TABLE diagnostic button. Buttons=" + errorButtons.map((button) => button.textContent).join(" | "));
+      readTableError.click();
+      assert.strictEqual(select().value, "READ_TABLE", "Expected an error link to navigate to the invalid key.");
+      assert.strictEqual(editor().selectionStart, editor().value.length, "Expected the invalid JSON diagnostic to select the parse-error offset.");
+      assert.strictEqual(window.localStorage.getItem(storageKey), persistedBefore, "A failed Apply must not persist any draft key.");
+    } finally {
+      dom.window.close();
+    }
+  });
+
   await t.test("Template Editor discards a draft on Back and persists it on Apply", async () => {
     const dom = await renderFixture("WRITE 'X'.");
     try {
@@ -3200,5 +3273,67 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
     } finally {
       dom.window.close();
     }
+  });
+});
+
+defineFocusedTest(test, "viewer template cell text editing contracts", ["template-cell-text-edit"], async (t) => {
+  assertViewerFixtureDirectoriesStayInSync();
+
+  await t.test("text edits update both flat and wrapped template ranges", async () => {
+    const editCell = async (definition, readSavedDefinition) => {
+      const dom = await renderFixture("WRITE 'X'.");
+      const { window } = dom;
+      const runtime = window.AbapViewerRuntime;
+      const { els, state } = runtime;
+      try {
+        state.templateConfig.templates.WRITE = definition;
+        runtime.api.renderTemplatePreview();
+        els.rightTabTemplateBtn.click();
+        await waitForViewerUi(window);
+
+        const findCell = () => els.templatePreviewOutput
+          .querySelector('table[data-object-type="WRITE"] td[data-template-range-key="A1"]');
+        const initialCell = findCell();
+        assert(initialCell, "Expected the WRITE A1 Template cell.");
+        assert.strictEqual(String(initialCell.textContent || "").trim(), "before");
+
+        initialCell.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+        await waitForViewerUi(window);
+        const modal = Array.from(window.document.querySelectorAll(".modal"))
+          .find((item) => !item.hidden && String(item.textContent || "").includes("Edit Template Cell"));
+        assert(modal, "Expected the Template cell editor modal.");
+        const textTab = Array.from(modal.querySelectorAll("button"))
+          .find((button) => String(button.textContent || "").trim() === "Template Text");
+        assert(textTab, "Expected the Template Text editor tab.");
+        textTab.click();
+        await waitForViewerUi(window);
+        const textarea = modal.querySelector("textarea.template-config-json");
+        assert(textarea, "Expected the Template Text textarea.");
+        textarea.value = "after";
+        textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+        const save = Array.from(modal.querySelectorAll("button"))
+          .find((button) => String(button.textContent || "").trim() === "Save");
+        assert(save, "Expected the Template cell Save button.");
+        save.click();
+        await waitForViewerUi(window);
+
+        const savedDefinition = readSavedDefinition(state.templateConfig.templates.WRITE);
+        assert.strictEqual(savedDefinition.text, "after");
+        const updatedCell = findCell();
+        assert(updatedCell, "Expected the edited WRITE A1 Template cell.");
+        assert.strictEqual(String(updatedCell.textContent || "").trim(), "after");
+      } finally {
+        dom.window.close();
+      }
+    };
+
+    await editCell(
+      { A1: { text: "before" } },
+      (definition) => definition.A1
+    );
+    await editCell(
+      { ranges: { A1: { text: "before" } } },
+      (definition) => definition.ranges.A1
+    );
   });
 });

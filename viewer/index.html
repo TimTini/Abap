@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.07-r124">
-  <meta name="abap-viewer-updated-at" content="2026-12-07T12:13:46+07:00">
-  <meta name="abap-viewer-updated-note" content="Move config actions into Settings and fit the Viewer header on one line.">
+  <meta name="abap-viewer-version" content="v2026.12.07-r125">
+  <meta name="abap-viewer-updated-at" content="2026-12-07T18:39:46+07:00">
+  <meta name="abap-viewer-updated-note" content="Navigate preview cells to JSON, insert placeholders and open draft errors. Fix editing cells in wrapped ranges.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -210,6 +210,7 @@
         <p>Chọn <strong>Template Key</strong> rồi sửa đối tượng JSON của key đó. Đặt tên thuộc tính trong dấu ngoặc kép và ngăn các mục bằng dấu phẩy. <strong>Apply</strong> lưu cấu hình vào Viewer. <strong>Back</strong> bỏ thay đổi trong lần mở này.</p>
         <p>Dùng <strong>Add Key</strong> hoặc <strong>Clone Key</strong> để tạo mẫu cho một loại lệnh. Nhập tên <code>objectType</code> của lệnh để Viewer chọn đúng mẫu. <strong>Delete Key</strong> xóa được các key tự thêm.</p>
         <p><strong>Live preview</strong> hiển thị các object ABAP đang khớp với key đã chọn. Hãy Render source có loại lệnh tương ứng, ví dụ <code>lv_total = lv_total + 1.</code> cho key <code>ASSIGNMENT</code>.</p>
+        <p>Chọn một ô trong <strong>Live preview</strong> để tới nội dung gốc trong JSON. Đặt con trỏ trong giá trị <code>text</code> và bấm <strong>Insert placeholder</strong> để tìm và chèn trường. Dùng <strong>Format JSON</strong> để căn lề. Nếu <strong>Apply</strong> báo lỗi, chọn thông báo để mở đúng template.</p>
 
         <h3>Ví dụ cho key ASSIGNMENT</h3>
         <pre><code>{
