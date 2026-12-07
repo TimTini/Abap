@@ -397,24 +397,22 @@ async function getTemplateSuggestionLists(source, key, query) {
   keySelect.dispatchEvent(new window.Event("change", { bubbles: true }));
   await waitForViewerUi(window);
 
-  const pathSelect = page.querySelector(".template-builder-path-row select");
-  assert(pathSelect, "Expected Template path dropdown.");
-  const paths = Array.from(pathSelect.options, (option) => option.value);
   const textArea = page.querySelector(".template-builder-textarea");
-  assert(textArea, "Expected Template placeholder editor.");
-  textArea.value = `{${query}`;
-  textArea.setSelectionRange(textArea.value.length, textArea.value.length);
+  assert(textArea, "Expected Template JSON editor.");
+  const beforeCaret = `{"A1":{"text":"{${query}`;
+  textArea.value = `${beforeCaret}"}}`;
+  textArea.setSelectionRange(beforeCaret.length, beforeCaret.length);
   textArea.dispatchEvent(new window.Event("input", { bubbles: true }));
   await waitForViewerUi(window);
   const tokenSuggestions = Array.from(
     page.querySelectorAll(".template-config-token-option"),
     (button) => String(button.textContent || "").trim()
   );
-  return { dom, paths, tokenSuggestions };
+  return { dom, tokenSuggestions };
 }
 
 async function assertTemplateSuggestionsPreferBoundDataDeclFinalDesc() {
-  const { dom, paths, tokenSuggestions } = await getTemplateSuggestionLists(
+  const { dom, tokenSuggestions } = await getTemplateSuggestionLists(
     [
       "DATA gv_target TYPE i.",
       "DATA gv_source TYPE i.",
@@ -425,15 +423,6 @@ async function assertTemplateSuggestionsPreferBoundDataDeclFinalDesc() {
   );
   const declarationPath = "values.target.decl.finalDesc";
   const valuePath = "values.target.finalDesc";
-  const declarationPathIndex = paths.indexOf(declarationPath);
-  const valuePathIndex = paths.indexOf(valuePath);
-  assert(declarationPathIndex >= 0, `Expected dropdown suggestion ${declarationPath}.`);
-  assert(valuePathIndex >= 0, `Expected dropdown suggestion ${valuePath}.`);
-  assert(
-    declarationPathIndex < valuePathIndex,
-    `Expected ${declarationPath} before ${valuePath} in the path dropdown.`
-  );
-
   const tokenDeclarationPathIndex = tokenSuggestions.indexOf(declarationPath);
   const tokenValuePathIndex = tokenSuggestions.indexOf(valuePath);
   assert(tokenDeclarationPathIndex >= 0, `Expected autocomplete suggestion ${declarationPath}.`);
@@ -451,26 +440,6 @@ async function assertAppendTemplateSuggestionsPreferBoundDataDeclFinalDesc() {
     "DATA lt_target TYPE STANDARD TABLE OF i.",
     "APPEND LINES OF lt_source TO lt_target."
   ].join("\n");
-  const { dom, paths } = await getTemplateSuggestionLists(
-    source,
-    "APPEND_LINES_OF",
-    "extras.append"
-  );
-
-  for (const operand of ["source", "target"]) {
-    const declarationPath = `extras.append.${operand}.decl.finalDesc`;
-    const valuePath = `extras.append.${operand}.finalDesc`;
-    const declarationPathIndex = paths.indexOf(declarationPath);
-    const valuePathIndex = paths.indexOf(valuePath);
-    assert(declarationPathIndex >= 0, `Expected dropdown suggestion ${declarationPath}.`);
-    assert(valuePathIndex >= 0, `Expected dropdown suggestion ${valuePath}.`);
-    assert(
-      declarationPathIndex < valuePathIndex,
-      `Expected ${declarationPath} before ${valuePath} in the path dropdown.`
-    );
-  }
-  dom.window.close();
-
   for (const operand of ["source", "target"]) {
     const { dom: tokenDom, tokenSuggestions } = await getTemplateSuggestionLists(
       source,
@@ -498,9 +467,9 @@ async function assertConcatenateSuggestionsPreferBoundDataDeclFinalDesc() {
     "DATA lv_result TYPE string.",
     "CONCATENATE lv_a lv_b INTO lv_result."
   ].join("\n");
-  const { dom, paths, tokenSuggestions } = await getTemplateSuggestionLists(
+  const { dom, tokenSuggestions } = await getTemplateSuggestionLists(
     source,
-    "CONCATENATE",
+    "DEFAULT",
     "values.target"
   );
   const concatenate = dom.window.AbapViewerRuntime.state.renderObjects.find((object) => object.objectType === "CONCATENATE");
@@ -508,15 +477,6 @@ async function assertConcatenateSuggestionsPreferBoundDataDeclFinalDesc() {
 
   const declarationPath = "values.target.decl.finalDesc";
   const valuePath = "values.target.finalDesc";
-  const declarationPathIndex = paths.indexOf(declarationPath);
-  const valuePathIndex = paths.indexOf(valuePath);
-  assert(declarationPathIndex >= 0, `Expected dropdown suggestion ${declarationPath}.`);
-  assert(valuePathIndex >= 0, `Expected dropdown suggestion ${valuePath}.`);
-  assert(
-    declarationPathIndex < valuePathIndex,
-    `Expected ${declarationPath} before ${valuePath} in the path dropdown.`
-  );
-
   const tokenDeclarationPathIndex = tokenSuggestions.indexOf(declarationPath);
   const tokenValuePathIndex = tokenSuggestions.indexOf(valuePath);
   assert(tokenDeclarationPathIndex >= 0, `Expected autocomplete suggestion ${declarationPath}.`);
@@ -529,7 +489,7 @@ async function assertConcatenateSuggestionsPreferBoundDataDeclFinalDesc() {
 }
 
 async function assertAutocompleteUnrelatedSuggestionsKeepDepthOrder() {
-  const { dom, paths, tokenSuggestions } = await getTemplateSuggestionLists(
+  const { dom, tokenSuggestions } = await getTemplateSuggestionLists(
     [
       "DATA lt_source TYPE STANDARD TABLE OF i.",
       "DATA lt_target TYPE STANDARD TABLE OF i.",
@@ -538,42 +498,21 @@ async function assertAutocompleteUnrelatedSuggestionsKeepDepthOrder() {
     "APPEND_LINES_OF",
     "finalDesc"
   );
-  const preferredPaths = new Set([
-    "values.to.decl.finalDesc",
-    "values.source.decl.finalDesc",
-    "extras.append.source.decl.finalDesc",
-    "extras.append.target.decl.finalDesc"
-  ]);
-  for (const path of preferredPaths) {
-    assert(paths.includes(path), `Expected dropdown path ${path}.`);
-  }
-  const compareByDepthLengthName = (left, right) => {
-    const leftDepth = left.split(".").length;
-    const rightDepth = right.split(".").length;
-    if (leftDepth !== rightDepth) {
-      return leftDepth - rightDepth;
-    }
-    if (left.length !== right.length) {
-      return left.length - right.length;
-    }
-    return left.localeCompare(right);
-  };
-  // The dropdown is capped at 80 entries; autocomplete searches the complete schema.
-  const expectedSuggestions = paths.concat("operands.to.finalDesc", "operands.source[0].finalDesc", "operands.source[1].finalDesc")
-    .filter((path) => /\.finalDesc$/i.test(path))
-    .filter((path, index, all) => all.indexOf(path) === index)
-    .sort((left, right) => {
-      const leftIsPreferred = preferredPaths.has(left);
-      const rightIsPreferred = preferredPaths.has(right);
-      if (leftIsPreferred !== rightIsPreferred) {
-        return leftIsPreferred ? -1 : 1;
-      }
-      return compareByDepthLengthName(left, right);
-    })
-    .slice(0, tokenSuggestions.length);
   assert.deepStrictEqual(
     tokenSuggestions,
-    expectedSuggestions,
+    [
+      "values.to.decl.finalDesc",
+      "values.source.decl.finalDesc",
+      "extras.append.source.decl.finalDesc",
+      "extras.append.target.decl.finalDesc",
+      "values.to.finalDesc",
+      "operands.to.finalDesc",
+      "values.source.finalDesc",
+      "operands.source[0].finalDesc",
+      "operands.source[1].finalDesc",
+      "extras.append.source.finalDesc",
+      "extras.append.target.finalDesc"
+    ],
     "Expected autocomplete to prioritize only bound declaration finalDesc paths, then keep depth/length/name order for the rest."
   );
   dom.window.close();
@@ -587,8 +526,7 @@ async function assertTemplateSuggestionsDoNotPromoteSyntheticDeclFinalDesc() {
       key: "ASSIGNMENT",
       query: "values.expr",
       valuePath: "values.expr.finalDesc",
-      declarationPath: "values.expr.decl.finalDesc",
-      expectDeclarationPath: true
+      declarationPath: "values.expr.decl.finalDesc"
     },
     {
       label: "keyword",
@@ -604,8 +542,7 @@ async function assertTemplateSuggestionsDoNotPromoteSyntheticDeclFinalDesc() {
       key: "ASSIGNMENT",
       query: "values.expr",
       valuePath: "values.expr.finalDesc",
-      declarationPath: "values.expr.decl.finalDesc",
-      expectDeclarationPath: true
+      declarationPath: "values.expr.decl.finalDesc"
     },
     {
       label: "SYSTEM operand",
@@ -613,8 +550,7 @@ async function assertTemplateSuggestionsDoNotPromoteSyntheticDeclFinalDesc() {
       key: "ASSIGNMENT",
       query: "values.expr",
       valuePath: "values.expr.finalDesc",
-      declarationPath: "values.expr.decl.finalDesc",
-      expectDeclarationPath: true
+      declarationPath: "values.expr.decl.finalDesc"
     },
     {
       label: "CONDITION_VALUE operand",
@@ -622,13 +558,12 @@ async function assertTemplateSuggestionsDoNotPromoteSyntheticDeclFinalDesc() {
       key: "IF",
       query: "extras.ifCondition.conditions[0].leftOperand",
       valuePath: "extras.ifCondition.conditions[0].leftOperand",
-      declarationPath: "extras.ifCondition.conditions[0].leftOperandDecl.finalDesc",
-      expectDeclarationPath: true
+      declarationPath: "extras.ifCondition.conditions[0].leftOperandDecl.finalDesc"
     }
   ];
 
   for (const item of cases) {
-    const { dom, paths, tokenSuggestions } = await getTemplateSuggestionLists(item.source, item.key, item.query);
+    const { dom, tokenSuggestions } = await getTemplateSuggestionLists(item.source, item.key, item.query);
     if (item.label === "SYSTEM operand") {
       const assignment = dom.window.AbapViewerRuntime.state.renderObjects.find((object) => object.objectType === "ASSIGNMENT");
       assert.strictEqual(assignment?.values?.expr?.decl?.objectType, "SYSTEM");
@@ -637,19 +572,6 @@ async function assertTemplateSuggestionsDoNotPromoteSyntheticDeclFinalDesc() {
       const ifObject = dom.window.AbapViewerRuntime.state.renderObjects.find((object) => object.objectType === "IF");
       assert.strictEqual(ifObject?.extras?.ifCondition?.conditions?.[0]?.leftOperandDecl?.objectType, "CONDITION_VALUE");
     }
-    const valuePathIndex = paths.indexOf(item.valuePath);
-    const declarationPathIndex = paths.indexOf(item.declarationPath);
-    assert(valuePathIndex >= 0, `Expected value-level path for ${item.label}.`);
-    if (item.expectDeclarationPath) {
-      assert(declarationPathIndex >= 0, `Expected declaration path for ${item.label}.`);
-    }
-    if (declarationPathIndex >= 0) {
-      assert(
-        valuePathIndex < declarationPathIndex,
-        `Expected ${item.label} to keep ${item.valuePath} before ${item.declarationPath}.`
-      );
-    }
-
     const tokenDeclarationPathIndex = tokenSuggestions.indexOf(item.declarationPath);
     const tokenValuePathIndex = tokenSuggestions.indexOf(item.valuePath);
     assert(tokenValuePathIndex >= 0, `Expected autocomplete to retain the value-level path for ${item.label}.`);
@@ -2645,7 +2567,7 @@ defineFocusedTest(test, "viewer Template Paths finalDesc consistency contract", 
   await t.test("Paths values match rendered placeholders for bound decls", async () => {
     await assertTemplatePathsFinalDescMatchPlaceholderValues();
   });
-  await t.test("bound data declaration finalDesc ranks first in both suggestion surfaces", async () => {
+  await t.test("bound data declaration finalDesc ranks first in JSON editor autocomplete", async () => {
     await assertTemplateSuggestionsPreferBoundDataDeclFinalDesc();
   });
   await t.test("APPEND LINES OF extras prefer bound declaration finalDesc paths", async () => {
@@ -3088,7 +3010,7 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
         document.querySelector("#templateApplyBtn").click();
         const page = document.querySelector(".template-dynamic-page");
         const editor = page.querySelector(".template-builder-textarea");
-        editor.value = "Edited in Template Editor";
+        editor.value = JSON.stringify({ squareCells: false, A1: { text: "Edited in Template Editor" } });
         editor.dispatchEvent(new Event("input", { bubbles: true }));
         assert.strictEqual(JSON.stringify(runtime.state.templateConfig), initial);
         Array.from(page.querySelectorAll(".modal-actions button"))
@@ -3123,13 +3045,27 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
     keySelect.value = "READ_TABLE";
     keySelect.dispatchEvent(new window.Event("change", { bubbles: true }));
     await waitForViewerUi(window);
-    const getGridCell = (row, col) => page.querySelector(`.template-builder-grid td[data-row="${row}"][data-col="${col}"]`);
-    const a1 = getGridCell(1, 1);
-    const t1 = getGridCell(1, 20);
-    const u1 = getGridCell(1, 21);
-    assert.strictEqual(a1.style.borderTopStyle, "solid");
-    assert.notStrictEqual(a1.style.borderRightStyle, "solid", "A1 must not be boxed separately.");
-    assert.strictEqual(t1.style.borderRightStyle, "solid");
-    assert.strictEqual(u1.style.borderLeftStyle, "solid", "The second border range must remain visible.");
+    const getDraft = () => JSON.parse(page.querySelector(".template-builder-textarea").value);
+    const button = (label) => Array.from(page.querySelectorAll("button"))
+      .find((item) => item.textContent.trim() === label);
+    const original = getDraft();
+    const originalRanges = original.ranges || original;
+    assert.strictEqual(originalRanges["A1:T1"].border, "outside-thin");
+    assert.strictEqual(originalRanges["U1:AN1"].border, "outside-thin");
+
+    button("Paste from Excel").click();
+    const clipboard = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(clipboard, "clipboardData", {
+      value: { getData: (type) => type === "text/html" ? "<table><tr><td>Imported draft</td></tr></table>" : "" }
+    });
+    page.querySelector(".template-excel-paste-zone").dispatchEvent(clipboard);
+    assert.deepStrictEqual(getDraft(), original, "A clipboard preview must not change the editor draft.");
+    button("Replace selected key").click();
+    const imported = getDraft();
+    assert.deepStrictEqual(imported._options, original._options);
+    assert.strictEqual((imported.ranges || imported).A1.text, "Imported draft");
+    const stored = window.AbapViewerRuntime.state.templateConfig.templates.READ_TABLE;
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(stored)), original);
+    dom.window.close();
   });
 });

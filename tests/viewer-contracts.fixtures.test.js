@@ -177,123 +177,96 @@ async function assertViewerFixture(fileName) {
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     const configPage = findVisibleTemplateConfigPage(window);
     assert(configPage, "Expected Template Editor page to open.");
-    const activeConfigPage = configPage;
-    assert(activeConfigPage.querySelector(".template-config-builder"), "Expected Template Editor page to expose the drag-drop builder.");
-    assert.strictEqual(
-      Boolean(activeConfigPage.querySelector(".template-config-ranges-table")),
-      false,
-      "Expected drag-drop builder to replace the old range table form as the primary UI."
-    );
+    const findEditor = () => configPage.querySelector("textarea.template-builder-textarea");
+    const findKeySelect = () => configPage.querySelector(".template-builder-key-field select");
+    const preview = configPage.querySelector(".template-config-live-preview-body");
+    const guide = configPage.querySelector(".template-text-guide");
+    const applyButton = Array.from(configPage.querySelectorAll("button"))
+      .find((button) => button.textContent.trim() === "Apply");
+    assert(findEditor() && findKeySelect() && preview && guide && applyButton, "Expected a JSON editor, guide, preview and Apply.");
+    assert.strictEqual(configPage.querySelector(".template-builder-grid, .template-builder-palette, .template-builder-inspector"), null);
+    assert.match(guide.textContent, /squareCellSize/);
+    assert.match(guide.textContent, /font family/);
 
-    const builderGrid = activeConfigPage.querySelector(".template-builder-grid");
-    assert(builderGrid, "Expected Template Builder to expose an editable grid.");
-    assert.strictEqual(
-      String(builderGrid.style.getPropertyValue("--template-builder-cell-size") || "").trim(),
-      "18px",
-      "Expected Template Builder cells to match Template Preview default square cell size."
-    );
-    const paletteText = activeConfigPage.querySelector('[data-template-builder-tool="text"]');
-    const palettePlaceholder = activeConfigPage.querySelector('[data-template-builder-tool="placeholder"]');
-    const paletteFormatBlue = activeConfigPage.querySelector('[data-template-builder-tool="format-blue"]');
-    const paletteFormatWhite = activeConfigPage.querySelector('[data-template-builder-tool="format-white"]');
-    assert(paletteText, "Expected Template Builder palette to expose Text.");
-    assert(palettePlaceholder, "Expected Template Builder palette to expose Placeholder.");
-    assert(paletteFormatBlue, "Expected Template Builder palette to expose format-blue.");
-    assert(paletteFormatWhite, "Expected Template Builder palette to expose format-white.");
+    const key = previewTable.getAttribute("data-template-key");
+    const otherKey = Array.from(findKeySelect().options, option => option.value).find(value => value !== key);
+    const storedBefore = window.localStorage.getItem(runtime.constants.TEMPLATE_CONFIG_STORAGE_KEY_V1);
+    const selectKey = (value) => {
+      const select = findKeySelect();
+      select.value = value;
+      select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    };
+    const typeJson = (value) => {
+      const editor = findEditor();
+      editor.value = value;
+      editor.dispatchEvent(new window.Event("input", { bubbles: true }));
+    };
 
-    function dispatchPointer(type, target) {
-      target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
-    }
+    selectKey(key);
+    typeJson('{"ranges":');
+    selectKey(otherKey);
+    applyButton.click();
+    assert(findVisibleTemplateConfigPage(window), "An invalid draft for another key must block Apply.");
+    assert.strictEqual(window.localStorage.getItem(runtime.constants.TEMPLATE_CONFIG_STORAGE_KEY_V1), storedBefore);
+    selectKey(key);
+    assert.strictEqual(findEditor().value, '{"ranges":', "Switching keys must preserve an incomplete draft.");
 
-    function dispatchDrop(target, tool) {
-      const event = new window.Event("drop", { bubbles: true, cancelable: true });
-      Object.defineProperty(event, "dataTransfer", {
-        value: {
-          dropEffect: "copy",
-          effectAllowed: "copy",
-          getData: () => tool,
-          setData: () => {}
-        }
+    const definition = {
+      _options: { squareCellSize: 22 },
+      ranges: {
+        "A1:C2": { text: "JSON draft {objectType}", font: "Consolas", background: "#zzzzzz", border: "outside-thin", merge: true }
+      }
+    };
+    typeJson(JSON.stringify(definition));
+    applyButton.click();
+    assert(findVisibleTemplateConfigPage(window), "Invalid color must block Apply.");
+    assert.match(configPage.querySelector(".template-error").textContent, /color|background/i);
+    definition.ranges["A1:C2"].background = "màu xanh nhạt";
+    typeJson(JSON.stringify(definition));
+
+    const renderedDraft = () => Array.from(preview.querySelectorAll("td"))
+      .find(cell => cell.textContent.includes("JSON draft"));
+    if (!renderedDraft()) {
+      await new Promise((resolve, reject) => {
+        const observer = new window.MutationObserver(() => {
+          if (!renderedDraft()) return;
+          observer.disconnect();
+          window.clearTimeout(timer);
+          resolve();
+        });
+        const timer = window.setTimeout(() => {
+          observer.disconnect();
+          reject(new Error("Expected Live preview to update from the JSON draft."));
+        }, 2500);
+        observer.observe(preview, { childList: true, subtree: true });
       });
-      target.dispatchEvent(event);
     }
-
-    let cellH8 = activeConfigPage.querySelector('.template-builder-grid td[data-row="8"][data-col="8"]');
-    assert(cellH8, "Expected builder grid cell H8.");
-    dispatchPointer("pointerdown", cellH8);
-    dispatchPointer("pointerup", window.document);
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-
-    cellH8 = activeConfigPage.querySelector('.template-builder-grid td[data-row="8"][data-col="8"]');
-    assert(cellH8, "Expected builder grid cell H8 after selecting it.");
-    dispatchDrop(cellH8, "text");
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-    let builderTextArea = activeConfigPage.querySelector("textarea.template-builder-textarea");
-    assert(builderTextArea, "Expected builder inspector text area.");
-    assert.strictEqual(String(builderTextArea.value || ""), "Text", "Expected dropping Text to set default text on selected cell.");
-
-    cellH8 = activeConfigPage.querySelector('.template-builder-grid td[data-row="8"][data-col="8"]');
-    dispatchDrop(cellH8, "placeholder");
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-    builderTextArea = activeConfigPage.querySelector("textarea.template-builder-textarea");
-    assert(/\{[^{}]+\}/.test(String(builderTextArea.value || "")), "Expected dropping Placeholder to insert a {path} token.");
-
-    let cellA1 = activeConfigPage.querySelector('.template-builder-grid td[data-row="1"][data-col="1"]');
-    let cellC2 = activeConfigPage.querySelector('.template-builder-grid td[data-row="2"][data-col="3"]');
-    assert(cellA1, "Expected builder grid cell A1.");
-    assert(cellC2, "Expected builder grid cell C2.");
-    dispatchPointer("pointerdown", cellA1);
-    cellC2.dispatchEvent(new window.MouseEvent("pointerenter", { bubbles: true, cancelable: true }));
-    dispatchPointer("pointerup", window.document);
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-    const rangeInput = activeConfigPage.querySelector(".template-builder-inspector input.template-config-cell-input");
-    assert(rangeInput, "Expected builder inspector range input.");
-    assert.strictEqual(String(rangeInput.value || ""), "A1:C2", "Expected pointer drag to select range A1:C2.");
-
-    cellA1 = activeConfigPage.querySelector('.template-builder-grid td[data-row="1"][data-col="1"]');
-    dispatchDrop(cellA1, "format-blue");
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-    const mergeToggle = Array.from(activeConfigPage.querySelectorAll("label.toggle"))
-      .find((label) => String(label.textContent || "").includes("Merge"))
-      ?.querySelector('input[type="checkbox"]');
-    assert(mergeToggle, "Expected builder inspector to expose Merge toggle.");
-    mergeToggle.checked = true;
-    mergeToggle.dispatchEvent(new window.Event("change", { bubbles: true }));
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-
-    const backgroundInput = Array.from(activeConfigPage.querySelectorAll(".template-builder-field"))
-      .find((field) => String(field.textContent || "").includes("Background"))
-      ?.querySelector("input.template-config-cell-input");
-    assert(backgroundInput, "Expected builder inspector to expose Background input.");
-    const applyButton = Array.from(activeConfigPage.querySelectorAll("button"))
-      .find((btn) => String(btn.textContent || "").trim() === "Apply");
-    assert(applyButton, "Expected Template Editor modal to expose an Apply button.");
-
-    backgroundInput.value = "not-a-color";
-    backgroundInput.dispatchEvent(new window.Event("input", { bubbles: true }));
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-    const configError = String(activeConfigPage.querySelector(".template-error")?.textContent || "").trim();
-    assert(configError.includes("hex color"), "Expected invalid color input to show a validation error.");
-
+    const draftCell = renderedDraft();
+    assert.strictEqual(draftCell.colSpan, 3);
+    assert.strictEqual(draftCell.rowSpan, 2);
+    assert.match(draftCell.style.fontFamily, /Consolas/i);
+    assert.strictEqual(draftCell.style.backgroundColor, "rgb(219, 238, 244)");
+    assert.strictEqual(window.localStorage.getItem(runtime.constants.TEMPLATE_CONFIG_STORAGE_KEY_V1), storedBefore);
+    const storagePrototype = window.Storage.prototype;
+    const setItem = storagePrototype.setItem;
+    storagePrototype.setItem = function (storageKey, value) {
+      if (storageKey === runtime.constants.TEMPLATE_CONFIG_STORAGE_KEY_V1) {
+        throw new window.DOMException("Storage full", "QuotaExceededError");
+      }
+      return setItem.call(this, storageKey, value);
+    };
+    try {
+      applyButton.click();
+      assert(findVisibleTemplateConfigPage(window), "A failed storage write must keep the JSON draft open.");
+      assert.match(configPage.querySelector(".template-error").textContent, /browser storage/i);
+      assert.deepStrictEqual(JSON.parse(findEditor().value), definition);
+      assert.notDeepStrictEqual(JSON.parse(JSON.stringify(state.templateConfig.templates[key])), definition);
+    } finally {
+      storagePrototype.setItem = setItem;
+    }
     applyButton.click();
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-    assert.strictEqual(Boolean(findVisibleTemplateConfigPage(window)), true, "Expected Template Editor modal to stay open after invalid color apply.");
-
-    const validBackgroundInput = Array.from(activeConfigPage.querySelectorAll(".template-builder-field"))
-      .find((field) => String(field.textContent || "").includes("Background"))
-      ?.querySelector("input.template-config-cell-input");
-    assert(validBackgroundInput, "Expected Background input to still be available after invalid apply.");
-    validBackgroundInput.value = "#123abc";
-    validBackgroundInput.dispatchEvent(new window.Event("input", { bubbles: true }));
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-    applyButton.click();
-    await new Promise((resolve) => window.setTimeout(resolve, 0));
-    assert.strictEqual(Boolean(findVisibleTemplateConfigPage(window)), false, "Expected Template Editor modal to close after valid builder apply.");
-    assert(state.templateConfig.templates.DEFAULT["A1:C2"], "Expected builder to save selected A1:C2 range.");
-    assert.strictEqual(state.templateConfig.templates.DEFAULT["A1:C2"].background, "#123abc");
-    assert.strictEqual(state.templateConfig.templates.DEFAULT["A1:C2"].border, "outside-thin");
-    assert.strictEqual(state.templateConfig.templates.DEFAULT["A1:C2"]["font color"], "#111111");
-    assert.strictEqual(state.templateConfig.templates.DEFAULT["A1:C2"].merge, true);
+    assert.strictEqual(findVisibleTemplateConfigPage(window), undefined);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(state.templateConfig.templates[key])), definition);
 
   }
 

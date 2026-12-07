@@ -2907,6 +2907,13 @@ const els = {
       || key === "removeemptyrowsadv"
       || key === "expandarrayrows"
       || key === "arraytorows"
+      || key === "squarecells"
+      || key === "squarecellsenabled"
+      || key === "fixedsquarecells"
+      || key === "squarecellsize"
+      || key === "squarecellsizepx"
+      || key === "cellsize"
+      || key === "cellsizepx"
     );
   }
 
@@ -2998,8 +3005,9 @@ const els = {
   function saveTemplateConfig(config) {
     try {
       localStorage.setItem(TEMPLATE_CONFIG_STORAGE_KEY_V1, JSON.stringify(config || {}));
+      return true;
     } catch {
-      // ignore
+      return false;
     }
   }
 

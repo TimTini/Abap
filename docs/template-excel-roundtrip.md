@@ -8,7 +8,7 @@ Placeholder được giữ ở dạng thô, ví dụ `{values.target.finalDesc}`
 
 ## Khi dùng
 
-Dùng tính năng này khi cần sửa một template có nhiều ô hoặc nhiều vùng định dạng. Excel phù hợp hơn Editable Grid cho các thao tác như đổi màu, font, căn lề và điều chỉnh nhiều ô cùng lúc.
+Dùng tính năng này để đổi màu, font, căn lề hoặc điều chỉnh nhiều ô cùng lúc trong Excel. Bạn cũng có thể sửa JSON của key trực tiếp trong Template Editor và xem kết quả ở Live preview.
 
 Tính năng hiện không đọc hoặc ghi file `.xlsx`. Dữ liệu được trao đổi qua clipboard HTML của Excel.
 
@@ -61,7 +61,7 @@ Sau khi paste vào `.template-excel-paste-zone`, kiểm tra panel **Paste Excel 
 2. Kiểm tra số hàng và cột trong preview đúng với vùng đã copy.
 3. Kiểm tra placeholder vẫn còn dấu `{}` và chưa bị resolve.
 4. Kiểm tra từng outline, đặc biệt các border range nằm liền nhau.
-5. Bấm **Replace selected key**, sau đó kiểm tra Editable Grid.
+5. Bấm **Replace selected key**, sau đó kiểm tra Template JSON và Live preview.
 6. Bấm **Apply**, đóng rồi mở lại Template Editor để xác nhận cấu hình đã được lưu.
 
 Với template mẫu `READ_TABLE`, kiểm tra tự động hiện dùng bảng 4 hàng × 80 cột và xác nhận đủ 12 border range sau vòng Copy → Excel → Copy → Paste.

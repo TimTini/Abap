@@ -13,7 +13,7 @@ Workflow:
 - After rendering ABAP, variables with a declaration preview have a dashed underline in the code and in Data’s **Technical ID** column. Hover over the underlined name to see its declaration. For a procedure parameter, the preview follows the selected caller to its source field. Long lines scroll horizontally while the line numbers stay in place. Press **Esc** to dismiss the preview.
 - Optional:
   - **Descriptions**: edit variable descriptions (saved in browser localStorage). When another declaration on the selected call branch uses the proposed description, Data and Template list its name, scope, and source line before saving.
-  - **Template Editor**: drag-drop builder for template config (saved in browser localStorage)
+  - **Template Editor**: edit a template key as JSON, view changes in Live preview, then Apply to save in browser localStorage.
   - **Export config** / **Import config**: template JSON file round-trip
 
 ## Add / change statement rules (single source of truth)

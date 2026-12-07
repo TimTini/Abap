@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.07-r121">
-  <meta name="abap-viewer-updated-at" content="2026-12-07T11:11:44+07:00">
-  <meta name="abap-viewer-updated-note" content="Object JSON edits description overrides saved per program and can delete saved overrides for older programs.">
+  <meta name="abap-viewer-version" content="v2026.12.07-r122">
+  <meta name="abap-viewer-updated-at" content="2026-12-07T11:36:52+07:00">
+  <meta name="abap-viewer-updated-note" content="Template Editor edits each key as JSON with live preview and a built-in property guide.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -198,6 +198,93 @@
       </div>
     </div>
   </div>
+
+  <template id="templateTextGuide">
+    <details class="template-text-guide" lang="vi">
+      <summary>Cú pháp và thuộc tính template</summary>
+      <div class="template-text-guide-body">
+        <p>Chọn <strong>Template Key</strong> rồi sửa đối tượng JSON của key đó. Đặt tên thuộc tính trong dấu ngoặc kép và ngăn các mục bằng dấu phẩy. <strong>Apply</strong> lưu cấu hình vào Viewer. <strong>Back</strong> bỏ thay đổi trong lần mở này.</p>
+        <p><strong>Live preview</strong> hiển thị các object ABAP đang khớp với key đã chọn. Hãy Render source có loại lệnh tương ứng, ví dụ <code>lv_total = lv_total + 1.</code> cho key <code>ASSIGNMENT</code>.</p>
+
+        <h3>Ví dụ cho key ASSIGNMENT</h3>
+        <pre><code>{
+  "_options": {
+    "hideEmptyRows": true,
+    "hideRowsWithoutValues": true,
+    "expandMultilineRows": false,
+    "squareCells": true,
+    "squareCellSize": 20
+  },
+  "ranges": {
+    "A1:D1": {
+      "text": "Gán giá trị",
+      "background": "#dbeef4",
+      "border": "outside-thin",
+      "bold": true,
+      "merge": true
+    },
+    "A2": { "text": "Đích" },
+    "B2:D2": {
+      "text": "{values.target.finalDesc}",
+      "merge": true,
+      "wrap": true
+    },
+    "A3": { "text": "Biểu thức" },
+    "B3:D3": {
+      "text": "{values.expr.finalDesc}",
+      "merge": true,
+      "wrap": true
+    }
+  }
+}</code></pre>
+        <p><code>ranges</code> chứa các ô và vùng kiểu Excel, ví dụ <code>A1</code> và <code>A1:D2</code>. Mỗi vùng nhận một đối tượng thuộc tính. Viewer cũng đọc cấu hình cũ đặt các vùng trực tiếp ở cấp ngoài.</p>
+
+        <h3>Thuộc tính của ô hoặc vùng</h3>
+        <table>
+          <thead><tr><th scope="col">Thuộc tính</th><th scope="col">Giá trị và tác dụng</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>text</code></th><td>Chuỗi hiển thị. Có thể kết hợp chữ thường, xuống dòng bằng <code>\n</code> và placeholder <code>{đường.dẫn}</code>.</td></tr>
+            <tr><th scope="row"><code>background</code></th><td>Màu nền, ví dụ <code>"#dbeef4"</code>.</td></tr>
+            <tr><th scope="row"><code>font color</code></th><td>Màu chữ, ví dụ <code>"#111111"</code>.</td></tr>
+            <tr><th scope="row"><code>font family</code>, <code>font</code></th><td>Tên phông hoặc danh sách phông, ví dụ <code>"MS PGothic, sans-serif"</code>. <code>font family</code> được ưu tiên khi có cả hai. Dùng <code>"default"</code> để giữ phông mặc định.</td></tr>
+            <tr><th scope="row"><code>font size</code></th><td>Cỡ chữ tính bằng point, dùng số dương, ví dụ <code>11</code>.</td></tr>
+            <tr><th scope="row"><code>bold</code>, <code>italic</code>, <code>underline</code></th><td>Dùng <code>true</code> để bật chữ đậm, nghiêng hoặc gạch chân.</td></tr>
+            <tr><th scope="row"><code>align</code></th><td>Căn ngang với <code>"left"</code>, <code>"center"</code> hoặc <code>"right"</code>.</td></tr>
+            <tr><th scope="row"><code>valign</code></th><td>Căn dọc với <code>"top"</code>, <code>"middle"</code> hoặc <code>"bottom"</code>. <code>"center"</code> là bí danh của <code>"middle"</code>.</td></tr>
+            <tr><th scope="row"><code>wrap</code></th><td><code>true</code> cho phép xuống dòng trong ô. <code>false</code> giữ chữ trên một dòng.</td></tr>
+            <tr><th scope="row"><code>merge</code></th><td><code>true</code> gộp vùng thành một ô ở góc trên trái. Nếu bỏ thuộc tính này, các ô trong vùng được giữ riêng.</td></tr>
+            <tr><th scope="row"><code>border</code></th><td><code>"outside-thin"</code> kẻ viền mảnh quanh vùng. Có thể dùng cú pháp viền CSS, ví dụ <code>"1px solid #111111"</code>.</td></tr>
+          </tbody>
+        </table>
+        <p>Dùng mã hex cho màu trong mẫu mới. Viewer cũng đọc màu CSS và các mẫu cũ dùng <code>"màu xanh nhạt"</code>, <code>"đen"</code> hoặc <code>"outside line mỏng"</code>. Giá trị <code>"default"</code> ở màu, viền, phông hoặc căn lề dùng định dạng mặc định.</p>
+
+        <h3>Tùy chọn trong <code>_options</code></h3>
+        <table>
+          <thead><tr><th scope="col">Tùy chọn</th><th scope="col">Tác dụng và mặc định khi bỏ trống</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>hideEmptyRows</code></th><td>Ẩn dòng không có nội dung. Mặc định <code>true</code>.</td></tr>
+            <tr><th scope="row"><code>hideRowsWithoutValues</code></th><td>Ẩn dòng trống và dòng có placeholder nhưng không lấy được giá trị, kể cả khi dòng có chữ cố định. Mặc định <code>true</code>.</td></tr>
+            <tr><th scope="row"><code>expandMultilineRows</code></th><td>Tách nội dung nhiều dòng thành nhiều dòng bảng ở các hàng có thể tách. Viewer giữ các hàng có ô gộp. Mặc định <code>false</code> khi template không khai báo giá trị. Template có sẵn có thể đặt giá trị riêng.</td></tr>
+            <tr><th scope="row"><code>squareCells</code></th><td>Dùng ô vuông có kích thước cố định, căn giữa theo chiều dọc và hiển thị chữ trên một dòng. Đặt <code>false</code> để áp dụng <code>wrap</code> và <code>valign</code> trong preview. Mặc định <code>true</code>.</td></tr>
+            <tr><th scope="row"><code>squareCellSize</code></th><td>Kích thước ô vuông tính bằng pixel, từ <code>16</code> đến <code>240</code>. Mặc định <code>18</code>.</td></tr>
+          </tbody>
+        </table>
+        <p>Dùng <code>true</code> hoặc <code>false</code> cho tùy chọn bật/tắt. Dữ liệu cũ cũng có thể dùng <code>1</code>/<code>0</code> hoặc các chuỗi <code>"true"</code>/<code>"false"</code>, <code>"yes"</code>/<code>"no"</code>, <code>"y"</code>/<code>"n"</code>, <code>"on"</code>/<code>"off"</code>. <code>squareCellSize</code> nhận số hoặc chuỗi số, làm tròn và giới hạn trong khoảng trên.</p>
+        <p>Viewer đọc <code>options</code> như tên cũ của <code>_options</code>. Các tên cũ còn hỗ trợ trong đối tượng tùy chọn gồm:</p>
+        <ul>
+          <li><code>removeEmptyRows</code>, <code>compact.removeEmptyRows</code> và <code>compact</code> dạng bật/tắt cho <code>hideEmptyRows</code>.</li>
+          <li><code>removeEmptyRowsAdvanced</code>, <code>removeEmptyRowsAdv</code> và hai tên này dưới <code>compact</code> cho <code>hideRowsWithoutValues</code>.</li>
+          <li><code>expandArrayRows</code> và <code>arrayToRows</code> cho <code>expandMultilineRows</code>.</li>
+          <li><code>squareCellsEnabled</code> và <code>fixedSquareCells</code> cho <code>squareCells</code>.</li>
+          <li><code>squareCellSizePx</code>, <code>cellSize</code> và <code>cellSizePx</code> cho <code>squareCellSize</code>.</li>
+        </ul>
+
+        <h3>Tra placeholder theo object ABAP</h3>
+        <p>Placeholder dùng một cặp ngoặc nhọn, ví dụ <code>{objectType}</code>, <code>{values.target.value}</code> hoặc <code>{values.target.finalDesc}</code>. Dùng <code>[0]</code> để đọc phần tử đầu tiên của mảng, hoặc <code>{operands.*.finalDesc}</code> để lấy phần mô tả của các toán hạng. Viewer nối các phần tử mảng bằng xuống dòng khi hiển thị cả mảng.</p>
+        <p>Danh sách path thay đổi theo loại lệnh ABAP. Mở <strong>Paths</strong> trên block ở tab Template để xem tên và giá trị hiện có. Trong ô <code>text</code>, dùng <code>{__DUMP__}</code> để liệt kê path, hoặc <code>{__DUMP_VALUES__}</code> và bí danh <code>{__DUMP_WITH_VALUES__}</code> để liệt kê path kèm giá trị.</p>
+      </div>
+    </details>
+  </template>
 
   <aside id="declarationPreview" role="tooltip" hidden></aside>
 

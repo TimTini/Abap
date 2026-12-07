@@ -1322,10 +1322,7 @@
     }
 
     .template-builder-topbar,
-    .template-builder-options-row,
-    .template-builder-key-actions,
-    .template-builder-inspector-actions,
-    .template-builder-path-row {
+    .template-builder-key-actions {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -1446,202 +1443,59 @@
       min-width: min(280px, 100%);
     }
 
-    .template-builder-shell {
-      display: grid;
-      grid-template-columns: minmax(150px, 0.55fr) minmax(320px, 1.5fr) minmax(260px, 0.95fr);
-      gap: 10px;
-      min-height: 0;
-      align-items: stretch;
+    .template-config-builder .template-builder-textarea {
+      min-height: clamp(220px, 45vh, 520px);
+      max-height: 65vh;
+      margin-top: 0;
+      line-height: 1.5;
+      tab-size: 2;
     }
 
-    .template-builder-palette,
-    .template-builder-grid-panel,
-    .template-builder-inspector {
-      min-width: 0;
+    .template-text-guide {
       border: 1px solid var(--border);
-      border-radius: 10px;
-      background: color-mix(in srgb, var(--panel) 92%, var(--hover));
+      border-radius: 8px;
+      padding: 10px 12px;
     }
 
-    .template-builder-palette,
-    .template-builder-inspector {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      padding: 10px;
+    .template-text-guide summary {
+      color: var(--accent);
+      font-weight: 600;
+      cursor: pointer;
     }
 
-    .template-builder-grid-panel {
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-
-    .template-builder-panel-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 10px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .template-builder-section-title {
+    .template-text-guide-body {
       font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-      color: var(--text);
+      line-height: 1.55;
+      overflow-wrap: anywhere;
     }
 
-    .template-builder-palette-item {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      width: 100%;
+    .template-text-guide h3 {
+      margin: 14px 0 6px;
+      font-size: 14px;
+    }
+
+    .template-text-guide pre,
+    .template-text-guide th,
+    .template-text-guide td {
+      padding: 6px 8px;
       border: 1px solid var(--border);
-      border-radius: 10px;
-      background: var(--panel);
-      color: var(--text);
-      padding: 10px;
-      text-align: left;
-      cursor: grab;
+      text-align: start;
+      vertical-align: top;
     }
 
-    .template-builder-palette-item:hover,
-    .template-builder-palette-item:focus-visible {
-      border-color: var(--accent);
-      background: var(--hover);
-      outline: none;
-    }
-
-    .template-builder-palette-item span {
-      color: var(--muted);
-      font-size: 12px;
-      line-height: 1.35;
-    }
-
-    .template-builder-grid-wrap {
-      flex: 1;
-      min-height: 280px;
+    .template-text-guide pre {
       overflow: auto;
-      padding: 10px;
       background: var(--code-bg);
     }
 
-    .template-builder-grid {
-      width: max-content;
-      min-width: 100%;
-      margin: 0;
+    .template-text-guide table {
+      width: 100%;
       border-collapse: collapse;
       table-layout: fixed;
-      user-select: none;
-      font-size: 12px;
     }
 
-    .template-builder-grid th,
-    .template-builder-grid td {
-      border: 1px solid var(--border);
-      min-width: var(--template-builder-cell-size, 18px);
-      width: var(--template-builder-cell-size, 18px);
-      height: var(--template-builder-cell-size, 18px);
-      padding: 0;
-      text-align: center;
-      vertical-align: middle;
-    }
-
-    .template-builder-grid th {
-      position: sticky;
-      z-index: 1;
-      background: color-mix(in srgb, var(--panel) 86%, var(--hover));
-      color: var(--muted);
-      font-weight: 600;
-    }
-
-    .template-builder-grid tr:first-child th {
-      top: 0;
-    }
-
-    .template-builder-grid tr th:first-child {
-      left: 0;
-    }
-
-    .template-builder-grid td {
-      background: #ffffff;
-      color: #111111;
-      overflow: visible;
-      cursor: crosshair;
-      outline-offset: -2px;
-      line-height: 1;
-      font-family: "MS PGothic", "MS UI Gothic", Meiryo, sans-serif;
-    }
-
-    .template-builder-grid td.has-border-token {
-      box-shadow: inset 0 0 0 1px #111111;
-    }
-
-    .template-builder-grid td.in-selection {
-      outline: 2px solid var(--accent);
-      box-shadow: inset 0 0 0 999px rgba(96, 165, 250, 0.16);
-    }
-
-    .template-builder-grid td.anchor {
-      outline: 2px solid var(--selected-focus-ring);
-    }
-
-    .template-builder-grid td.is-drop-target {
-      outline: 3px solid var(--accent);
-      background-image: linear-gradient(rgba(96, 165, 250, 0.18), rgba(96, 165, 250, 0.18));
-    }
-
-    .template-builder-empty-cell {
-      color: rgba(17, 17, 17, 0.28);
-      font-size: 15px;
-    }
-
-    .template-builder-placeholder-token {
-      display: inline-block;
-      color: #1d4ed8;
-      background: rgba(37, 99, 235, 0.10);
-      border-radius: 4px;
-      padding: 0 2px;
-      font-family: Consolas, "Courier New", monospace;
-      font-size: 11px;
-      line-height: 1.15;
-    }
-
-    .template-builder-selection-pill {
-      white-space: nowrap;
-    }
-
-    .template-builder-text-field {
-      min-width: 0;
-    }
-
-    .template-builder-textarea {
-      min-height: 70px !important;
-      max-height: 140px !important;
-      margin-top: 0 !important;
-    }
-
-    .template-builder-path-row {
-      align-items: stretch;
-    }
-
-    .template-builder-path-row .template-config-select {
-      flex: 1;
-      min-width: 160px;
-    }
-
-    .template-builder-style-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-    }
-
-    .template-builder-toggle-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
+    .template-text-guide th:first-child {
+      width: 36%;
     }
 
     .secondary.danger-lite {
@@ -1849,10 +1703,6 @@
       .template-config-workspace-split::before {
         width: min(120px, 40%);
         height: 3px;
-      }
-
-      .template-builder-shell {
-        grid-template-columns: 1fr;
       }
 
       .template-config-live-preview {

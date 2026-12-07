@@ -113,20 +113,13 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   var TEMPLATE_CONTEXT_ERRORS_META_KEY_TEMPLATE = "__abapTemplateContextErrors";
   var TEMPLATE_PROVENANCE_WARNED_KEYS_TEMPLATE = new Set();
 
-  function toInlineCssText(styleMap) {
-    if (!styleMap || typeof styleMap !== "object") {
-      return "";
-    }
-    const entries = [];
-    for (const [key, value] of Object.entries(styleMap)) {
-      const cssKey = String(key || "").trim();
+  function applyTemplateInlineStyles(element, styleMap) {
+    for (const [cssKey, value] of Object.entries(styleMap)) {
       const cssValue = String(value || "").trim();
-      if (!cssKey || !cssValue) {
-        continue;
+      if (cssValue) {
+        element.style.setProperty(cssKey, cssValue);
       }
-      entries.push(`${cssKey}:${cssValue}`);
     }
-    return entries.join(";");
   }
 
   function normalizeTemplateColorValue(value) {
@@ -3263,7 +3256,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       style["font-size"] = `${fontSize}pt`;
     }
 
-    const fontFamilyRaw = String(cfg["font family"] || "").trim();
+    const fontFamilyRaw = String(cfg["font family"] || cfg.font || "").trim();
     if (fontFamilyRaw && normalizeTemplateAliasToken(fontFamilyRaw) !== "default") {
       style["font-family"] = fontFamilyRaw;
     }
@@ -3402,7 +3395,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const hideEmptyRows = parseTemplateOptionBoolean(readTemplateOptionValue(sources, [
       "hideEmptyRows",
       "removeEmptyRows",
-      "compact.removeEmptyRows"
+      "compact.removeEmptyRows",
+      "compact"
     ]), true);
     const hideRowsWithoutValues = parseTemplateOptionBoolean(readTemplateOptionValue(sources, [
       "hideRowsWithoutValues",
@@ -3967,7 +3961,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         const cellText = String(cell.text || "");
         const textWrap = document.createElement("div");
         textWrap.textContent = cellText;
-        const contentCssText = toInlineCssText(squareCells ? {
+        applyTemplateInlineStyles(textWrap, squareCells ? {
           display: "block",
           width: "100%",
           height: "100%",
@@ -3985,9 +3979,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           width: "100%",
           height: "100%"
         });
-        if (contentCssText) {
-          textWrap.setAttribute("style", contentCssText);
-        }
         td.appendChild(textWrap);
         const colSpan = Math.max(1, Number(td.colSpan) || 1);
         const rowSpan = Math.max(1, Number(td.rowSpan) || 1);
@@ -3997,7 +3988,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         const baseMinHeight = squareCells ? `${squareCellSize}px` : "";
         const baseHeight = squareCells ? `${squareCellSize * rowSpan}px` : "";
         const baseTextOverflow = "";
-        const cssText = toInlineCssText({
+        applyTemplateInlineStyles(td, {
           border: "none",
           "box-sizing": "border-box",
           "font-size": "10pt",
@@ -4020,9 +4011,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           "line-height": squareCells ? "1" : (cell.style && cell.style["line-height"] ? cell.style["line-height"] : ""),
           position: squareCells ? "relative" : (cell.style && cell.style.position ? cell.style.position : "")
         });
-        if (cssText) {
-          td.setAttribute("style", cssText);
-        }
 
         const cellMeta = cell && cell.meta && typeof cell.meta === "object" ? cell.meta : null;
         if (cellMeta && cellMeta.rangeKey) {
@@ -4293,10 +4281,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
     mergeMissingDefaultTemplatesInPlace(next);
 
-    state.templateConfig = next;
-    if (opts.save !== false) {
-      saveTemplateConfig(next);
+    if (opts.save !== false && !saveTemplateConfig(next)) {
+      setTemplateConfigError("Could not save template configuration in browser storage.");
+      return false;
     }
+    state.templateConfig = next;
     setTemplateConfigError("");
     syncTemplateEditorFromState();
     renderTemplatePreview();
@@ -8014,6 +8003,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     buildTemplateContextObject,
     collectTemplateDumpPaths,
     resolveTemplateMapForObject,
+    normalizeTemplateColorValue,
     applyTemplateConfigObject,
     buildTemplateBlockElement,
     openTemplateDynamicPage,
