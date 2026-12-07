@@ -912,10 +912,17 @@ async function assertLoopStatementCommentStaysAtObjectLevel() {
     ["TABLES"]
   );
   els.settingsBtn.click();
-  const tablesFilter = els.settingsDeclTypes.querySelector('input[type="checkbox"][value="TABLES"]');
-  assert(tablesFilter, "Expected settings to expose a TABLES declaration filter.");
+  assert(els.settingsNameTemplates, "Expected Settings to expose editable name templates.");
+  els.settingsCloseBtn.click();
+  els.rightTabDescBtn.click();
+  els.declDescFilterBtn.click();
+  const dataFilterModal = Array.from(window.document.querySelectorAll(".modal"))
+    .find((modal) => String(modal.textContent || "").includes("Data Filter"));
+  assert(dataFilterModal, "Expected Data Filter to open its modal.");
+  const tablesFilter = dataFilterModal.querySelector('input[type="checkbox"][value="TABLES"]');
+  assert(tablesFilter, "Expected Data Filter to expose a TABLES declaration filter.");
   assert(tablesFilter.checked, "Expected TABLES to be enabled in the default declaration filters.");
-  els.settingsModal.hidden = true;
+  dataFilterModal.querySelector(".modal-header button").click();
 
   const legacyDefaultSettings = cloneTestJson(window.AbapViewerRuntime.constants.DEFAULT_SETTINGS);
   legacyDefaultSettings.declFilterTypes = legacyDefaultSettings.declFilterTypes.filter((type) => type !== "TABLES");
@@ -1140,6 +1147,35 @@ assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("grouped config round trips state storage and dom", async () => {
     await assertGroupedConfigRoundTripsStateStorageAndDom();
+  });
+
+  await t.test("name template text preserves comments, hashes and removed rules", async () => {
+    const dom = await renderFixture("DATA gzq_amount TYPE i.");
+    try {
+      const { api, els, state } = dom.window.AbapViewerRuntime;
+      const text = "# Note\nZQ\t#{{desc}}\t# Label\nDF\t{{desc}}#";
+      els.settingsBtn.click();
+      els.settingsNameTemplates.value = `${text}\nzq\tDuplicate`;
+      els.settingsSaveBtn.click();
+      assert.match(els.settingsNameTemplatesError.textContent, /Line 4: duplicate code ZQ/);
+      assert.strictEqual(els.settingsModal.hidden, false);
+
+      els.settingsNameTemplates.value = text;
+      els.settingsSaveBtn.click();
+      assert.strictEqual(els.settingsModal.hidden, true);
+      assert.deepStrictEqual(cloneTestJson(state.settings.nameTemplatesByCode), { ZQ: "#{{desc}}", DF: "{{desc}}#" });
+
+      const bundle = api.buildViewerConfigBundle(["descriptionSettings"]);
+      assert.strictEqual(bundle.sections.descriptionSettings.nameTemplatesText, text);
+      const windowsText = text.replaceAll("\n", "\r\n");
+      bundle.sections.descriptionSettings.nameTemplatesText = windowsText;
+      assert(api.importViewerConfigObject(bundle));
+      assert.strictEqual(api.buildViewerConfigBundle(["descriptionSettings"]).sections.descriptionSettings.nameTemplatesText, windowsText);
+      els.settingsBtn.click();
+      assert.strictEqual(els.settingsNameTemplates.value, text);
+    } finally {
+      dom.window.close();
+    }
   });
 
   await t.test("grouped config import applies only selected sections", async () => {

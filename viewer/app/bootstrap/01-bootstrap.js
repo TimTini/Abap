@@ -51,6 +51,7 @@
   const closeTemplateDynamicModal = runtime.requireServiceMethod("template", "closeTemplateDynamicModal");
   const initTemplateGuiFilterControls = runtime.requireServiceMethod("template", "initTemplateGuiFilterControls");
   const openTemplateFilterModal = runtime.requireServiceMethod("template", "openTemplateFilterModal");
+  const openDataFilterModal = runtime.requireServiceMethod("template", "openDataFilterModal");
   const buildViewerConfigBundle = runtime.requireServiceMethod("template", "buildViewerConfigBundle");
   const getViewerConfigExportFileName = runtime.requireServiceMethod("template", "getViewerConfigExportFileName");
   const openViewerConfigExportModal = runtime.requireServiceMethod("template", "openViewerConfigExportModal");
@@ -256,10 +257,6 @@ function start() {
       }
     });
 
-    els.descBtn.addEventListener("click", () => {
-      setRightTab("descriptions");
-    });
-
     if (els.rightTabTemplateBtn) {
       els.rightTabTemplateBtn.addEventListener("click", () => setRightTab("template"));
     }
@@ -340,18 +337,32 @@ function start() {
     if (els.declDescMissingOnly) {
       els.declDescMissingOnly.addEventListener("change", renderDeclDescPanelUi);
     }
+    if (els.declDescFilterBtn) {
+      els.declDescFilterBtn.addEventListener("click", openDataFilterModal);
+    }
 
     if (els.settingsBtn) {
       els.settingsBtn.addEventListener("click", openSettingsModal);
     }
 
+    if (els.settingsNameTemplates) {
+      els.settingsNameTemplates.addEventListener("keydown", (event) => {
+        if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) {
+          return;
+        }
+        event.preventDefault();
+        const editor = event.currentTarget;
+        editor.setRangeText("\t", editor.selectionStart, editor.selectionEnd, "end");
+      });
+    }
     if (els.settingsCloseBtn) {
       els.settingsCloseBtn.addEventListener("click", closeSettingsModal);
     }
     if (els.settingsSaveBtn) {
       els.settingsSaveBtn.addEventListener("click", () => {
-        applySettingsFromModal();
-        closeSettingsModal();
+        if (applySettingsFromModal()) {
+          closeSettingsModal();
+        }
       });
     }
     if (els.settingsResetBtn) {

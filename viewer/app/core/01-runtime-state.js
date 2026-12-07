@@ -10,7 +10,6 @@
 
 const els = {
     parseBtn: document.getElementById("parseBtn"),
-    descBtn: document.getElementById("descBtn"),
     settingsBtn: document.getElementById("settingsBtn"),
     inputText: document.getElementById("inputText"),
     inputGutter: document.getElementById("inputGutter"),
@@ -44,7 +43,7 @@ const els = {
     jsonCloseBtn: document.getElementById("jsonCloseBtn"),
     declDescSearch: document.getElementById("declDescSearch"),
     declDescMissingOnly: document.getElementById("declDescMissingOnly"),
-    declDescTypes: document.getElementById("declDescTypes"),
+    declDescFilterBtn: document.getElementById("declDescFilterBtn"),
     declDescSummary: document.getElementById("declDescSummary"),
     declDescTable: document.getElementById("declDescTable"),
     editModal: document.getElementById("editModal"),
@@ -61,9 +60,9 @@ const els = {
     editCancelBtn: document.getElementById("editCancelBtn"),
     settingsModal: document.getElementById("settingsModal"),
     settingsNormalizeDesc: document.getElementById("settingsNormalizeDesc"),
-    settingsDeclTypes: document.getElementById("settingsDeclTypes"),
     settingsStructTemplate: document.getElementById("settingsStructTemplate"),
     settingsNameTemplates: document.getElementById("settingsNameTemplates"),
+    settingsNameTemplatesError: document.getElementById("settingsNameTemplatesError"),
     settingsSaveBtn: document.getElementById("settingsSaveBtn"),
     settingsResetBtn: document.getElementById("settingsResetBtn"),
     settingsCloseBtn: document.getElementById("settingsCloseBtn"),
@@ -2541,6 +2540,26 @@ const els = {
     }
   }
 
+  function parseNameTemplatesText(text) {
+    const byCode = {};
+    for (const [index, line] of text.split(/\r\n?|\n/).entries()) {
+      if (!line.trim() || line.trimStart().startsWith("#")) {
+        continue;
+      }
+      const separator = line.indexOf("\t");
+      const code = line.slice(0, separator).trim().toUpperCase();
+      const columns = line.slice(separator + 1).split(/\t *#/, 1)[0];
+      if (separator < 0 || !/^[A-Z0-9_]{2}$/.test(code) || !columns.trim() || columns.includes("\t")) {
+        return { error: `Line ${index + 1}: expected CODE<TAB>TEMPLATE<TAB># label.` };
+      }
+      if (Object.prototype.hasOwnProperty.call(byCode, code)) {
+        return { error: `Line ${index + 1}: duplicate code ${code}.` };
+      }
+      byCode[code] = columns;
+    }
+    return { byCode };
+  }
+
   function normalizeSettings(value) {
     const input = value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
@@ -2558,30 +2577,31 @@ const els = {
       ? input.structDescTemplate
       : DEFAULT_SETTINGS.structDescTemplate;
 
-    const nameTemplatesByCode = {};
+    const normalized = {
+      normalizeDeclDesc,
+      declFilterTypes: declFilterTypes.length ? declFilterTypes : DEFAULT_SETTINGS.declFilterTypes.slice(),
+      structDescTemplate,
+      nameTemplatesByCode: {}
+    };
+
+    if (typeof input.nameTemplatesText === "string") {
+      const parsed = parseNameTemplatesText(input.nameTemplatesText);
+      if (!parsed.error) {
+        return { ...normalized, nameTemplatesByCode: parsed.byCode, nameTemplatesText: input.nameTemplatesText };
+      }
+    }
+
     const inputNameTemplates = input.nameTemplatesByCode && typeof input.nameTemplatesByCode === "object"
       ? input.nameTemplatesByCode
       : {};
 
-    for (const opt of NAME_CODE_OPTIONS) {
-      const code = opt.code;
-      const rawTemplate = Object.prototype.hasOwnProperty.call(inputNameTemplates, code)
-        ? inputNameTemplates[code]
-        : DEFAULT_SETTINGS.nameTemplatesByCode[code];
-
-      const template = typeof rawTemplate === "string" && rawTemplate.trim()
+    for (const { code } of NAME_CODE_OPTIONS) {
+      const rawTemplate = inputNameTemplates[code];
+      normalized.nameTemplatesByCode[code] = typeof rawTemplate === "string" && rawTemplate.trim()
         ? rawTemplate
         : DEFAULT_SETTINGS.nameTemplatesByCode[code];
-
-      nameTemplatesByCode[code] = template;
     }
-
-    return {
-      normalizeDeclDesc,
-      declFilterTypes: declFilterTypes.length ? declFilterTypes : DEFAULT_SETTINGS.declFilterTypes.slice(),
-      structDescTemplate,
-      nameTemplatesByCode
-    };
+    return normalized;
   }
 
   function loadSettings() {
@@ -3084,70 +3104,19 @@ const els = {
       els.settingsNormalizeDesc.checked = Boolean(settings.normalizeDeclDesc);
     }
 
-    if (els.settingsDeclTypes) {
-      els.settingsDeclTypes.replaceChildren();
-      for (const type of DECL_TYPE_OPTIONS) {
-        const label = document.createElement("label");
-        label.className = "toggle";
-
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.value = type;
-        input.checked = Array.isArray(settings.declFilterTypes) && settings.declFilterTypes.includes(type);
-
-        label.appendChild(input);
-        label.appendChild(document.createTextNode(type));
-        els.settingsDeclTypes.appendChild(label);
-      }
-    }
-
     if (els.settingsStructTemplate) {
       els.settingsStructTemplate.value = settings.structDescTemplate || DEFAULT_SETTINGS.structDescTemplate;
     }
 
     if (els.settingsNameTemplates) {
-      els.settingsNameTemplates.replaceChildren();
-
-      const table = document.createElement("table");
-      const thead = document.createElement("thead");
-      const headRow = document.createElement("tr");
-      for (const title of ["code", "label", "template"]) {
-        const th = document.createElement("th");
-        th.textContent = title;
-        headRow.appendChild(th);
-      }
-      thead.appendChild(headRow);
-      table.appendChild(thead);
-
-      const tbody = document.createElement("tbody");
-      for (const opt of NAME_CODE_OPTIONS) {
-        const tr = document.createElement("tr");
-
-        const codeCell = document.createElement("td");
-        codeCell.textContent = opt.code;
-        tr.appendChild(codeCell);
-
-        const labelCell = document.createElement("td");
-        labelCell.textContent = opt.label;
-        tr.appendChild(labelCell);
-
-        const tplCell = document.createElement("td");
-        const input = document.createElement("input");
-        input.type = "text";
-        input.style.width = "100%";
-        input.setAttribute("data-code", opt.code);
-        input.value = (settings.nameTemplatesByCode && settings.nameTemplatesByCode[opt.code])
-          ? String(settings.nameTemplatesByCode[opt.code] || "")
-          : String(DEFAULT_SETTINGS.nameTemplatesByCode[opt.code] || "");
-
-        tplCell.appendChild(input);
-        tr.appendChild(tplCell);
-
-        tbody.appendChild(tr);
-      }
-      table.appendChild(tbody);
-
-      els.settingsNameTemplates.appendChild(table);
+      els.settingsNameTemplates.removeAttribute("aria-invalid");
+      els.settingsNameTemplates.value = typeof settings.nameTemplatesText === "string"
+        ? settings.nameTemplatesText
+        : NAME_CODE_OPTIONS.map(({ code, label }) => `${code}\t${settings.nameTemplatesByCode[code]}\t# ${label}`).join("\n");
+      els.settingsNameTemplates.defaultValue = els.settingsNameTemplates.value;
+    }
+    if (els.settingsNameTemplatesError) {
+      els.settingsNameTemplatesError.textContent = "";
     }
   }
 
@@ -3210,6 +3179,7 @@ const els = {
     saveDescOverrides,
     saveLegacyDescOverrides,
     normalizeSettings,
+    parseNameTemplatesText,
     loadSettings,
     saveSettings,
     setTemplateConfigError,

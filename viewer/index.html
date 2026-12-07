@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.04-r119">
-  <meta name="abap-viewer-updated-at" content="2026-12-04T14:10:01+07:00">
-  <meta name="abap-viewer-updated-note" content="Data and Template warn before saving a duplicate description on the selected call branch.">
+  <meta name="abap-viewer-version" content="v2026.12.07-r120">
+  <meta name="abap-viewer-updated-at" content="2026-12-07T10:53:19+07:00">
+  <meta name="abap-viewer-updated-note" content="Settings edits name normalization rules as text. Data has a single declaration filter.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -22,7 +22,6 @@
       </div>
       <div class="controls app-controls" id="appControls">
         <button type="button" id="parseBtn">Render</button>
-        <button type="button" id="descBtn" class="secondary">Data</button>
         <button type="button" id="settingsBtn" class="secondary">Settings</button>
       </div>
     </header>
@@ -88,9 +87,8 @@
           <div class="controls" style="margin-bottom:8px">
             <input type="search" id="declDescSearch" placeholder="Search (type/scope/id/trace/desc)…">
             <label class="toggle"><input type="checkbox" id="declDescMissingOnly">missing only</label>
+            <button type="button" id="declDescFilterBtn" class="secondary" aria-haspopup="dialog">Filter</button>
           </div>
-          <div class="muted" style="margin-bottom:6px">Declaration types</div>
-          <div id="declDescTypes" class="controls" style="margin-bottom:8px"></div>
           <div class="muted" id="declDescSummary" style="margin-bottom:8px"></div>
           <div id="declDescTable"></div>
         </div>
@@ -174,18 +172,15 @@
         </div>
 
         <div style="margin-bottom:16px">
-          <div class="muted" style="margin-bottom:6px">Declaration types shown in Data</div>
-          <div id="settingsDeclTypes" class="controls" style="margin-bottom:0"></div>
-        </div>
-
-        <div style="margin-bottom:16px">
           <div class="muted" style="margin-bottom:6px">Struct desc template (used for struct fields)</div>
           <input type="text" id="settingsStructTemplate" placeholder="{{struct}}-{{item}}" style="width:100%">
         </div>
 
         <div style="margin-bottom:8px">
-          <div class="muted" style="margin-bottom:6px">Name normalization templates (use {{desc}})</div>
-          <div id="settingsNameTemplates"></div>
+          <label for="settingsNameTemplates" class="muted" style="display:block;margin-bottom:6px">Name normalization templates (use {{desc}})</label>
+          <textarea id="settingsNameTemplates" rows="10" wrap="off" spellcheck="false" aria-describedby="settingsNameTemplatesHint settingsNameTemplatesError" placeholder="CN&#9;HẰNG:{{desc}}&#9;# HẰNG"></textarea>
+          <div class="muted" id="settingsNameTemplatesHint" style="margin-top:6px">One rule per line. Use Tab between the two-character code, template and optional # label. A line starting with # is a comment. Shift+Tab leaves the editor.</div>
+          <div id="settingsNameTemplatesError" class="template-error" role="alert" aria-live="polite"></div>
         </div>
 
         <div class="muted" style="margin-top:8px">

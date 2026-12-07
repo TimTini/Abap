@@ -25,6 +25,7 @@
   const getValueEntries = runtime.requireServiceMethod("runtimeState", "getValueEntries");
   const saveDescOverrides = runtime.requireServiceMethod("runtimeState", "saveDescOverrides");
   const normalizeSettings = runtime.requireServiceMethod("runtimeState", "normalizeSettings");
+  const parseNameTemplatesText = runtime.requireServiceMethod("runtimeState", "parseNameTemplatesText");
   const loadSettings = runtime.requireServiceMethod("runtimeState", "loadSettings");
   const setTemplateConfigError = runtime.requireServiceMethod("runtimeState", "setTemplateConfigError");
   const setTemplatePreviewMessage = runtime.requireServiceMethod("runtimeState", "setTemplatePreviewMessage");
@@ -59,6 +60,7 @@
   const getObjectLabel = runtime.requireServiceMethod("output", "getObjectLabel");
   const setSelectedTemplateBlock = runtime.requireServiceMethod("output", "setSelectedTemplateBlock");
   const renderDeclDescPanelUi = runtime.requireServiceMethod("descriptions", "renderDeclDescPanelUi");
+  const buildDataFilterPanelElement = runtime.requireServiceMethod("descriptions", "buildDataFilterPanelElement");
   const getDeclKey = runtime.requireServiceMethod("descriptions", "getDeclKey");
   const getDeclOverrideLookupKeys = runtime.requireServiceMethod("descriptions", "getDeclOverrideLookupKeys");
   const cloneDeclWithPerformChainOverride = runtime.requireServiceMethod("descriptions", "cloneDeclWithPerformChainOverride");
@@ -6105,6 +6107,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     });
   }
 
+  function openDataFilterModal() {
+    const modal = openTemplateDynamicModal("Data Filter", { contentClass: "template-runtime-modal-content" });
+    modal.content.setAttribute("role", "dialog");
+    modal.content.setAttribute("aria-label", "Data Filter");
+    modal.body.appendChild(buildDataFilterPanelElement());
+    modal.setCleanup(() => els.declDescFilterBtn?.focus({ preventScroll: true }));
+    modal.closeBtn.focus();
+  }
+
 
 
   function isViewerConfigPlainObject(value) {
@@ -6354,7 +6365,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     ) {
       throw new Error("Description settings nameTemplatesByCode must be an object.");
     }
-    if (isViewerConfigPlainObject(value.nameTemplatesByCode)) {
+    if (Object.prototype.hasOwnProperty.call(value, "nameTemplatesText")) {
+      if (typeof value.nameTemplatesText !== "string") {
+        throw new Error("Description settings nameTemplatesText must be a string.");
+      }
+      const { error } = parseNameTemplatesText(value.nameTemplatesText);
+      if (error) {
+        throw new Error(error);
+      }
+    } else if (isViewerConfigPlainObject(value.nameTemplatesByCode)) {
       for (const [code, template] of Object.entries(value.nameTemplatesByCode)) {
         if (!NAME_CODE_OPTIONS.some((option) => option.code === code) || typeof template !== "string" || !template.trim()) {
           throw new Error(`Description settings nameTemplatesByCode.${code} is invalid.`);
@@ -7975,6 +7994,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     resetTemplateSelectionStateMain,
     initTemplateGuiFilterControls,
     openTemplateFilterModal,
+    openDataFilterModal,
     buildViewerConfigBundle,
     getViewerConfigExportFileName,
     openViewerConfigExportModal,

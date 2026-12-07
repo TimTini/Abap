@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.04-r119">
-  <meta name="abap-viewer-updated-at" content="2026-12-04T14:10:01+07:00">
-  <meta name="abap-viewer-updated-note" content="Data and Template warn before saving a duplicate description on the selected call branch.">
+  <meta name="abap-viewer-version" content="v2026.12.07-r120">
+  <meta name="abap-viewer-updated-at" content="2026-12-07T10:53:19+07:00">
+  <meta name="abap-viewer-updated-note" content="Settings edits name normalization rules as text. Data has a single declaration filter.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -1907,10 +1907,6 @@
         padding: 6px 10px;
       }
 
-      .app-controls #descBtn {
-        display: none;
-      }
-
       .app-controls .toggle {
         min-height: 36px;
       }
@@ -2819,7 +2815,6 @@
       </div>
       <div class="controls app-controls" id="appControls">
         <button type="button" id="parseBtn">Render</button>
-        <button type="button" id="descBtn" class="secondary">Data</button>
         <button type="button" id="settingsBtn" class="secondary">Settings</button>
       </div>
     </header>
@@ -2885,9 +2880,8 @@
           <div class="controls" style="margin-bottom:8px">
             <input type="search" id="declDescSearch" placeholder="Search (type/scope/id/trace/desc)…">
             <label class="toggle"><input type="checkbox" id="declDescMissingOnly">missing only</label>
+            <button type="button" id="declDescFilterBtn" class="secondary" aria-haspopup="dialog">Filter</button>
           </div>
-          <div class="muted" style="margin-bottom:6px">Declaration types</div>
-          <div id="declDescTypes" class="controls" style="margin-bottom:8px"></div>
           <div class="muted" id="declDescSummary" style="margin-bottom:8px"></div>
           <div id="declDescTable"></div>
         </div>
@@ -2971,18 +2965,15 @@
         </div>
 
         <div style="margin-bottom:16px">
-          <div class="muted" style="margin-bottom:6px">Declaration types shown in Data</div>
-          <div id="settingsDeclTypes" class="controls" style="margin-bottom:0"></div>
-        </div>
-
-        <div style="margin-bottom:16px">
           <div class="muted" style="margin-bottom:6px">Struct desc template (used for struct fields)</div>
           <input type="text" id="settingsStructTemplate" placeholder="{{struct}}-{{item}}" style="width:100%">
         </div>
 
         <div style="margin-bottom:8px">
-          <div class="muted" style="margin-bottom:6px">Name normalization templates (use {{desc}})</div>
-          <div id="settingsNameTemplates"></div>
+          <label for="settingsNameTemplates" class="muted" style="display:block;margin-bottom:6px">Name normalization templates (use {{desc}})</label>
+          <textarea id="settingsNameTemplates" rows="10" wrap="off" spellcheck="false" aria-describedby="settingsNameTemplatesHint settingsNameTemplatesError" placeholder="CN&#9;HẰNG:{{desc}}&#9;# HẰNG"></textarea>
+          <div class="muted" id="settingsNameTemplatesHint" style="margin-top:6px">One rule per line. Use Tab between the two-character code, template and optional # label. A line starting with # is a comment. Shift+Tab leaves the editor.</div>
+          <div id="settingsNameTemplatesError" class="template-error" role="alert" aria-live="polite"></div>
         </div>
 
         <div class="muted" style="margin-top:8px">
@@ -14091,7 +14082,6 @@
 
 const els = {
     parseBtn: document.getElementById("parseBtn"),
-    descBtn: document.getElementById("descBtn"),
     settingsBtn: document.getElementById("settingsBtn"),
     inputText: document.getElementById("inputText"),
     inputGutter: document.getElementById("inputGutter"),
@@ -14125,7 +14115,7 @@ const els = {
     jsonCloseBtn: document.getElementById("jsonCloseBtn"),
     declDescSearch: document.getElementById("declDescSearch"),
     declDescMissingOnly: document.getElementById("declDescMissingOnly"),
-    declDescTypes: document.getElementById("declDescTypes"),
+    declDescFilterBtn: document.getElementById("declDescFilterBtn"),
     declDescSummary: document.getElementById("declDescSummary"),
     declDescTable: document.getElementById("declDescTable"),
     editModal: document.getElementById("editModal"),
@@ -14142,9 +14132,9 @@ const els = {
     editCancelBtn: document.getElementById("editCancelBtn"),
     settingsModal: document.getElementById("settingsModal"),
     settingsNormalizeDesc: document.getElementById("settingsNormalizeDesc"),
-    settingsDeclTypes: document.getElementById("settingsDeclTypes"),
     settingsStructTemplate: document.getElementById("settingsStructTemplate"),
     settingsNameTemplates: document.getElementById("settingsNameTemplates"),
+    settingsNameTemplatesError: document.getElementById("settingsNameTemplatesError"),
     settingsSaveBtn: document.getElementById("settingsSaveBtn"),
     settingsResetBtn: document.getElementById("settingsResetBtn"),
     settingsCloseBtn: document.getElementById("settingsCloseBtn"),
@@ -16622,6 +16612,26 @@ const els = {
     }
   }
 
+  function parseNameTemplatesText(text) {
+    const byCode = {};
+    for (const [index, line] of text.split(/\r\n?|\n/).entries()) {
+      if (!line.trim() || line.trimStart().startsWith("#")) {
+        continue;
+      }
+      const separator = line.indexOf("\t");
+      const code = line.slice(0, separator).trim().toUpperCase();
+      const columns = line.slice(separator + 1).split(/\t *#/, 1)[0];
+      if (separator < 0 || !/^[A-Z0-9_]{2}$/.test(code) || !columns.trim() || columns.includes("\t")) {
+        return { error: `Line ${index + 1}: expected CODE<TAB>TEMPLATE<TAB># label.` };
+      }
+      if (Object.prototype.hasOwnProperty.call(byCode, code)) {
+        return { error: `Line ${index + 1}: duplicate code ${code}.` };
+      }
+      byCode[code] = columns;
+    }
+    return { byCode };
+  }
+
   function normalizeSettings(value) {
     const input = value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
@@ -16639,30 +16649,31 @@ const els = {
       ? input.structDescTemplate
       : DEFAULT_SETTINGS.structDescTemplate;
 
-    const nameTemplatesByCode = {};
+    const normalized = {
+      normalizeDeclDesc,
+      declFilterTypes: declFilterTypes.length ? declFilterTypes : DEFAULT_SETTINGS.declFilterTypes.slice(),
+      structDescTemplate,
+      nameTemplatesByCode: {}
+    };
+
+    if (typeof input.nameTemplatesText === "string") {
+      const parsed = parseNameTemplatesText(input.nameTemplatesText);
+      if (!parsed.error) {
+        return { ...normalized, nameTemplatesByCode: parsed.byCode, nameTemplatesText: input.nameTemplatesText };
+      }
+    }
+
     const inputNameTemplates = input.nameTemplatesByCode && typeof input.nameTemplatesByCode === "object"
       ? input.nameTemplatesByCode
       : {};
 
-    for (const opt of NAME_CODE_OPTIONS) {
-      const code = opt.code;
-      const rawTemplate = Object.prototype.hasOwnProperty.call(inputNameTemplates, code)
-        ? inputNameTemplates[code]
-        : DEFAULT_SETTINGS.nameTemplatesByCode[code];
-
-      const template = typeof rawTemplate === "string" && rawTemplate.trim()
+    for (const { code } of NAME_CODE_OPTIONS) {
+      const rawTemplate = inputNameTemplates[code];
+      normalized.nameTemplatesByCode[code] = typeof rawTemplate === "string" && rawTemplate.trim()
         ? rawTemplate
         : DEFAULT_SETTINGS.nameTemplatesByCode[code];
-
-      nameTemplatesByCode[code] = template;
     }
-
-    return {
-      normalizeDeclDesc,
-      declFilterTypes: declFilterTypes.length ? declFilterTypes : DEFAULT_SETTINGS.declFilterTypes.slice(),
-      structDescTemplate,
-      nameTemplatesByCode
-    };
+    return normalized;
   }
 
   function loadSettings() {
@@ -17165,70 +17176,19 @@ const els = {
       els.settingsNormalizeDesc.checked = Boolean(settings.normalizeDeclDesc);
     }
 
-    if (els.settingsDeclTypes) {
-      els.settingsDeclTypes.replaceChildren();
-      for (const type of DECL_TYPE_OPTIONS) {
-        const label = document.createElement("label");
-        label.className = "toggle";
-
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.value = type;
-        input.checked = Array.isArray(settings.declFilterTypes) && settings.declFilterTypes.includes(type);
-
-        label.appendChild(input);
-        label.appendChild(document.createTextNode(type));
-        els.settingsDeclTypes.appendChild(label);
-      }
-    }
-
     if (els.settingsStructTemplate) {
       els.settingsStructTemplate.value = settings.structDescTemplate || DEFAULT_SETTINGS.structDescTemplate;
     }
 
     if (els.settingsNameTemplates) {
-      els.settingsNameTemplates.replaceChildren();
-
-      const table = document.createElement("table");
-      const thead = document.createElement("thead");
-      const headRow = document.createElement("tr");
-      for (const title of ["code", "label", "template"]) {
-        const th = document.createElement("th");
-        th.textContent = title;
-        headRow.appendChild(th);
-      }
-      thead.appendChild(headRow);
-      table.appendChild(thead);
-
-      const tbody = document.createElement("tbody");
-      for (const opt of NAME_CODE_OPTIONS) {
-        const tr = document.createElement("tr");
-
-        const codeCell = document.createElement("td");
-        codeCell.textContent = opt.code;
-        tr.appendChild(codeCell);
-
-        const labelCell = document.createElement("td");
-        labelCell.textContent = opt.label;
-        tr.appendChild(labelCell);
-
-        const tplCell = document.createElement("td");
-        const input = document.createElement("input");
-        input.type = "text";
-        input.style.width = "100%";
-        input.setAttribute("data-code", opt.code);
-        input.value = (settings.nameTemplatesByCode && settings.nameTemplatesByCode[opt.code])
-          ? String(settings.nameTemplatesByCode[opt.code] || "")
-          : String(DEFAULT_SETTINGS.nameTemplatesByCode[opt.code] || "");
-
-        tplCell.appendChild(input);
-        tr.appendChild(tplCell);
-
-        tbody.appendChild(tr);
-      }
-      table.appendChild(tbody);
-
-      els.settingsNameTemplates.appendChild(table);
+      els.settingsNameTemplates.removeAttribute("aria-invalid");
+      els.settingsNameTemplates.value = typeof settings.nameTemplatesText === "string"
+        ? settings.nameTemplatesText
+        : NAME_CODE_OPTIONS.map(({ code, label }) => `${code}\t${settings.nameTemplatesByCode[code]}\t# ${label}`).join("\n");
+      els.settingsNameTemplates.defaultValue = els.settingsNameTemplates.value;
+    }
+    if (els.settingsNameTemplatesError) {
+      els.settingsNameTemplatesError.textContent = "";
     }
   }
 
@@ -17291,6 +17251,7 @@ const els = {
     saveDescOverrides,
     saveLegacyDescOverrides,
     normalizeSettings,
+    parseNameTemplatesText,
     loadSettings,
     saveSettings,
     setTemplateConfigError,
@@ -18564,7 +18525,6 @@ function isValueLikeEntryObject(value) {
   const normalizeId = runtime.requireServiceMethod("runtimeState", "normalizeId");
   const getValueEntries = runtime.requireServiceMethod("runtimeState", "getValueEntries");
   const saveDescOverrides = runtime.requireServiceMethod("runtimeState", "saveDescOverrides");
-  const normalizeSettings = runtime.requireServiceMethod("runtimeState", "normalizeSettings");
   const loadSettings = runtime.requireServiceMethod("runtimeState", "loadSettings");
   const saveSettings = runtime.requireServiceMethod("runtimeState", "saveSettings");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
@@ -18963,35 +18923,6 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     const settings = state.settings || loadSettings();
     state.settings = settings;
 
-    if (els.declDescTypes) {
-      els.declDescTypes.replaceChildren();
-      for (const type of DECL_TYPE_OPTIONS) {
-        const label = document.createElement("label");
-        label.className = "toggle";
-
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.value = type;
-        input.checked = Array.isArray(settings.declFilterTypes) && settings.declFilterTypes.includes(type);
-        input.addEventListener("change", () => {
-          const selected = [];
-          const inputs = els.declDescTypes ? els.declDescTypes.querySelectorAll("input[type=checkbox]") : [];
-          for (const checkbox of Array.from(inputs)) {
-            if (checkbox.checked) {
-              selected.push(String(checkbox.value || "").trim().toUpperCase());
-            }
-          }
-          state.settings = normalizeSettings({ ...settings, declFilterTypes: selected });
-          saveSettings(state.settings);
-          renderDeclDescPanelUi();
-        });
-
-        label.appendChild(input);
-        label.appendChild(document.createTextNode(type));
-        els.declDescTypes.appendChild(label);
-      }
-    }
-
     const decls = getDataCatalogSourceDecls();
     const types = new Set((state.settings && Array.isArray(state.settings.declFilterTypes))
       ? state.settings.declFilterTypes
@@ -19242,6 +19173,56 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
     els.declDescTable.replaceChildren(groupContainer);
     refreshInputGutterTargets();
+  }
+
+  function buildDataFilterPanelElement() {
+    const panel = document.createElement("div");
+    panel.className = "template-type-filter";
+    const head = document.createElement("div");
+    head.className = "template-type-filter-head";
+    const title = document.createElement("span");
+    title.className = "template-type-filter-title";
+    title.textContent = "Declaration types";
+    head.appendChild(title);
+    const actions = document.createElement("div");
+    actions.className = "template-type-filter-actions";
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = "secondary";
+    allBtn.textContent = "All";
+    actions.appendChild(allBtn);
+    head.appendChild(actions);
+    panel.appendChild(head);
+    const options = document.createElement("div");
+    options.className = "template-type-filter-options";
+    panel.appendChild(options);
+
+    const settings = state.settings || loadSettings();
+    const inputs = DECL_TYPE_OPTIONS.map((type) => {
+      const label = document.createElement("label");
+      label.className = "toggle";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = type;
+      input.checked = settings.declFilterTypes.includes(type);
+      label.append(input, document.createTextNode(type));
+      options.appendChild(label);
+      return input;
+    });
+    const applyTypes = (types) => {
+      const selected = types.length ? types : DEFAULT_SETTINGS.declFilterTypes.slice();
+      for (const input of inputs) {
+        input.checked = selected.includes(input.value);
+      }
+      state.settings = { ...(state.settings || settings), declFilterTypes: selected };
+      saveSettings(state.settings);
+      renderDeclDescPanelUi();
+    };
+    options.addEventListener("change", () => {
+      applyTypes(inputs.filter((input) => input.checked).map((input) => input.value));
+    });
+    allBtn.addEventListener("click", () => applyTypes(DECL_TYPE_OPTIONS.slice()));
+    return panel;
   }
 
   function normalizeKeyToken(value) {
@@ -21140,6 +21121,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     getDataCatalogJumpLine,
     getNamedCallTrace,
     renderDeclDescPanelUi,
+    buildDataFilterPanelElement,
     getDeclKey,
     getDeclOverrideLookupKeys,
     migrateScopedDescriptionOverrides,
@@ -23547,6 +23529,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   const getValueEntries = runtime.requireServiceMethod("runtimeState", "getValueEntries");
   const saveDescOverrides = runtime.requireServiceMethod("runtimeState", "saveDescOverrides");
   const normalizeSettings = runtime.requireServiceMethod("runtimeState", "normalizeSettings");
+  const parseNameTemplatesText = runtime.requireServiceMethod("runtimeState", "parseNameTemplatesText");
   const loadSettings = runtime.requireServiceMethod("runtimeState", "loadSettings");
   const setTemplateConfigError = runtime.requireServiceMethod("runtimeState", "setTemplateConfigError");
   const setTemplatePreviewMessage = runtime.requireServiceMethod("runtimeState", "setTemplatePreviewMessage");
@@ -23581,6 +23564,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   const getObjectLabel = runtime.requireServiceMethod("output", "getObjectLabel");
   const setSelectedTemplateBlock = runtime.requireServiceMethod("output", "setSelectedTemplateBlock");
   const renderDeclDescPanelUi = runtime.requireServiceMethod("descriptions", "renderDeclDescPanelUi");
+  const buildDataFilterPanelElement = runtime.requireServiceMethod("descriptions", "buildDataFilterPanelElement");
   const getDeclKey = runtime.requireServiceMethod("descriptions", "getDeclKey");
   const getDeclOverrideLookupKeys = runtime.requireServiceMethod("descriptions", "getDeclOverrideLookupKeys");
   const cloneDeclWithPerformChainOverride = runtime.requireServiceMethod("descriptions", "cloneDeclWithPerformChainOverride");
@@ -29627,6 +29611,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     });
   }
 
+  function openDataFilterModal() {
+    const modal = openTemplateDynamicModal("Data Filter", { contentClass: "template-runtime-modal-content" });
+    modal.content.setAttribute("role", "dialog");
+    modal.content.setAttribute("aria-label", "Data Filter");
+    modal.body.appendChild(buildDataFilterPanelElement());
+    modal.setCleanup(() => els.declDescFilterBtn?.focus({ preventScroll: true }));
+    modal.closeBtn.focus();
+  }
+
 
 
   function isViewerConfigPlainObject(value) {
@@ -29876,7 +29869,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     ) {
       throw new Error("Description settings nameTemplatesByCode must be an object.");
     }
-    if (isViewerConfigPlainObject(value.nameTemplatesByCode)) {
+    if (Object.prototype.hasOwnProperty.call(value, "nameTemplatesText")) {
+      if (typeof value.nameTemplatesText !== "string") {
+        throw new Error("Description settings nameTemplatesText must be a string.");
+      }
+      const { error } = parseNameTemplatesText(value.nameTemplatesText);
+      if (error) {
+        throw new Error(error);
+      }
+    } else if (isViewerConfigPlainObject(value.nameTemplatesByCode)) {
       for (const [code, template] of Object.entries(value.nameTemplatesByCode)) {
         if (!NAME_CODE_OPTIONS.some((option) => option.code === code) || typeof template !== "string" || !template.trim()) {
           throw new Error(`Description settings nameTemplatesByCode.${code} is invalid.`);
@@ -31497,6 +31498,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     resetTemplateSelectionStateMain,
     initTemplateGuiFilterControls,
     openTemplateFilterModal,
+    openDataFilterModal,
     buildViewerConfigBundle,
     getViewerConfigExportFileName,
     openViewerConfigExportModal,
@@ -33475,6 +33477,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const normalizeSettings = runtime.requireServiceMethod("runtimeState", "normalizeSettings");
   const saveSettings = runtime.requireServiceMethod("runtimeState", "saveSettings");
+  const parseNameTemplatesText = runtime.requireServiceMethod("runtimeState", "parseNameTemplatesText");
   const renderSettingsModalUi = runtime.requireServiceMethod("runtimeState", "renderSettingsModalUi");
   const computeLineOffsets = runtime.requireServiceMethod("output", "computeLineOffsets");
   const countInputLines = runtime.requireServiceMethod("output", "countInputLines");
@@ -33655,45 +33658,38 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
 
     const next = {
+      ...state.settings,
       normalizeDeclDesc: Boolean(els.settingsNormalizeDesc && els.settingsNormalizeDesc.checked),
-      declFilterTypes: [],
       structDescTemplate: (els.settingsStructTemplate && els.settingsStructTemplate.value)
         ? String(els.settingsStructTemplate.value || "")
-        : DEFAULT_SETTINGS.structDescTemplate,
-      nameTemplatesByCode: {}
+        : DEFAULT_SETTINGS.structDescTemplate
     };
 
-    if (els.settingsDeclTypes) {
-      const inputs = els.settingsDeclTypes.querySelectorAll("input[type=checkbox]");
-      for (const input of Array.from(inputs)) {
-        if (input.checked) {
-          next.declFilterTypes.push(String(input.value || "").trim().toUpperCase());
-        }
+    const editor = els.settingsNameTemplates;
+    if (editor && editor.value !== editor.defaultValue) {
+      const { error } = parseNameTemplatesText(editor.value);
+      if (error) {
+        els.settingsNameTemplatesError.textContent = error;
+        editor.setAttribute("aria-invalid", "true");
+        editor.focus();
+        return false;
       }
-    }
-
-
-    const nameInputs = els.settingsNameTemplates
-      ? els.settingsNameTemplates.querySelectorAll("input[data-code]")
-      : [];
-
-    for (const input of Array.from(nameInputs)) {
-      const code = String(input.getAttribute("data-code") || "").trim().toUpperCase();
-      if (!code) {
-        continue;
-      }
-      next.nameTemplatesByCode[code] = String(input.value || "");
+      next.nameTemplatesText = editor.value;
     }
 
     state.settings = normalizeSettings(next);
     saveSettings(state.settings);
     refreshRightPanelAfterStateChange();
+    return true;
   }
 
 
 
   function resetSettingsToDefault() {
-    state.settings = normalizeSettings(DEFAULT_SETTINGS);
+    state.settings = normalizeSettings({
+      ...DEFAULT_SETTINGS,
+      declFilterTypes: state.settings?.declFilterTypes
+    });
     saveSettings(state.settings);
     renderSettingsModalUi();
     refreshRightPanelAfterStateChange();
@@ -35626,6 +35622,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const closeTemplateDynamicModal = runtime.requireServiceMethod("template", "closeTemplateDynamicModal");
   const initTemplateGuiFilterControls = runtime.requireServiceMethod("template", "initTemplateGuiFilterControls");
   const openTemplateFilterModal = runtime.requireServiceMethod("template", "openTemplateFilterModal");
+  const openDataFilterModal = runtime.requireServiceMethod("template", "openDataFilterModal");
   const buildViewerConfigBundle = runtime.requireServiceMethod("template", "buildViewerConfigBundle");
   const getViewerConfigExportFileName = runtime.requireServiceMethod("template", "getViewerConfigExportFileName");
   const openViewerConfigExportModal = runtime.requireServiceMethod("template", "openViewerConfigExportModal");
@@ -35831,10 +35828,6 @@ function start() {
       }
     });
 
-    els.descBtn.addEventListener("click", () => {
-      setRightTab("descriptions");
-    });
-
     if (els.rightTabTemplateBtn) {
       els.rightTabTemplateBtn.addEventListener("click", () => setRightTab("template"));
     }
@@ -35915,18 +35908,32 @@ function start() {
     if (els.declDescMissingOnly) {
       els.declDescMissingOnly.addEventListener("change", renderDeclDescPanelUi);
     }
+    if (els.declDescFilterBtn) {
+      els.declDescFilterBtn.addEventListener("click", openDataFilterModal);
+    }
 
     if (els.settingsBtn) {
       els.settingsBtn.addEventListener("click", openSettingsModal);
     }
 
+    if (els.settingsNameTemplates) {
+      els.settingsNameTemplates.addEventListener("keydown", (event) => {
+        if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) {
+          return;
+        }
+        event.preventDefault();
+        const editor = event.currentTarget;
+        editor.setRangeText("\t", editor.selectionStart, editor.selectionEnd, "end");
+      });
+    }
     if (els.settingsCloseBtn) {
       els.settingsCloseBtn.addEventListener("click", closeSettingsModal);
     }
     if (els.settingsSaveBtn) {
       els.settingsSaveBtn.addEventListener("click", () => {
-        applySettingsFromModal();
-        closeSettingsModal();
+        if (applySettingsFromModal()) {
+          closeSettingsModal();
+        }
       });
     }
     if (els.settingsResetBtn) {

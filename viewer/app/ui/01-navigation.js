@@ -11,6 +11,7 @@
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const normalizeSettings = runtime.requireServiceMethod("runtimeState", "normalizeSettings");
   const saveSettings = runtime.requireServiceMethod("runtimeState", "saveSettings");
+  const parseNameTemplatesText = runtime.requireServiceMethod("runtimeState", "parseNameTemplatesText");
   const renderSettingsModalUi = runtime.requireServiceMethod("runtimeState", "renderSettingsModalUi");
   const computeLineOffsets = runtime.requireServiceMethod("output", "computeLineOffsets");
   const countInputLines = runtime.requireServiceMethod("output", "countInputLines");
@@ -191,45 +192,38 @@
     }
 
     const next = {
+      ...state.settings,
       normalizeDeclDesc: Boolean(els.settingsNormalizeDesc && els.settingsNormalizeDesc.checked),
-      declFilterTypes: [],
       structDescTemplate: (els.settingsStructTemplate && els.settingsStructTemplate.value)
         ? String(els.settingsStructTemplate.value || "")
-        : DEFAULT_SETTINGS.structDescTemplate,
-      nameTemplatesByCode: {}
+        : DEFAULT_SETTINGS.structDescTemplate
     };
 
-    if (els.settingsDeclTypes) {
-      const inputs = els.settingsDeclTypes.querySelectorAll("input[type=checkbox]");
-      for (const input of Array.from(inputs)) {
-        if (input.checked) {
-          next.declFilterTypes.push(String(input.value || "").trim().toUpperCase());
-        }
+    const editor = els.settingsNameTemplates;
+    if (editor && editor.value !== editor.defaultValue) {
+      const { error } = parseNameTemplatesText(editor.value);
+      if (error) {
+        els.settingsNameTemplatesError.textContent = error;
+        editor.setAttribute("aria-invalid", "true");
+        editor.focus();
+        return false;
       }
-    }
-
-
-    const nameInputs = els.settingsNameTemplates
-      ? els.settingsNameTemplates.querySelectorAll("input[data-code]")
-      : [];
-
-    for (const input of Array.from(nameInputs)) {
-      const code = String(input.getAttribute("data-code") || "").trim().toUpperCase();
-      if (!code) {
-        continue;
-      }
-      next.nameTemplatesByCode[code] = String(input.value || "");
+      next.nameTemplatesText = editor.value;
     }
 
     state.settings = normalizeSettings(next);
     saveSettings(state.settings);
     refreshRightPanelAfterStateChange();
+    return true;
   }
 
 
 
   function resetSettingsToDefault() {
-    state.settings = normalizeSettings(DEFAULT_SETTINGS);
+    state.settings = normalizeSettings({
+      ...DEFAULT_SETTINGS,
+      declFilterTypes: state.settings?.declFilterTypes
+    });
     saveSettings(state.settings);
     renderSettingsModalUi();
     refreshRightPanelAfterStateChange();

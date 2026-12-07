@@ -1890,10 +1890,6 @@
         padding: 6px 10px;
       }
 
-      .app-controls #descBtn {
-        display: none;
-      }
-
       .app-controls .toggle {
         min-height: 36px;
       }

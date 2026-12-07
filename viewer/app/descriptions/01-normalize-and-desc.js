@@ -11,7 +11,6 @@
   const normalizeId = runtime.requireServiceMethod("runtimeState", "normalizeId");
   const getValueEntries = runtime.requireServiceMethod("runtimeState", "getValueEntries");
   const saveDescOverrides = runtime.requireServiceMethod("runtimeState", "saveDescOverrides");
-  const normalizeSettings = runtime.requireServiceMethod("runtimeState", "normalizeSettings");
   const loadSettings = runtime.requireServiceMethod("runtimeState", "loadSettings");
   const saveSettings = runtime.requireServiceMethod("runtimeState", "saveSettings");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
@@ -410,35 +409,6 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     const settings = state.settings || loadSettings();
     state.settings = settings;
 
-    if (els.declDescTypes) {
-      els.declDescTypes.replaceChildren();
-      for (const type of DECL_TYPE_OPTIONS) {
-        const label = document.createElement("label");
-        label.className = "toggle";
-
-        const input = document.createElement("input");
-        input.type = "checkbox";
-        input.value = type;
-        input.checked = Array.isArray(settings.declFilterTypes) && settings.declFilterTypes.includes(type);
-        input.addEventListener("change", () => {
-          const selected = [];
-          const inputs = els.declDescTypes ? els.declDescTypes.querySelectorAll("input[type=checkbox]") : [];
-          for (const checkbox of Array.from(inputs)) {
-            if (checkbox.checked) {
-              selected.push(String(checkbox.value || "").trim().toUpperCase());
-            }
-          }
-          state.settings = normalizeSettings({ ...settings, declFilterTypes: selected });
-          saveSettings(state.settings);
-          renderDeclDescPanelUi();
-        });
-
-        label.appendChild(input);
-        label.appendChild(document.createTextNode(type));
-        els.declDescTypes.appendChild(label);
-      }
-    }
-
     const decls = getDataCatalogSourceDecls();
     const types = new Set((state.settings && Array.isArray(state.settings.declFilterTypes))
       ? state.settings.declFilterTypes
@@ -689,6 +659,56 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
     els.declDescTable.replaceChildren(groupContainer);
     refreshInputGutterTargets();
+  }
+
+  function buildDataFilterPanelElement() {
+    const panel = document.createElement("div");
+    panel.className = "template-type-filter";
+    const head = document.createElement("div");
+    head.className = "template-type-filter-head";
+    const title = document.createElement("span");
+    title.className = "template-type-filter-title";
+    title.textContent = "Declaration types";
+    head.appendChild(title);
+    const actions = document.createElement("div");
+    actions.className = "template-type-filter-actions";
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = "secondary";
+    allBtn.textContent = "All";
+    actions.appendChild(allBtn);
+    head.appendChild(actions);
+    panel.appendChild(head);
+    const options = document.createElement("div");
+    options.className = "template-type-filter-options";
+    panel.appendChild(options);
+
+    const settings = state.settings || loadSettings();
+    const inputs = DECL_TYPE_OPTIONS.map((type) => {
+      const label = document.createElement("label");
+      label.className = "toggle";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = type;
+      input.checked = settings.declFilterTypes.includes(type);
+      label.append(input, document.createTextNode(type));
+      options.appendChild(label);
+      return input;
+    });
+    const applyTypes = (types) => {
+      const selected = types.length ? types : DEFAULT_SETTINGS.declFilterTypes.slice();
+      for (const input of inputs) {
+        input.checked = selected.includes(input.value);
+      }
+      state.settings = { ...(state.settings || settings), declFilterTypes: selected };
+      saveSettings(state.settings);
+      renderDeclDescPanelUi();
+    };
+    options.addEventListener("change", () => {
+      applyTypes(inputs.filter((input) => input.checked).map((input) => input.value));
+    });
+    allBtn.addEventListener("click", () => applyTypes(DECL_TYPE_OPTIONS.slice()));
+    return panel;
   }
 
   function normalizeKeyToken(value) {
@@ -2587,6 +2607,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     getDataCatalogJumpLine,
     getNamedCallTrace,
     renderDeclDescPanelUi,
+    buildDataFilterPanelElement,
     getDeclKey,
     getDeclOverrideLookupKeys,
     migrateScopedDescriptionOverrides,
