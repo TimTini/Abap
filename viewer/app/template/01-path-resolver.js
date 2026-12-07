@@ -33,6 +33,8 @@
   const getDefaultTemplateConfig = runtime.requireServiceMethod("runtimeState", "getDefaultTemplateConfig");
   const mergeMissingDefaultTemplatesInPlace = runtime.requireServiceMethod("runtimeState", "mergeMissingDefaultTemplatesInPlace");
   const normalizeTemplateAliasToken = runtime.requireServiceMethod("runtimeState", "normalizeTemplateAliasToken");
+  const isTemplateRangeMetaKey = runtime.requireServiceMethod("runtimeState", "isTemplateOptionConfigKey");
+  const checkTemplateGridSize = runtime.requireServiceMethod("runtimeState", "checkTemplateGridSize");
   const parseRangeKey = runtime.requireServiceMethod("runtimeState", "parseRangeKey");
   const validateTemplateConfig = runtime.requireServiceMethod("runtimeState", "validateTemplateConfig");
   const saveTemplateConfig = runtime.requireServiceMethod("runtimeState", "saveTemplateConfig");
@@ -3431,34 +3433,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     };
   }
 
-  function isTemplateRangeMetaKey(rawKey) {
-    const key = String(rawKey || "").trim().toLowerCase();
-    if (!key) {
-      return false;
-    }
-    return (
-      key === "_options"
-      || key === "options"
-      || key === "ranges"
-      || key === "compact"
-      || key === "hideemptyrows"
-      || key === "hiderowswithoutvalues"
-      || key === "expandmultilinerows"
-      || key === "removeemptyrows"
-      || key === "removeemptyrowsadvanced"
-      || key === "removeemptyrowsadv"
-      || key === "expandarrayrows"
-      || key === "arraytorows"
-      || key === "squarecells"
-      || key === "squarecellsenabled"
-      || key === "fixedsquarecells"
-      || key === "squarecellsize"
-      || key === "squarecellsizepx"
-      || key === "cellsize"
-      || key === "cellsizepx"
-    );
-  }
-
   function resolveTemplateDefinitionForPreview(definition) {
     if (!definition || typeof definition !== "object" || Array.isArray(definition)) {
       return {
@@ -3743,6 +3717,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
     }
 
+    try {
+      checkTemplateGridSize(maxRow, maxCol);
+    } catch (error) {
+      errors.push(error.message);
+      return { matrix: [], maxRow: 0, maxCol: 0, errors };
+    }
     if (!entries.length) {
       return {
         matrix: [],
@@ -4201,13 +4181,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         return { key: templateKey, map: resolved.map, options: resolved.options };
       }
     }
-    const defaultConfig = getDefaultTemplateConfig();
-    const defaultTemplates = defaultConfig && defaultConfig.templates && typeof defaultConfig.templates === "object"
-      ? defaultConfig.templates
-      : {};
+    const defaultTemplates = constants.TEMPLATE_DEFAULT_CONFIG_V1.templates;
     for (const templateKey of preferredKeys) {
       if (templateKey && Object.prototype.hasOwnProperty.call(defaultTemplates, templateKey)) {
-        const resolved = resolveTemplateDefinitionForPreview(defaultTemplates[templateKey]);
+        const resolved = resolveTemplateDefinitionForPreview(cloneJsonValue(defaultTemplates[templateKey]));
         return { key: templateKey, map: resolved.map, options: resolved.options };
       }
     }
@@ -6857,23 +6834,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
 
 
-  function writeTemplateConfigDraftToTextarea(textarea) {
-    if (!textarea) {
-      return;
-    }
-    if (typeof syncTemplateEditorFromState === "function") {
-      syncTemplateEditorFromState();
-      return;
-    }
-    try {
-      textarea.value = JSON.stringify(state.templateConfig || getDefaultTemplateConfig(), null, 2);
-    } catch {
-      textarea.value = "";
-    }
-  }
-
-
-
   function findRenderObjectById(id) {
     const targetId = String(id === undefined || id === null ? "" : id).trim();
     if (!targetId || !Array.isArray(state.renderObjects)) {
@@ -8004,6 +7964,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     collectTemplateDumpPaths,
     resolveTemplateMapForObject,
     normalizeTemplateColorValue,
+    buildTemplateCellStyle,
+    applyTemplateInlineStyles,
     applyTemplateConfigObject,
     buildTemplateBlockElement,
     openTemplateDynamicPage,

@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.07-r122">
-  <meta name="abap-viewer-updated-at" content="2026-12-07T11:36:52+07:00">
-  <meta name="abap-viewer-updated-note" content="Template Editor edits each key as JSON with live preview and a built-in property guide.">
+  <meta name="abap-viewer-version" content="v2026.12.07-r123">
+  <meta name="abap-viewer-updated-at" content="2026-12-07T11:58:36+07:00">
+  <meta name="abap-viewer-updated-note" content="Preserve Data edits on storage failure and align Template Editor validation, preview and Excel clipboard.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -146,6 +146,7 @@
           <label class="toggle"><input type="checkbox" id="editSkipNormalize">Skip normalization for this user description</label>
         </div>
         <div class="muted" style="margin-top:8px">Tip: Ctrl+Enter to save, Esc to close.</div>
+        <div id="editError" class="error" role="alert" aria-live="polite"></div>
       </div>
     </div>
   </div>
@@ -204,6 +205,7 @@
       <summary>Cú pháp và thuộc tính template</summary>
       <div class="template-text-guide-body">
         <p>Chọn <strong>Template Key</strong> rồi sửa đối tượng JSON của key đó. Đặt tên thuộc tính trong dấu ngoặc kép và ngăn các mục bằng dấu phẩy. <strong>Apply</strong> lưu cấu hình vào Viewer. <strong>Back</strong> bỏ thay đổi trong lần mở này.</p>
+        <p>Dùng <strong>Add Key</strong> hoặc <strong>Clone Key</strong> để tạo mẫu cho một loại lệnh. Nhập tên <code>objectType</code> của lệnh để Viewer chọn đúng mẫu. <strong>Delete Key</strong> xóa được các key tự thêm.</p>
         <p><strong>Live preview</strong> hiển thị các object ABAP đang khớp với key đã chọn. Hãy Render source có loại lệnh tương ứng, ví dụ <code>lv_total = lv_total + 1.</code> cho key <code>ASSIGNMENT</code>.</p>
 
         <h3>Ví dụ cho key ASSIGNMENT</h3>
@@ -237,7 +239,7 @@
     }
   }
 }</code></pre>
-        <p><code>ranges</code> chứa các ô và vùng kiểu Excel, ví dụ <code>A1</code> và <code>A1:D2</code>. Mỗi vùng nhận một đối tượng thuộc tính. Viewer cũng đọc cấu hình cũ đặt các vùng trực tiếp ở cấp ngoài.</p>
+        <p><code>ranges</code> chứa các ô và vùng kiểu Excel, ví dụ <code>A1</code> và <code>A1:D2</code>. Mỗi vùng nhận một đối tượng thuộc tính. Viewer cũng đọc cấu hình cũ đặt các vùng trực tiếp ở cấp ngoài. Bảng từ <code>A1</code> đến hàng và cột cuối cùng được dùng có thể chứa tối đa 20.000 ô, tính cả ô trống.</p>
 
         <h3>Thuộc tính của ô hoặc vùng</h3>
         <table>

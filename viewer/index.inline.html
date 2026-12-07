@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.07-r122">
-  <meta name="abap-viewer-updated-at" content="2026-12-07T11:36:52+07:00">
-  <meta name="abap-viewer-updated-note" content="Template Editor edits each key as JSON with live preview and a built-in property guide.">
+  <meta name="abap-viewer-version" content="v2026.12.07-r123">
+  <meta name="abap-viewer-updated-at" content="2026-12-07T11:58:36+07:00">
+  <meta name="abap-viewer-updated-note" content="Preserve Data edits on storage failure and align Template Editor validation, preview and Excel clipboard.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -65,7 +65,7 @@
       min-height: 0;
     }
 
-    /* Template Form full mode: hide title bar + global toolbar for maximum workspace */
+    /* Template Editor full mode: hide title bar + global toolbar for maximum workspace */
     .container.is-template-form-full {
       padding: 8px clamp(10px, 2vw, 16px);
     }
@@ -74,7 +74,7 @@
       margin-top: 0;
     }
 
-    /* Author rule `.layout { display: grid }` can override the HTML hidden UA hint; force-collapse while Template Form is open. */
+    /* Author rule `.layout { display: grid }` can override the HTML hidden UA hint; force-collapse while Template Editor is open. */
     body.is-template-form-active #mainLayout {
       display: none !important;
     }
@@ -1122,11 +1122,6 @@
       margin-top: 8px;
     }
 
-    .template-runtime-modal-content .template-config-json.template-config-json-large {
-      min-height: 52vh;
-      max-height: 64vh;
-    }
-
     .template-runtime-modal-content .template-type-filter-options {
       max-height: 55vh;
     }
@@ -1178,24 +1173,6 @@
       padding-right: 2px;
     }
 
-    .template-config-form {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .template-config-editor-hint {
-      color: var(--muted);
-      font-size: 12px;
-    }
-
-    .template-config-key-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-
     .template-config-select {
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -1204,68 +1181,6 @@
       height: 34px;
       padding: 0 8px;
       min-width: 180px;
-    }
-
-    .template-config-options-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px 14px;
-      padding: 8px 10px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: color-mix(in srgb, var(--panel) 90%, var(--hover));
-    }
-
-    .template-config-ranges-toolbar {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .template-config-ranges-wrap {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow: auto;
-      max-height: 56vh;
-      background: var(--panel);
-    }
-
-    .template-config-ranges-table {
-      width: max-content;
-      min-width: 100%;
-      margin-top: 0;
-      border-collapse: collapse;
-      font-size: 12px;
-    }
-
-    .template-config-ranges-table thead th {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      background: color-mix(in srgb, var(--panel) 84%, var(--hover));
-      white-space: nowrap;
-    }
-
-    .template-config-ranges-table td,
-    .template-config-ranges-table th {
-      white-space: nowrap;
-      vertical-align: middle;
-    }
-
-    .template-config-ranges-table tr.is-selected td {
-      background: var(--selected-row-bg);
-    }
-
-    .template-config-cell-input {
-      width: 100%;
-      min-width: 110px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 4px 6px;
-      background: var(--panel);
-      color: var(--text);
-      font-size: 12px;
     }
 
     .template-config-text-field {
@@ -1311,24 +1226,6 @@
     .template-config-token-option.is-active {
       background: var(--hover);
       border-color: var(--accent);
-    }
-
-    .template-config-color-field {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 170px;
-    }
-
-    .template-config-color-swatch {
-      width: 36px;
-      min-width: 36px;
-      height: 32px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      background: var(--panel);
-      padding: 2px;
-      cursor: pointer;
     }
 
     .template-config-builder {
@@ -2789,6 +2686,7 @@
           <label class="toggle"><input type="checkbox" id="editSkipNormalize">Skip normalization for this user description</label>
         </div>
         <div class="muted" style="margin-top:8px">Tip: Ctrl+Enter to save, Esc to close.</div>
+        <div id="editError" class="error" role="alert" aria-live="polite"></div>
       </div>
     </div>
   </div>
@@ -2847,6 +2745,7 @@
       <summary>Cú pháp và thuộc tính template</summary>
       <div class="template-text-guide-body">
         <p>Chọn <strong>Template Key</strong> rồi sửa đối tượng JSON của key đó. Đặt tên thuộc tính trong dấu ngoặc kép và ngăn các mục bằng dấu phẩy. <strong>Apply</strong> lưu cấu hình vào Viewer. <strong>Back</strong> bỏ thay đổi trong lần mở này.</p>
+        <p>Dùng <strong>Add Key</strong> hoặc <strong>Clone Key</strong> để tạo mẫu cho một loại lệnh. Nhập tên <code>objectType</code> của lệnh để Viewer chọn đúng mẫu. <strong>Delete Key</strong> xóa được các key tự thêm.</p>
         <p><strong>Live preview</strong> hiển thị các object ABAP đang khớp với key đã chọn. Hãy Render source có loại lệnh tương ứng, ví dụ <code>lv_total = lv_total + 1.</code> cho key <code>ASSIGNMENT</code>.</p>
 
         <h3>Ví dụ cho key ASSIGNMENT</h3>
@@ -2880,7 +2779,7 @@
     }
   }
 }</code></pre>
-        <p><code>ranges</code> chứa các ô và vùng kiểu Excel, ví dụ <code>A1</code> và <code>A1:D2</code>. Mỗi vùng nhận một đối tượng thuộc tính. Viewer cũng đọc cấu hình cũ đặt các vùng trực tiếp ở cấp ngoài.</p>
+        <p><code>ranges</code> chứa các ô và vùng kiểu Excel, ví dụ <code>A1</code> và <code>A1:D2</code>. Mỗi vùng nhận một đối tượng thuộc tính. Viewer cũng đọc cấu hình cũ đặt các vùng trực tiếp ở cấp ngoài. Bảng từ <code>A1</code> đến hàng và cột cuối cùng được dùng có thể chứa tối đa 20.000 ô, tính cả ô trống.</p>
 
         <h3>Thuộc tính của ô hoặc vùng</h3>
         <table>
@@ -14079,6 +13978,7 @@ const els = {
     editStructDesc: document.getElementById("editStructDesc"),
     editItemDesc: document.getElementById("editItemDesc"),
     editSkipNormalize: document.getElementById("editSkipNormalize"),
+    editError: document.getElementById("editError"),
     editSaveBtn: document.getElementById("editSaveBtn"),
     editClearBtn: document.getElementById("editClearBtn"),
     editCancelBtn: document.getElementById("editCancelBtn"),
@@ -16542,6 +16442,8 @@ const els = {
     return /^(?:\/[A-Z0-9_]+\/)?[A-Z][A-Z0-9_]*$/.test(name) ? name : "";
   }
 
+  const HEADER_OPTION_ONLY_PATTERN = /^(?:NO\s+STANDARD\s+PAGE\s+HEADING|USING\s+DATABASE)\b/i;
+
   function getProgramNameFromData(data) {
     const objects = Array.isArray(data && data.objects) ? data.objects : [];
     const headerTypes = new Set([
@@ -16555,10 +16457,11 @@ const els = {
       }
       const body = getFirstValueFromValues(object.values, "raw")
         || String(object.raw || "").replace(/^\s*\S+\s*/, "");
-      if (type === "REPORT" && /^NO\s+STANDARD\s+PAGE\s+HEADING\b/i.test(body)) {
+      if ((type === "REPORT" || type === "PROGRAM") && HEADER_OPTION_ONLY_PATTERN.test(body.trim())) {
         continue;
       }
-      const normalized = normalizeProgramName(body.trim().split(/[\s.]/, 1)[0]);
+      const firstToken = body.trim().split(/[\s.]/, 1)[0].toUpperCase();
+      const normalized = normalizeProgramName(firstToken);
       if (normalized) {
         return normalized;
       }
@@ -16750,8 +16653,9 @@ const els = {
     const hadPreviousDefaults = (!migrationDone && matches(previousDefaults))
       || (addFunctionFilter && (matches(priorFunctionDefaults) || (!migrationDone && matches(priorFunctionDefaults.filter(type => type !== "TABLES")))));
     if (hadPreviousDefaults) {
-      settings.declFilterTypes = DEFAULT_SETTINGS.declFilterTypes.slice();
-      saveSettings(settings);
+      const declFilterTypes = DEFAULT_SETTINGS.declFilterTypes.slice();
+      if (!saveSettings({ ...settings, declFilterTypes })) return settings;
+      settings.declFilterTypes = declFilterTypes;
     }
     try {
       localStorage.setItem(TABLES_FILTER_MIGRATION_STORAGE_KEY, "1");
@@ -16765,8 +16669,9 @@ const els = {
   function saveSettings(settings) {
     try {
       localStorage.setItem(SETTINGS_STORAGE_KEY_V1, JSON.stringify(settings || {}));
+      return true;
     } catch {
-      // ignore
+      return false;
     }
   }
 
@@ -16859,6 +16764,7 @@ const els = {
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
       .replace(/\s+/g, " ");
   }
 
@@ -16890,8 +16796,8 @@ const els = {
       throw new Error("Range key is empty.");
     }
 
-    const parts = raw.split(":").map((item) => item.trim()).filter(Boolean);
-    if (!parts.length || parts.length > 2) {
+    const parts = raw.split(":").map((item) => item.trim());
+    if (parts.includes("") || parts.length > 2) {
       throw new Error(`Invalid range "${rangeKey}". Expected A1 or A1:B2.`);
     }
 
@@ -16935,7 +16841,15 @@ const els = {
     );
   }
 
-  function validateTemplateConfig(config) {
+  const TEMPLATE_GRID_MAX_CELLS = 20000;
+
+  function checkTemplateGridSize(rows, columns) {
+    if (rows * columns > TEMPLATE_GRID_MAX_CELLS) {
+      throw new Error(`Template grid exceeds ${TEMPLATE_GRID_MAX_CELLS} cells (${rows} rows × ${columns} columns).`);
+    }
+  }
+
+  function validateTemplateConfig(config, { checkGrid = true } = {}) {
     const errors = [];
     if (!config || typeof config !== "object" || Array.isArray(config)) {
       return { valid: false, errors: ["Config must be a JSON object."] };
@@ -16983,20 +16897,29 @@ const els = {
         }
       }
 
+      let rows = 0;
+      let columns = 0;
       for (const rangeKey of Object.keys(ranges)) {
         if (isTemplateOptionConfigKey(rangeKey)) {
           continue;
         }
-        try {
-          parseRangeKey(rangeKey);
-        } catch (err) {
-          errors.push(`templates.${templateKey}.${rangeKey}: ${err && err.message ? err.message : err}`);
-        }
-
         const cellConfig = ranges[rangeKey];
         if (!cellConfig || typeof cellConfig !== "object" || Array.isArray(cellConfig)) {
           errors.push(`templates.${templateKey}.${rangeKey} must be an object.`);
         }
+        if (!checkGrid) continue;
+        try {
+          const range = parseRangeKey(rangeKey);
+          rows = Math.max(rows, range.r2);
+          columns = Math.max(columns, range.c2);
+        } catch (err) {
+          errors.push(`templates.${templateKey}.${rangeKey}: ${err.message}`);
+        }
+      }
+      try {
+        checkTemplateGridSize(rows, columns);
+      } catch (error) {
+        errors.push(`templates.${templateKey}: ${error.message}`);
       }
     }
 
@@ -17010,7 +16933,8 @@ const els = {
         return getDefaultTemplateConfig();
       }
       const parsed = JSON.parse(raw);
-      const check = validateTemplateConfig(parsed);
+      // Keep older grids available to repair in the editor. The renderer checks bounds before allocating.
+      const check = validateTemplateConfig(parsed, { checkGrid: false });
       if (!check.valid) {
         return getDefaultTemplateConfig();
       }
@@ -17278,6 +17202,7 @@ const els = {
 
   const runtimeConstants = {
     ...(runtime.constants || {}),
+    TEMPLATE_GRID_MAX_CELLS,
     DESC_STORAGE_KEY_V2,
     DESC_STORAGE_KEY_LEGACY_V1,
     DESC_STORAGE_KEY_PROGRAM_PREFIX,
@@ -17329,6 +17254,7 @@ const els = {
     mergeMissingDefaultTemplatesInPlace,
     normalizeTemplateAliasToken,
     parseRangeKey,
+    checkTemplateGridSize,
     isTemplateOptionConfigKey,
     validateTemplateConfig,
     loadTemplateConfig,
@@ -19381,6 +19307,11 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     const options = document.createElement("div");
     options.className = "template-type-filter-options";
     panel.appendChild(options);
+    const error = document.createElement("div");
+    error.className = "template-error";
+    error.setAttribute("role", "alert");
+    error.setAttribute("aria-live", "polite");
+    panel.appendChild(error);
 
     const settings = state.settings || loadSettings();
     const inputs = DECL_TYPE_OPTIONS.map((type) => {
@@ -19396,11 +19327,20 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     });
     const applyTypes = (types) => {
       const selected = types.length ? types : DEFAULT_SETTINGS.declFilterTypes.slice();
+      const next = { ...(state.settings || settings), declFilterTypes: selected };
+      if (!saveSettings(next)) {
+        const persistedTypes = (state.settings || settings).declFilterTypes;
+        for (const input of inputs) {
+          input.checked = persistedTypes.includes(input.value);
+        }
+        error.textContent = "Could not save Data filter settings in browser storage.";
+        return;
+      }
+      error.textContent = "";
       for (const input of inputs) {
         input.checked = selected.includes(input.value);
       }
-      state.settings = { ...(state.settings || settings), declFilterTypes: selected };
-      saveSettings(state.settings);
+      state.settings = next;
       renderDeclDescPanelUi();
     };
     options.addEventListener("change", () => {
@@ -20356,6 +20296,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       ? { mode: "structField", context, decl, structDecl, structKey, itemKey, structValue, itemValue, skipNormalize }
       : { mode: "single", context, decl, key, initialValue, skipNormalize };
     els.editLabel.textContent = label ? String(label) : "";
+    if (els.editError) {
+      els.editError.textContent = "";
+    }
 
     const hintText = hint ? String(hint) : "";
     els.editHint.textContent = hintText;
@@ -20409,6 +20352,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     if (els.editSkipNormalize) {
       els.editSkipNormalize.checked = false;
     }
+    if (els.editError) {
+      els.editError.textContent = "";
+    }
     state.activeEdit = null;
   }
 
@@ -20451,7 +20397,11 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   function submitEditModal(action) {
     const edit = state.activeEdit;
     if (!edit) return;
-    const save = () => { applyEditModal(action); closeEditModal(); };
+    const save = () => {
+      if (applyEditModal(action)) {
+        closeEditModal();
+      }
+    };
     if (action === "save") {
       const changes = [];
       const skipNormalize = els.editSkipNormalize.checked;
@@ -20473,15 +20423,16 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
 
   function applyEditModal(action) {
     if (!state.activeEdit) {
-      return;
+      return false;
     }
 
     const mode = state.activeEdit.mode === "structField" ? "structField" : "single";
     const skipNormalize = Boolean(els.editSkipNormalize && els.editSkipNormalize.checked);
+    const overrides = { ...state.descOverrides };
     if (mode === "single") {
       const key = state.activeEdit.key;
       if (!key) {
-        return;
+        return false;
       }
 
       const value = action === "clear" ? "" : String(els.editDesc.value || "");
@@ -20489,16 +20440,16 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       const stored = skipNormalize ? trimmed : stripDeclCategoryPrefix(trimmed);
 
       if (!stored) {
-        delete state.descOverrides[key];
+        delete overrides[key];
 
       } else {
-        state.descOverrides[key] = skipNormalize ? { text: stored, noNormalize: true } : stored;
+        overrides[key] = skipNormalize ? { text: stored, noNormalize: true } : stored;
       }
     } else {
       const structKey = state.activeEdit.structKey;
       const itemKey = state.activeEdit.itemKey;
       if (!structKey || !itemKey) {
-        return;
+        return false;
       }
 
       const structValue = action === "clear" ? "" : String((els.editStructDesc && els.editStructDesc.value) || "");
@@ -20509,18 +20460,28 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       const itemStored = skipNormalize ? itemTrimmed : stripDeclCategoryPrefix(itemTrimmed);
 
       if (action !== "clear" && structValue !== state.activeEdit.structValue) {
-        if (structStored) state.descOverrides[structKey] = structStored;
-        else delete state.descOverrides[structKey];
+        if (structStored) overrides[structKey] = structStored;
+        else delete overrides[structKey];
       }
 
       if (action === "clear" || itemValue !== state.activeEdit.itemValue || skipNormalize !== state.activeEdit.skipNormalize) {
-        if (itemStored) state.descOverrides[itemKey] = skipNormalize ? { text: itemStored, noNormalize: true } : itemStored;
-        else delete state.descOverrides[itemKey];
+        if (itemStored) overrides[itemKey] = skipNormalize ? { text: itemStored, noNormalize: true } : itemStored;
+        else delete overrides[itemKey];
       }
     }
 
-    saveDescOverrides();
+    if (!saveDescOverrides(overrides)) {
+      if (els.editError) {
+        els.editError.textContent = "Description save failed: browser storage is unavailable or full. Draft kept.";
+      }
+      return false;
+    }
+    state.descOverrides = overrides;
+    if (els.editError) {
+      els.editError.textContent = "";
+    }
     refreshRightPanelAfterStateChange();
+    return true;
   }
 
   function editDeclDesc(decl, context = decl) {
@@ -23123,13 +23084,18 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     throw new Error("Viewer service registry is unavailable for templateExcel.");
   }
 
+  const parseRange = runtime.requireServiceMethod("runtimeState", "parseRangeKey");
+  const isOption = runtime.requireServiceMethod("runtimeState", "isTemplateOptionConfigKey");
+  const checkTemplateGridSize = runtime.requireServiceMethod("runtimeState", "checkTemplateGridSize");
+  const buildTemplateCellStyle = runtime.requireServiceMethod("template", "buildTemplateCellStyle");
+  const applyTemplateInlineStyles = runtime.requireServiceMethod("template", "applyTemplateInlineStyles");
   const LIMITS = Object.freeze({
     htmlChars: 2000000,
     styleChars: 250000,
     cssRules: 5000,
     rows: 500,
     columns: 200,
-    cells: 20000
+    cells: runtime.constants.TEMPLATE_GRID_MAX_CELLS
   });
   const SUPPORTED_CSS = new Set([
     "background", "background-color", "color", "font", "font-family", "font-size",
@@ -23149,10 +23115,6 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   }
 
-  function columnToNumber(label) {
-    return String(label || "").toUpperCase().split("").reduce((value, char) => (value * 26) + char.charCodeAt(0) - 64, 0);
-  }
-
   function numberToColumn(value) {
     let current = Math.max(1, Number(value) || 1);
     let result = "";
@@ -23164,60 +23126,38 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     return result;
   }
 
-  function parseRange(rangeKey) {
-    const parts = String(rangeKey || "").trim().toUpperCase().split(":");
-    const parseCell = (value) => {
-      const match = /^([A-Z]+)([1-9][0-9]*)$/.exec(value || "");
-      if (!match) throw new Error(`Invalid template range: ${rangeKey}`);
-      return { row: Number(match[2]), col: columnToNumber(match[1]) };
-    };
-    const start = parseCell(parts[0]);
-    const end = parseCell(parts[1] || parts[0]);
-    return {
-      r1: Math.min(start.row, end.row),
-      c1: Math.min(start.col, end.col),
-      r2: Math.max(start.row, end.row),
-      c2: Math.max(start.col, end.col)
-    };
-  }
-
   function makeRange(r1, c1, r2, c2) {
     const start = `${numberToColumn(c1)}${r1}`;
     const end = `${numberToColumn(c2)}${r2}`;
     return start === end ? start : `${start}:${end}`;
   }
 
-  function unwrapDefinition(definition) {
-    const source = definition && typeof definition === "object" ? definition : {};
-    const ranges = source.ranges && typeof source.ranges === "object" ? source.ranges : source;
-    return { ranges, options: clone(source._options || source.options || {}) };
-  }
-
   function buildGrid(definition) {
-    const { ranges } = unwrapDefinition(definition);
+    const ranges = definition?.ranges || definition || {};
     let rows = 1;
     let columns = 1;
     Object.keys(ranges).forEach((key) => {
-      if (key === "_options" || key === "options") return;
+      if (isOption(key)) return;
       const range = parseRange(key);
       rows = Math.max(rows, range.r2);
       columns = Math.max(columns, range.c2);
     });
-    const matrix = Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, col) => ({
-      row: row + 1, col: col + 1, text: "", config: {}, hasStyleRange: false, hidden: false, rowspan: 1, colspan: 1,
-      range: { r1: row + 1, c1: col + 1, r2: row + 1, c2: col + 1 }
+    checkTemplateGridSize(rows, columns);
+    const matrix = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({
+      text: "", style: {}, hidden: false, rowspan: 1, colspan: 1
     })));
     Object.entries(ranges).forEach(([key, raw]) => {
-      if (key === "_options" || key === "options") return;
+      if (isOption(key)) return;
       const range = parseRange(key);
-      const config = raw && typeof raw === "object" ? clone(raw) : { text: String(raw || "") };
-      const hasStyle = Object.keys(config).some((field) => field !== "text");
+      const config = raw && typeof raw === "object" ? raw : { text: String(raw || "") };
       for (let row = range.r1; row <= range.r2; row += 1) {
         for (let col = range.c1; col <= range.c2; col += 1) {
           const cell = matrix[row - 1][col - 1];
-          cell.config = { ...cell.config, ...config };
-          if (hasStyle || !cell.hasStyleRange) cell.range = range;
-          if (hasStyle) cell.hasStyleRange = true;
+          Object.assign(cell.style, buildTemplateCellStyle(config, {
+            isTop: row === range.r1, isBottom: row === range.r2,
+            isLeft: col === range.c1, isRight: col === range.c2,
+            isMergeAnchor: config.merge === true && row === range.r1 && col === range.c1
+          }));
         }
       }
       const anchor = matrix[range.r1 - 1][range.c1 - 1];
@@ -23235,36 +23175,6 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     return { matrix, rows, columns };
   }
 
-  function applyClipboardStyle(cellElement, cell) {
-    const config = cell.config || {};
-    if (config.background) cellElement.style.backgroundColor = config.background;
-    if (config["font color"]) cellElement.style.color = config["font color"];
-    const font = String(config["font family"] || config.font || "").trim();
-    if (font && font.toLowerCase() !== "default") cellElement.style.fontFamily = font;
-    if (Number(config["font size"]) > 0) cellElement.style.fontSize = `${Number(config["font size"])}pt`;
-    if (config.bold === true) cellElement.style.fontWeight = "700";
-    if (config.italic === true) cellElement.style.fontStyle = "italic";
-    if (config.underline === true) cellElement.style.textDecoration = "underline";
-    if (config.align) cellElement.style.textAlign = config.align;
-    if (config.valign) cellElement.style.verticalAlign = config.valign;
-    if (config.wrap === true) cellElement.style.whiteSpace = "pre-wrap";
-    if (config.wrap === false) cellElement.style.whiteSpace = "nowrap";
-    cellElement.style.border = "none";
-    if (config.border === "outside-thin") {
-      const range = cell.range;
-      const line = "0.5pt solid #000000";
-      if (config.merge === true) {
-        cellElement.style.border = line;
-      } else {
-        if (cell.row === range.r1) cellElement.style.borderTop = line;
-        if (cell.col === range.c2) cellElement.style.borderRight = line;
-        if (cell.row === range.r2) cellElement.style.borderBottom = line;
-        if (cell.col === range.c1) cellElement.style.borderLeft = line;
-      }
-    }
-    cellElement.style.setProperty("mso-number-format", "\\@");
-  }
-
   function buildClipboardPayload(templateKey, definition) {
     const model = buildGrid(definition);
     const table = document.createElement("table");
@@ -23279,13 +23189,15 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         td.textContent = cell.text;
         if (cell.rowspan > 1) td.rowSpan = cell.rowspan;
         if (cell.colspan > 1) td.colSpan = cell.colspan;
-        applyClipboardStyle(td, cell);
+        td.style.border = "none";
+        applyTemplateInlineStyles(td, cell.style);
+        td.style.setProperty("mso-number-format", "\\@");
         tr.appendChild(td);
       });
       body.appendChild(tr);
     });
     table.appendChild(body);
-    const quote = (value) => /[\t\n"]/.test(value) ? `"${value.replace(/"/g, "\"\"")}"` : value;
+    const quote = (value) => /[\t\r\n"]/.test(value) ? `"${value.replace(/"/g, "\"\"")}"` : value;
     const text = model.matrix.map((row) => row.map((cell) => quote(cell.hidden ? "" : cell.text)).join("\t")).join("\r\n");
     return { html: table.outerHTML, text, stats: { rows: model.rows, cols: model.columns } };
   }
@@ -23593,19 +23505,20 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         while (occupied.has(`${row}:${col}`)) col += 1;
         cells += 1;
         if (cells > LIMITS.cells) throw new Error(`Excel table exceeds ${LIMITS.cells} cells.`);
-        const rowspan = Math.max(1, Number(cell.getAttribute("rowspan")) || 1);
-        const colspan = Math.max(1, Number(cell.getAttribute("colspan")) || 1);
+        const rowspan = Math.max(1, cell.rowSpan);
+        const colspan = cell.colSpan;
         const ignoredColspan = colspan > 1 && /(?:^|;)\s*mso-ignore\s*:\s*colspan/i.test(cell.getAttribute("style") || "");
         const range = { r1: row, c1: col, r2: row + rowspan - 1, c2: col + colspan - 1 };
         if (range.r2 > LIMITS.rows || range.c2 > LIMITS.columns) throw new Error(`Excel table exceeds ${LIMITS.rows} rows × ${LIMITS.columns} columns.`);
+        rows = Math.max(rows, range.r2);
+        cols = Math.max(cols, range.c2);
+        checkTemplateGridSize(rows, cols);
         for (let r = range.r1; r <= range.r2; r += 1) for (let c = range.c1; c <= range.c2; c += 1) occupied.add(`${r}:${c}`);
         const style = styleForCell(cell, rules);
         const config = { text: extractText(cell), ...styleToConfig(cell, style, unsupported) };
         if (rowspan > 1 || (colspan > 1 && !ignoredColspan)) config.merge = true;
         records.push({ range, config });
         setBorderEdges(borderGrid, range, visibleBorders(style));
-        rows = Math.max(rows, range.r2);
-        cols = Math.max(cols, range.c2);
         col = range.c2 + 1;
       });
     });
@@ -23637,21 +23550,31 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
   function parseTsv(text, options) {
     if (!text) throw new Error("Clipboard has no HTML or text.");
-    const rows = String(text).replace(/\r\n?/g, "\n").split("\n").map((row) => row.split("\t"));
-    if (rows.length > LIMITS.rows) throw new Error(`TSV exceeds ${LIMITS.rows} rows.`);
+    const input = text.replace(/\r\n?/g, "\n");
+    const field = /"((?:[^"]|"")*)"(?=\t|\n|$)|([^\t\n]*)/y;
     const ranges = {};
-    let cols = 0;
-    rows.forEach((row, rowIndex) => {
-      cols = Math.max(cols, row.length);
-      if (cols > LIMITS.columns || rows.length * cols > LIMITS.cells) throw new Error("TSV exceeds the safe table size.");
-      row.forEach((value, colIndex) => {
-        ranges[makeRange(rowIndex + 1, colIndex + 1, rowIndex + 1, colIndex + 1)] = { text: value };
-      });
-    });
+    let row = 1;
+    let col = 1;
+    let cols = 1;
+    while (true) {
+      const match = field.exec(input);
+      cols = Math.max(cols, col);
+      if (row > LIMITS.rows || cols > LIMITS.columns) throw new Error("TSV exceeds the safe table size.");
+      checkTemplateGridSize(row, cols);
+      const value = match[1] === undefined ? match[2] : match[1].replace(/""/g, '"');
+      ranges[makeRange(row, col, row, col)] = { text: value };
+      if (field.lastIndex === input.length) break;
+      if (input[field.lastIndex++] === "\n") {
+        row += 1;
+        col = 1;
+      } else {
+        col += 1;
+      }
+    }
     return {
       source: "tsv", ranges, options: clone(options || {}),
       warnings: ["Clipboard only contains TSV: text was imported, but format, merge, and border were lost."],
-      stats: { rows: rows.length, cols, ranges: Object.keys(ranges).length, merged: 0 }
+      stats: { rows: row, cols, ranges: Object.keys(ranges).length, merged: 0 }
     };
   }
 
@@ -23722,6 +23645,8 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   const getDefaultTemplateConfig = runtime.requireServiceMethod("runtimeState", "getDefaultTemplateConfig");
   const mergeMissingDefaultTemplatesInPlace = runtime.requireServiceMethod("runtimeState", "mergeMissingDefaultTemplatesInPlace");
   const normalizeTemplateAliasToken = runtime.requireServiceMethod("runtimeState", "normalizeTemplateAliasToken");
+  const isTemplateRangeMetaKey = runtime.requireServiceMethod("runtimeState", "isTemplateOptionConfigKey");
+  const checkTemplateGridSize = runtime.requireServiceMethod("runtimeState", "checkTemplateGridSize");
   const parseRangeKey = runtime.requireServiceMethod("runtimeState", "parseRangeKey");
   const validateTemplateConfig = runtime.requireServiceMethod("runtimeState", "validateTemplateConfig");
   const saveTemplateConfig = runtime.requireServiceMethod("runtimeState", "saveTemplateConfig");
@@ -27120,34 +27045,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     };
   }
 
-  function isTemplateRangeMetaKey(rawKey) {
-    const key = String(rawKey || "").trim().toLowerCase();
-    if (!key) {
-      return false;
-    }
-    return (
-      key === "_options"
-      || key === "options"
-      || key === "ranges"
-      || key === "compact"
-      || key === "hideemptyrows"
-      || key === "hiderowswithoutvalues"
-      || key === "expandmultilinerows"
-      || key === "removeemptyrows"
-      || key === "removeemptyrowsadvanced"
-      || key === "removeemptyrowsadv"
-      || key === "expandarrayrows"
-      || key === "arraytorows"
-      || key === "squarecells"
-      || key === "squarecellsenabled"
-      || key === "fixedsquarecells"
-      || key === "squarecellsize"
-      || key === "squarecellsizepx"
-      || key === "cellsize"
-      || key === "cellsizepx"
-    );
-  }
-
   function resolveTemplateDefinitionForPreview(definition) {
     if (!definition || typeof definition !== "object" || Array.isArray(definition)) {
       return {
@@ -27432,6 +27329,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
     }
 
+    try {
+      checkTemplateGridSize(maxRow, maxCol);
+    } catch (error) {
+      errors.push(error.message);
+      return { matrix: [], maxRow: 0, maxCol: 0, errors };
+    }
     if (!entries.length) {
       return {
         matrix: [],
@@ -27890,13 +27793,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         return { key: templateKey, map: resolved.map, options: resolved.options };
       }
     }
-    const defaultConfig = getDefaultTemplateConfig();
-    const defaultTemplates = defaultConfig && defaultConfig.templates && typeof defaultConfig.templates === "object"
-      ? defaultConfig.templates
-      : {};
+    const defaultTemplates = constants.TEMPLATE_DEFAULT_CONFIG_V1.templates;
     for (const templateKey of preferredKeys) {
       if (templateKey && Object.prototype.hasOwnProperty.call(defaultTemplates, templateKey)) {
-        const resolved = resolveTemplateDefinitionForPreview(defaultTemplates[templateKey]);
+        const resolved = resolveTemplateDefinitionForPreview(cloneJsonValue(defaultTemplates[templateKey]));
         return { key: templateKey, map: resolved.map, options: resolved.options };
       }
     }
@@ -30546,23 +30446,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
 
 
-  function writeTemplateConfigDraftToTextarea(textarea) {
-    if (!textarea) {
-      return;
-    }
-    if (typeof syncTemplateEditorFromState === "function") {
-      syncTemplateEditorFromState();
-      return;
-    }
-    try {
-      textarea.value = JSON.stringify(state.templateConfig || getDefaultTemplateConfig(), null, 2);
-    } catch {
-      textarea.value = "";
-    }
-  }
-
-
-
   function findRenderObjectById(id) {
     const targetId = String(id === undefined || id === null ? "" : id).trim();
     if (!targetId || !Array.isArray(state.renderObjects)) {
@@ -31693,6 +31576,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     collectTemplateDumpPaths,
     resolveTemplateMapForObject,
     normalizeTemplateColorValue,
+    buildTemplateCellStyle,
+    applyTemplateInlineStyles,
     applyTemplateConfigObject,
     buildTemplateBlockElement,
     openTemplateDynamicPage,
@@ -31752,7 +31637,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const normalized = normalizePct(value);
     state.templateFormEditorPct = normalized;
     if (activeSplitController && typeof activeSplitController.apply === "function") activeSplitController.apply(normalized);
-    if (!options || options.save !== false) localStorage.setItem(storageKey, String(normalized));
+    if (!options || options.save !== false) {
+      try { localStorage.setItem(storageKey, String(normalized)); } catch { /* ignore unavailable preference storage */ }
+    }
     return normalized;
   }
 
@@ -31877,6 +31764,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (!draft.templates || typeof draft.templates !== "object" || Array.isArray(draft.templates)) draft.templates = {};
     if (!Object.keys(draft.templates).length) draft.templates.DEFAULT = {};
     let selectedKey = Object.keys(draft.templates)[0] || "DEFAULT";
+    const defaultTemplateKeys = new Set(Object.keys(getDefaultConfig()?.templates || {}));
     const buffers = new Map();
     const invalid = new Map();
     const colorProbe = document.createElement("span").style;
@@ -31935,7 +31823,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         if (!cell || typeof cell !== "object" || Array.isArray(cell)) return;
         if (Object.prototype.hasOwnProperty.call(cell, "font size")) {
           const raw = String(cell["font size"] === undefined || cell["font size"] === null ? "" : cell["font size"]).trim();
-          if (raw && !Number.isFinite(Number(raw))) errors.push("[" + key + "] " + rangeKey + ": Font size must be numeric.");
+          const numeric = Number(raw);
+          if (raw && (!Number.isFinite(numeric) || numeric <= 0)) errors.push("[" + key + "] " + rangeKey + ": Font size must be a positive number.");
         }
         ["background", "font color"].forEach((colorKey) => {
           if (!Object.prototype.hasOwnProperty.call(cell, colorKey)) return;
@@ -31951,12 +31840,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       if (invalid.has(selectedKey)) return [invalid.get(selectedKey)];
       const definition = draft.templates[selectedKey];
       const { errors } = validateConfig({ version: 1, templates: { [selectedKey]: definition } });
-      if (buffers.has(selectedKey)) errors.push(...styleErrors(selectedKey, definition));
+      errors.push(...styleErrors(selectedKey, definition));
       return errors;
     };
     const allErrors = () => {
       const errors = [...invalid.values(), ...validateConfig(draft).errors];
-      for (const key of buffers.keys()) {
+      for (const key of Object.keys(draft.templates)) {
         if (!invalid.has(key)) errors.push(...styleErrors(key, draft.templates[key]));
       }
       return errors;
@@ -32191,6 +32080,42 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const currentDefinition = () => {
       return showSelectedErrors().length ? null : draft.templates[selectedKey];
     };
+    const askForKey = (fallback) => {
+      if (typeof window.prompt !== "function") {
+        report("Template key prompt is unavailable.");
+        return "";
+      }
+      try {
+        const value = window.prompt("Template key", fallback);
+        if (value === null) return "";
+        const key = String(value).trim().toUpperCase();
+        if (!/^[A-Z][A-Z0-9_-]*$/.test(key)) {
+          report("Template key must start with a letter and contain only letters, numbers, underscores, or hyphens.");
+          return "";
+        }
+        return key;
+      } catch {
+        report("Template key prompt is unavailable.");
+        return "";
+      }
+    };
+    const selectDraftKey = (key) => {
+      selectedKey = key;
+      pendingPaste = null;
+      pasteOpen = false;
+      reportExcel("");
+      renderActive();
+    };
+    const addTemplateKey = (suggestedKey, definition) => {
+      const key = askForKey(suggestedKey);
+      if (!key) return;
+      if (Object.prototype.hasOwnProperty.call(draft.templates, key)) {
+        report(`Template key "${key}" already exists.`);
+        return;
+      }
+      setDefinition(key, definition);
+      selectDraftKey(key);
+    };
     const replaceRanges = (definition, ranges) => {
       const next = cloneDefinition(definition);
       const nextRanges = clone(ranges) || {};
@@ -32229,12 +32154,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           select.value = selectedKey;
           return;
         }
-        selectedKey = select.value;
-        pendingPaste = null;
-        pasteOpen = false;
-        reportExcel("");
-        showSelectedErrors();
-        renderActive();
+        selectDraftKey(select.value);
       });
       keyField.append(keyLabel, select);
       topbar.appendChild(keyField);
@@ -32268,10 +32188,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         let key = "NEW_TEMPLATE";
         let index = 1;
         while (Object.prototype.hasOwnProperty.call(draft.templates, key)) { index += 1; key = "NEW_TEMPLATE_" + index; }
-        setDefinition(key, {});
-        selectedKey = key;
-        report("");
-        renderActive();
+        addTemplateKey(key, {});
       }));
       actions.appendChild(button("Clone Key", () => {
         const definition = currentDefinition();
@@ -32279,22 +32196,23 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         let key = selectedKey + "_COPY";
         let index = 1;
         while (Object.prototype.hasOwnProperty.call(draft.templates, key)) { index += 1; key = selectedKey + "_COPY_" + index; }
-        setDefinition(key, definition);
-        selectedKey = key;
-        report("");
-        renderActive();
+        addTemplateKey(key, definition);
       }));
-      actions.appendChild(button("Delete Key", () => {
+      const deleteKeyButton = button("Delete Key", () => {
         const keys = Object.keys(draft.templates);
         if (keys.length <= 1) { report("At least one template key is required."); return; }
         if (!confirm("Delete template key \"" + selectedKey + "\"?")) return;
         delete draft.templates[selectedKey];
         buffers.delete(selectedKey);
         invalid.delete(selectedKey);
-        selectedKey = Object.keys(draft.templates)[0] || "DEFAULT";
-        report("");
-        renderActive();
-      }, "danger-lite"));
+        selectDraftKey(Object.keys(draft.templates)[0] || "DEFAULT");
+      }, "danger-lite");
+      if (defaultTemplateKeys.has(selectedKey)) {
+        deleteKeyButton.disabled = true;
+        deleteKeyButton.title = "Built-in template keys are restored on Apply; edit or clone this key instead.";
+        deleteKeyButton.setAttribute("aria-label", "Delete Key unavailable for built-in template");
+      }
+      actions.appendChild(deleteKeyButton);
       topbar.appendChild(actions);
       root.appendChild(topbar);
 
@@ -32363,6 +32281,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           } catch (reason) {
             pendingPaste = null;
             reportExcel("");
+            renderActive();
             report(reason && reason.message ? reason.message : "Paste from Excel failed.");
           }
         });
@@ -32666,8 +32585,20 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       next.nameTemplatesText = editor.value;
     }
 
-    state.settings = normalizeSettings(next);
-    saveSettings(state.settings);
+    const normalized = normalizeSettings(next);
+    if (!saveSettings(normalized)) {
+      if (els.settingsNameTemplatesError) {
+        els.settingsNameTemplatesError.textContent = "Could not save description settings in browser storage.";
+      }
+      return false;
+    }
+    if (els.settingsNameTemplatesError) {
+      els.settingsNameTemplatesError.textContent = "";
+    }
+    if (els.settingsNameTemplates) {
+      els.settingsNameTemplates.removeAttribute("aria-invalid");
+    }
+    state.settings = normalized;
     refreshRightPanelAfterStateChange();
     return true;
   }
@@ -32675,13 +32606,20 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
 
   function resetSettingsToDefault() {
-    state.settings = normalizeSettings({
+    const next = normalizeSettings({
       ...DEFAULT_SETTINGS,
       declFilterTypes: state.settings?.declFilterTypes
     });
-    saveSettings(state.settings);
+    if (!saveSettings(next)) {
+      if (els.settingsNameTemplatesError) {
+        els.settingsNameTemplatesError.textContent = "Could not save description settings in browser storage.";
+      }
+      return false;
+    }
+    state.settings = next;
     renderSettingsModalUi();
     refreshRightPanelAfterStateChange();
+    return true;
   }
 
 

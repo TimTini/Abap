@@ -6,13 +6,18 @@
     throw new Error("Viewer service registry is unavailable for templateExcel.");
   }
 
+  const parseRange = runtime.requireServiceMethod("runtimeState", "parseRangeKey");
+  const isOption = runtime.requireServiceMethod("runtimeState", "isTemplateOptionConfigKey");
+  const checkTemplateGridSize = runtime.requireServiceMethod("runtimeState", "checkTemplateGridSize");
+  const buildTemplateCellStyle = runtime.requireServiceMethod("template", "buildTemplateCellStyle");
+  const applyTemplateInlineStyles = runtime.requireServiceMethod("template", "applyTemplateInlineStyles");
   const LIMITS = Object.freeze({
     htmlChars: 2000000,
     styleChars: 250000,
     cssRules: 5000,
     rows: 500,
     columns: 200,
-    cells: 20000
+    cells: runtime.constants.TEMPLATE_GRID_MAX_CELLS
   });
   const SUPPORTED_CSS = new Set([
     "background", "background-color", "color", "font", "font-family", "font-size",
@@ -32,10 +37,6 @@
     return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   }
 
-  function columnToNumber(label) {
-    return String(label || "").toUpperCase().split("").reduce((value, char) => (value * 26) + char.charCodeAt(0) - 64, 0);
-  }
-
   function numberToColumn(value) {
     let current = Math.max(1, Number(value) || 1);
     let result = "";
@@ -47,60 +48,38 @@
     return result;
   }
 
-  function parseRange(rangeKey) {
-    const parts = String(rangeKey || "").trim().toUpperCase().split(":");
-    const parseCell = (value) => {
-      const match = /^([A-Z]+)([1-9][0-9]*)$/.exec(value || "");
-      if (!match) throw new Error(`Invalid template range: ${rangeKey}`);
-      return { row: Number(match[2]), col: columnToNumber(match[1]) };
-    };
-    const start = parseCell(parts[0]);
-    const end = parseCell(parts[1] || parts[0]);
-    return {
-      r1: Math.min(start.row, end.row),
-      c1: Math.min(start.col, end.col),
-      r2: Math.max(start.row, end.row),
-      c2: Math.max(start.col, end.col)
-    };
-  }
-
   function makeRange(r1, c1, r2, c2) {
     const start = `${numberToColumn(c1)}${r1}`;
     const end = `${numberToColumn(c2)}${r2}`;
     return start === end ? start : `${start}:${end}`;
   }
 
-  function unwrapDefinition(definition) {
-    const source = definition && typeof definition === "object" ? definition : {};
-    const ranges = source.ranges && typeof source.ranges === "object" ? source.ranges : source;
-    return { ranges, options: clone(source._options || source.options || {}) };
-  }
-
   function buildGrid(definition) {
-    const { ranges } = unwrapDefinition(definition);
+    const ranges = definition?.ranges || definition || {};
     let rows = 1;
     let columns = 1;
     Object.keys(ranges).forEach((key) => {
-      if (key === "_options" || key === "options") return;
+      if (isOption(key)) return;
       const range = parseRange(key);
       rows = Math.max(rows, range.r2);
       columns = Math.max(columns, range.c2);
     });
-    const matrix = Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, col) => ({
-      row: row + 1, col: col + 1, text: "", config: {}, hasStyleRange: false, hidden: false, rowspan: 1, colspan: 1,
-      range: { r1: row + 1, c1: col + 1, r2: row + 1, c2: col + 1 }
+    checkTemplateGridSize(rows, columns);
+    const matrix = Array.from({ length: rows }, () => Array.from({ length: columns }, () => ({
+      text: "", style: {}, hidden: false, rowspan: 1, colspan: 1
     })));
     Object.entries(ranges).forEach(([key, raw]) => {
-      if (key === "_options" || key === "options") return;
+      if (isOption(key)) return;
       const range = parseRange(key);
-      const config = raw && typeof raw === "object" ? clone(raw) : { text: String(raw || "") };
-      const hasStyle = Object.keys(config).some((field) => field !== "text");
+      const config = raw && typeof raw === "object" ? raw : { text: String(raw || "") };
       for (let row = range.r1; row <= range.r2; row += 1) {
         for (let col = range.c1; col <= range.c2; col += 1) {
           const cell = matrix[row - 1][col - 1];
-          cell.config = { ...cell.config, ...config };
-          if (hasStyle || !cell.hasStyleRange) cell.range = range;
-          if (hasStyle) cell.hasStyleRange = true;
+          Object.assign(cell.style, buildTemplateCellStyle(config, {
+            isTop: row === range.r1, isBottom: row === range.r2,
+            isLeft: col === range.c1, isRight: col === range.c2,
+            isMergeAnchor: config.merge === true && row === range.r1 && col === range.c1
+          }));
         }
       }
       const anchor = matrix[range.r1 - 1][range.c1 - 1];
@@ -118,36 +97,6 @@
     return { matrix, rows, columns };
   }
 
-  function applyClipboardStyle(cellElement, cell) {
-    const config = cell.config || {};
-    if (config.background) cellElement.style.backgroundColor = config.background;
-    if (config["font color"]) cellElement.style.color = config["font color"];
-    const font = String(config["font family"] || config.font || "").trim();
-    if (font && font.toLowerCase() !== "default") cellElement.style.fontFamily = font;
-    if (Number(config["font size"]) > 0) cellElement.style.fontSize = `${Number(config["font size"])}pt`;
-    if (config.bold === true) cellElement.style.fontWeight = "700";
-    if (config.italic === true) cellElement.style.fontStyle = "italic";
-    if (config.underline === true) cellElement.style.textDecoration = "underline";
-    if (config.align) cellElement.style.textAlign = config.align;
-    if (config.valign) cellElement.style.verticalAlign = config.valign;
-    if (config.wrap === true) cellElement.style.whiteSpace = "pre-wrap";
-    if (config.wrap === false) cellElement.style.whiteSpace = "nowrap";
-    cellElement.style.border = "none";
-    if (config.border === "outside-thin") {
-      const range = cell.range;
-      const line = "0.5pt solid #000000";
-      if (config.merge === true) {
-        cellElement.style.border = line;
-      } else {
-        if (cell.row === range.r1) cellElement.style.borderTop = line;
-        if (cell.col === range.c2) cellElement.style.borderRight = line;
-        if (cell.row === range.r2) cellElement.style.borderBottom = line;
-        if (cell.col === range.c1) cellElement.style.borderLeft = line;
-      }
-    }
-    cellElement.style.setProperty("mso-number-format", "\\@");
-  }
-
   function buildClipboardPayload(templateKey, definition) {
     const model = buildGrid(definition);
     const table = document.createElement("table");
@@ -162,13 +111,15 @@
         td.textContent = cell.text;
         if (cell.rowspan > 1) td.rowSpan = cell.rowspan;
         if (cell.colspan > 1) td.colSpan = cell.colspan;
-        applyClipboardStyle(td, cell);
+        td.style.border = "none";
+        applyTemplateInlineStyles(td, cell.style);
+        td.style.setProperty("mso-number-format", "\\@");
         tr.appendChild(td);
       });
       body.appendChild(tr);
     });
     table.appendChild(body);
-    const quote = (value) => /[\t\n"]/.test(value) ? `"${value.replace(/"/g, "\"\"")}"` : value;
+    const quote = (value) => /[\t\r\n"]/.test(value) ? `"${value.replace(/"/g, "\"\"")}"` : value;
     const text = model.matrix.map((row) => row.map((cell) => quote(cell.hidden ? "" : cell.text)).join("\t")).join("\r\n");
     return { html: table.outerHTML, text, stats: { rows: model.rows, cols: model.columns } };
   }
@@ -476,19 +427,20 @@
         while (occupied.has(`${row}:${col}`)) col += 1;
         cells += 1;
         if (cells > LIMITS.cells) throw new Error(`Excel table exceeds ${LIMITS.cells} cells.`);
-        const rowspan = Math.max(1, Number(cell.getAttribute("rowspan")) || 1);
-        const colspan = Math.max(1, Number(cell.getAttribute("colspan")) || 1);
+        const rowspan = Math.max(1, cell.rowSpan);
+        const colspan = cell.colSpan;
         const ignoredColspan = colspan > 1 && /(?:^|;)\s*mso-ignore\s*:\s*colspan/i.test(cell.getAttribute("style") || "");
         const range = { r1: row, c1: col, r2: row + rowspan - 1, c2: col + colspan - 1 };
         if (range.r2 > LIMITS.rows || range.c2 > LIMITS.columns) throw new Error(`Excel table exceeds ${LIMITS.rows} rows × ${LIMITS.columns} columns.`);
+        rows = Math.max(rows, range.r2);
+        cols = Math.max(cols, range.c2);
+        checkTemplateGridSize(rows, cols);
         for (let r = range.r1; r <= range.r2; r += 1) for (let c = range.c1; c <= range.c2; c += 1) occupied.add(`${r}:${c}`);
         const style = styleForCell(cell, rules);
         const config = { text: extractText(cell), ...styleToConfig(cell, style, unsupported) };
         if (rowspan > 1 || (colspan > 1 && !ignoredColspan)) config.merge = true;
         records.push({ range, config });
         setBorderEdges(borderGrid, range, visibleBorders(style));
-        rows = Math.max(rows, range.r2);
-        cols = Math.max(cols, range.c2);
         col = range.c2 + 1;
       });
     });
@@ -520,21 +472,31 @@
 
   function parseTsv(text, options) {
     if (!text) throw new Error("Clipboard has no HTML or text.");
-    const rows = String(text).replace(/\r\n?/g, "\n").split("\n").map((row) => row.split("\t"));
-    if (rows.length > LIMITS.rows) throw new Error(`TSV exceeds ${LIMITS.rows} rows.`);
+    const input = text.replace(/\r\n?/g, "\n");
+    const field = /"((?:[^"]|"")*)"(?=\t|\n|$)|([^\t\n]*)/y;
     const ranges = {};
-    let cols = 0;
-    rows.forEach((row, rowIndex) => {
-      cols = Math.max(cols, row.length);
-      if (cols > LIMITS.columns || rows.length * cols > LIMITS.cells) throw new Error("TSV exceeds the safe table size.");
-      row.forEach((value, colIndex) => {
-        ranges[makeRange(rowIndex + 1, colIndex + 1, rowIndex + 1, colIndex + 1)] = { text: value };
-      });
-    });
+    let row = 1;
+    let col = 1;
+    let cols = 1;
+    while (true) {
+      const match = field.exec(input);
+      cols = Math.max(cols, col);
+      if (row > LIMITS.rows || cols > LIMITS.columns) throw new Error("TSV exceeds the safe table size.");
+      checkTemplateGridSize(row, cols);
+      const value = match[1] === undefined ? match[2] : match[1].replace(/""/g, '"');
+      ranges[makeRange(row, col, row, col)] = { text: value };
+      if (field.lastIndex === input.length) break;
+      if (input[field.lastIndex++] === "\n") {
+        row += 1;
+        col = 1;
+      } else {
+        col += 1;
+      }
+    }
     return {
       source: "tsv", ranges, options: clone(options || {}),
       warnings: ["Clipboard only contains TSV: text was imported, but format, merge, and border were lost."],
-      stats: { rows: rows.length, cols, ranges: Object.keys(ranges).length, merged: 0 }
+      stats: { rows: row, cols, ranges: Object.keys(ranges).length, merged: 0 }
     };
   }
 

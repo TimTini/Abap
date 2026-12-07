@@ -308,6 +308,51 @@ async function assertWholeStructTraceKeepsLeafRootsIndependent() {
 defineFocusedTest(test, "viewer data catalog contract", ["data-catalog"], async (t) => {
 assertViewerFixtureDirectoriesStayInSync();
 
+  await t.test("description edit keeps draft on quota failure and retries save/clear", async () => {
+    const dom = await renderFixture("DATA lv TYPE string.");
+    const { window } = dom;
+    try {
+      const { els, state, constants } = window.AbapViewerRuntime;
+      els.rightTabDescBtn.click();
+      await waitForViewerUi(window);
+      const row = findDataDeclRow(findDataDeclGroup(els, "GLOBAL"), "lv");
+      const key = row.dataset.declKey;
+      row.querySelector('[data-action="edit-description"]').click();
+      els.editDesc.value = "Quota retry marker";
+
+      const storageKey = constants.DESC_STORAGE_KEY_V2;
+      const storageProto = window.Storage.prototype;
+      const setItem = storageProto.setItem;
+      storageProto.setItem = function (keyName, value) {
+        if (keyName === storageKey) {
+          throw new window.DOMException("Storage full", "QuotaExceededError");
+        }
+        return setItem.call(this, keyName, value);
+      };
+      try {
+        els.editSaveBtn.click();
+        assert.strictEqual(els.editModal.hidden, false, "Quota failure must keep the edit modal open.");
+        assert.strictEqual(state.descOverrides[key], undefined, "Quota failure must not update runtime state.");
+        assert.strictEqual(els.editDesc.value, "Quota retry marker", "The failed draft must remain editable.");
+        assert.match(els.editError.textContent, /browser storage is unavailable or full/i);
+      } finally {
+        storageProto.setItem = setItem;
+      }
+
+      els.editSaveBtn.click();
+      assert.strictEqual(els.editModal.hidden, true, "A retry after storage recovery must close the modal.");
+      assert.strictEqual(state.descOverrides[key], "Quota retry marker");
+      assert.strictEqual(JSON.parse(window.localStorage.getItem(storageKey))[key], "Quota retry marker");
+
+      row.querySelector('[data-action="edit-description"]').click();
+      els.editClearBtn.click();
+      assert.strictEqual(state.descOverrides[key], undefined, "Clear must delete the override from runtime state.");
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(JSON.parse(window.localStorage.getItem(storageKey)), key), false);
+    } finally {
+      dom.window.close();
+    }
+  });
+
   await t.test("nested method and function calls share the source field in Data and Template", async () => {
     const source = [
       "TYPES: BEGIN OF ty_mail,",

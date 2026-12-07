@@ -33,9 +33,9 @@ Nếu Viewer đã mở từ trước khi cập nhật, nhấn `Ctrl+F5` để n�
 8. Click vùng có nội dung **Click here, then press Ctrl+V**, sau đó nhấn `Ctrl+V`.
 9. Kiểm tra kích thước bảng, số range, số merge và các cảnh báo trong preview.
 10. Bấm **Replace selected key** để thay ranges trong bản nháp của modal.
-11. Bấm **Apply** để lưu Template Editor vào Viewer.
+11. Bấm **Apply** để lưu các template đã sửa.
 
-Bấm nút đóng của trang **Template Editor** trước bước 11 sẽ bỏ bản nháp vừa import; `localStorage` chỉ được cập nhật khi bấm **Apply**.
+Bấm **Back** trước bước 11 sẽ bỏ bản nháp vừa nhập.
 
 ## Format được hỗ trợ
 
@@ -66,7 +66,7 @@ Sau khi paste vào `.template-excel-paste-zone`, kiểm tra panel **Paste Excel 
 
 Với template mẫu `READ_TABLE`, kiểm tra tự động hiện dùng bảng 4 hàng × 80 cột và xác nhận đủ 12 border range sau vòng Copy → Excel → Copy → Paste.
 
-Từ thư mục `F:\MyGitProject\Abap`, chạy:
+Chạy các lệnh sau từ thư mục gốc của repo.
 
 ```powershell
 node tests/run.js viewer --focus template-excel-roundtrip
@@ -115,6 +115,6 @@ Giảm vùng Excel xuống tối đa 500 hàng × 200 cột và không quá 20.0
 ## Link nguồn
 
 - [Mã nguồn Excel round-trip](../viewer/app/template/00-excel-roundtrip.js) — codec clipboard HTML/TSV, border reconstruction và giới hạn import.
-- [Template Editor](../viewer/app/template/01-path-resolver.js) — panel paste, preview, Replace và Apply.
+- [Template Editor](../viewer/app/template/02-form-editor.js) — panel paste, preview, Replace và Apply.
 - [Regression test](../tests/viewer-contracts.template.test.js) — các trường hợp placeholder, CSS Excel, merge và shared border edges.
 - [GitHub repository](https://github.com/TimTini/Abap) — lịch sử commit và mã nguồn đã đồng bộ.

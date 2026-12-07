@@ -1187,6 +1187,32 @@ assertViewerFixtureDirectoriesStayInSync();
     }
   });
 
+  await t.test("header-like REPORT options do not become program buckets", async () => {
+    const dom = await renderFixture("REPORT LINE-SIZE 80.\nDATA gv_same TYPE i.");
+    try {
+      const { els, state } = dom.window.AbapViewerRuntime;
+      for (const header of [
+        "REPORT LINE-SIZE 80.",
+        "REPORT MESSAGE-ID zmsg.",
+        "REPORT USING DATABASE dbtab.",
+        "PROGRAM USING DATABASE dbtab."
+      ]) {
+        els.inputText.value = `${header}\nDATA gv_same TYPE i.`;
+        els.parseBtn.click();
+        assert.strictEqual(state.activeProgramName, "", header);
+      }
+
+      els.inputText.value = JSON.stringify({
+        file: "input.abap",
+        objects: [{ objectType: "REPORT", raw: "REPORT zjson." }]
+      });
+      els.parseBtn.click();
+      assert.strictEqual(state.activeProgramName, "ZJSON");
+    } finally {
+      dom.window.close();
+    }
+  });
+
   await t.test("name template text preserves comments, hashes and removed rules", async () => {
     const dom = await renderFixture("DATA gzq_amount TYPE i.");
     try {
@@ -1213,6 +1239,66 @@ assertViewerFixtureDirectoriesStayInSync();
       assert.strictEqual(els.settingsNameTemplates.value, text);
     } finally {
       dom.window.close();
+    }
+  });
+
+  await t.test("settings quota failures keep Data and Settings state aligned", async () => {
+    const dom = await renderFixture("DATA gv_amount TYPE i.");
+    const { window } = dom;
+    try {
+      const { els, state, constants } = window.AbapViewerRuntime;
+      const { localStorage } = window;
+      const beforeSettings = cloneTestJson(state.settings);
+      const beforeStored = localStorage.getItem(constants.SETTINGS_STORAGE_KEY_V1);
+      const originalSetItem = localStorage.setItem;
+      const failStorage = () => Object.defineProperty(localStorage, "setItem", {
+        configurable: true,
+        value() {
+          throw new Error("quota");
+        }
+      });
+      const restoreStorage = () => Object.defineProperty(localStorage, "setItem", {
+        configurable: true,
+        value: originalSetItem
+      });
+      failStorage();
+
+      try {
+        els.rightTabDescBtn.click();
+        els.declDescFilterBtn.click();
+        const dataFilterModal = Array.from(window.document.querySelectorAll(".modal"))
+          .find((modal) => String(modal.textContent || "").includes("Data Filter"));
+        const dataInput = dataFilterModal.querySelector('input[type="checkbox"][value="DATA"]');
+        assert(dataInput.checked, "Expected DATA to be enabled before the failed filter save.");
+        dataInput.click();
+        assert.deepStrictEqual(cloneTestJson(state.settings), beforeSettings);
+        assert.strictEqual(localStorage.getItem(constants.SETTINGS_STORAGE_KEY_V1), beforeStored);
+        const filterError = dataFilterModal.querySelector('[role="alert"]');
+        assert.match(filterError.textContent, /Could not save Data filter settings/);
+        restoreStorage();
+        dataInput.click();
+        assert(!filterError.textContent, "Expected a successful Data filter retry to clear its error.");
+        dataFilterModal.querySelector(".modal-header button").click();
+
+        const afterFilterSettings = cloneTestJson(state.settings);
+        const afterFilterStored = localStorage.getItem(constants.SETTINGS_STORAGE_KEY_V1);
+        failStorage();
+        els.settingsBtn.click();
+        els.settingsNormalizeDesc.checked = !afterFilterSettings.normalizeDeclDesc;
+        els.settingsSaveBtn.click();
+        assert.strictEqual(els.settingsModal.hidden, false);
+        assert.deepStrictEqual(cloneTestJson(state.settings), afterFilterSettings);
+        assert.strictEqual(localStorage.getItem(constants.SETTINGS_STORAGE_KEY_V1), afterFilterStored);
+        assert.match(els.settingsNameTemplatesError.textContent, /Could not save description settings/);
+        restoreStorage();
+        els.settingsSaveBtn.click();
+        assert.strictEqual(els.settingsModal.hidden, true);
+        assert(!els.settingsNameTemplatesError.textContent, "Expected a successful Settings retry to clear its error.");
+      } finally {
+        restoreStorage();
+      }
+    } finally {
+      window.close();
     }
   });
 

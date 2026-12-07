@@ -2891,10 +2891,12 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
         border: "outside-thin",
         font: "MS PGothic"
       },
-      A1: { text: "{rows.keyword}" }
+      A1: { text: "{rows.keyword}", italic: true, "font color": "đen", valign: "center" }
     });
     const doc = new dom.window.DOMParser().parseFromString(payload.html, "text/html");
     const firstCellStyle = doc.querySelector("td").style;
+    assert.strictEqual(firstCellStyle.color, "rgb(0, 0, 0)");
+    assert.strictEqual(firstCellStyle.verticalAlign, "middle");
     assert.notStrictEqual(firstCellStyle.borderTopStyle, "none");
     assert.notStrictEqual(firstCellStyle.borderBottomStyle, "none");
     assert.notStrictEqual(firstCellStyle.borderLeftStyle, "none");
@@ -2976,6 +2978,39 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
     assert.deepStrictEqual(Array.from(parsed.warnings), []);
   });
 
+  await t.test("JSON validation and Excel share the grid contract", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    const { runtimeState, templateExcel } = dom.window.AbapViewerRuntime.services;
+    const check = (definition) => runtimeState.validateTemplateConfig({ version: 1, templates: { WRITE: definition } });
+    const flat = { A1: { text: "ok" }, squareCells: false };
+    assert(check(flat).valid);
+    assert.strictEqual(templateExcel.buildClipboardPayload("WRITE", flat).text, "ok");
+    const text = 'first\nsecond\t"quoted"';
+    const clipboard = templateExcel.buildClipboardPayload("WRITE", { A1: { text }, B1: { text: "end" } });
+    const pasted = templateExcel.parseClipboardPayload({ text: clipboard.text });
+    assert.strictEqual(pasted.ranges.A1.text, text);
+    assert.strictEqual(pasted.ranges.B1.text, "end");
+    assert.strictEqual(pasted.stats.rows, 1);
+    for (const range of ["A1:", ":B2", "A1::B2"]) {
+      assert.strictEqual(check({ [range]: {} }).valid, false, range);
+    }
+    const sparse = { A500: {}, AX1: {} };
+    assert.strictEqual(check(sparse).valid, false);
+    const stored = { version: 1, templates: { WRITE: sparse, CUSTOM: flat } };
+    dom.window.localStorage.setItem(dom.window.AbapViewerRuntime.constants.TEMPLATE_CONFIG_STORAGE_KEY_V1, JSON.stringify(stored));
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(runtimeState.loadTemplateConfig())), stored);
+    assert.throws(() => templateExcel.buildClipboardPayload("WRITE", sparse), /20000/);
+    assert.throws(() => templateExcel.parseClipboardPayload({
+      html: '<table><tr><td rowspan="500" colspan="50">x</td></tr></table>'
+    }), /20000/);
+    const fractionalSpan = templateExcel.parseClipboardPayload({
+      html: '<table><tr><td colspan="2.5">x</td></tr></table>'
+    });
+    assert.strictEqual(fractionalSpan.stats.cols, 2);
+    assert(check({ ranges: fractionalSpan.ranges }).valid);
+    dom.window.close();
+  });
+
   await t.test("oversized clipboard is rejected before draft import", async () => {
     const dom = await renderFixture("WRITE 'X'.");
     const service = dom.window.AbapViewerRuntime.services.templateExcel;
@@ -3028,6 +3063,66 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
     }
   });
 
+  await t.test("Template Editor validates unedited saved styles before Apply", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    const { window } = dom;
+    try {
+      const runtime = window.AbapViewerRuntime;
+      const key = Object.keys(runtime.state.templateConfig.templates)[0];
+      runtime.state.templateConfig.templates[key] = { A1: { background: "#zzzzzz" } };
+      runtime.services.template.openTemplateConfigModal();
+      await waitForViewerUi(window);
+      const page = Array.from(window.document.querySelectorAll(".template-dynamic-page"))
+        .find((node) => String(node.textContent || "").includes("Template Editor"));
+      assert(page, "Expected Template Editor page.");
+      Array.from(page.querySelectorAll("button"))
+        .find((button) => button.textContent.trim() === "Apply")
+        .click();
+      assert(page.isConnected, "Invalid saved styles must keep the editor open.");
+      assert.match(page.querySelector(".template-error").textContent, /color|background/i);
+      const editor = page.querySelector(".template-builder-textarea");
+      editor.value = JSON.stringify({ A1: { "font size": 0 } });
+      editor.dispatchEvent(new window.Event("input", { bubbles: true }));
+      Array.from(page.querySelectorAll("button"))
+        .find((button) => button.textContent.trim() === "Apply")
+        .click();
+      assert.match(page.querySelector(".template-error").textContent, /positive number/i);
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  await t.test("Template Editor names added and cloned keys and protects built-ins", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    const { window } = dom;
+    try {
+      const runtime = window.AbapViewerRuntime;
+      runtime.services.template.openTemplateConfigModal();
+      await waitForViewerUi(window);
+      const page = Array.from(window.document.querySelectorAll(".template-dynamic-page"))
+        .find((node) => String(node.textContent || "").includes("Template Editor"));
+      assert(page, "Expected Template Editor page.");
+      const select = () => page.querySelector(".template-builder-key-field select");
+      const button = (label) => Array.from(page.querySelectorAll("button"))
+        .find((item) => item.textContent.trim() === label);
+      select().value = "WRITE";
+      select().dispatchEvent(new window.Event("change", { bubbles: true }));
+      const builtInDelete = button("Delete Key");
+      assert(builtInDelete.disabled, "Built-in keys must not expose a delete action that Apply will undo.");
+      assert.match(builtInDelete.title, /restored on Apply/i);
+
+      const prompts = ["missing-type", "missing-type-copy"];
+      window.prompt = () => prompts.shift();
+      button("Add Key").click();
+      assert.strictEqual(select().value, "MISSING-TYPE");
+      button("Clone Key").click();
+      assert.strictEqual(select().value, "MISSING-TYPE-COPY");
+      assert.strictEqual(button("Delete Key").disabled, false, "Custom keys must remain deletable.");
+    } finally {
+      dom.window.close();
+    }
+  });
+
   await t.test("Template Editor exposes staged Excel actions", async () => {
     const dom = await renderFixture("WRITE 'X'.");
     const { window } = dom;
@@ -3067,5 +3162,43 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
     const stored = window.AbapViewerRuntime.state.templateConfig.templates.READ_TABLE;
     assert.deepStrictEqual(JSON.parse(JSON.stringify(stored)), original);
     dom.window.close();
+  });
+
+  await t.test("Template Editor clears a staged Excel preview after a later paste fails", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    const { window } = dom;
+    try {
+      window.AbapViewerRuntime.services.template.openTemplateConfigModal();
+      await waitForViewerUi(window);
+      const page = Array.from(window.document.querySelectorAll(".template-dynamic-page"))
+        .find((node) => String(node.textContent || "").includes("Template Editor"));
+      assert(page, "Expected Template Editor page.");
+      const pasteButton = () => Array.from(page.querySelectorAll("button"))
+        .find((button) => button.textContent.trim() === "Paste from Excel");
+      const paste = (html, text = "") => {
+        const event = new window.Event("paste", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "clipboardData", {
+          value: { getData: (type) => type === "text/html" ? html : text }
+        });
+        page.querySelector(".template-excel-paste-zone").dispatchEvent(event);
+      };
+
+      pasteButton().click();
+      paste("<table><tr><td>First preview</td></tr></table>");
+      assert(page.querySelector(".template-excel-import-preview"), "Expected the first Excel paste to create a preview.");
+      assert(Array.from(page.querySelectorAll("button")).some((button) => button.textContent.trim() === "Replace selected key"));
+
+      paste("", "");
+      assert.strictEqual(page.querySelector(".template-excel-import-preview"), null, "A failed second paste must remove the stale preview.");
+      assert.strictEqual(
+        Array.from(page.querySelectorAll("button")).some((button) => button.textContent.trim() === "Replace selected key"),
+        false,
+        "A failed second paste must remove the stale Replace action."
+      );
+      assert.match(page.querySelector(".template-error").textContent, /no HTML or text/i);
+      assert(page.querySelector(".template-excel-paste-zone"), "The paste panel should remain available after the error.");
+    } finally {
+      dom.window.close();
+    }
   });
 });

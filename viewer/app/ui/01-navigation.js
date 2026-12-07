@@ -211,8 +211,20 @@
       next.nameTemplatesText = editor.value;
     }
 
-    state.settings = normalizeSettings(next);
-    saveSettings(state.settings);
+    const normalized = normalizeSettings(next);
+    if (!saveSettings(normalized)) {
+      if (els.settingsNameTemplatesError) {
+        els.settingsNameTemplatesError.textContent = "Could not save description settings in browser storage.";
+      }
+      return false;
+    }
+    if (els.settingsNameTemplatesError) {
+      els.settingsNameTemplatesError.textContent = "";
+    }
+    if (els.settingsNameTemplates) {
+      els.settingsNameTemplates.removeAttribute("aria-invalid");
+    }
+    state.settings = normalized;
     refreshRightPanelAfterStateChange();
     return true;
   }
@@ -220,13 +232,20 @@
 
 
   function resetSettingsToDefault() {
-    state.settings = normalizeSettings({
+    const next = normalizeSettings({
       ...DEFAULT_SETTINGS,
       declFilterTypes: state.settings?.declFilterTypes
     });
-    saveSettings(state.settings);
+    if (!saveSettings(next)) {
+      if (els.settingsNameTemplatesError) {
+        els.settingsNameTemplatesError.textContent = "Could not save description settings in browser storage.";
+      }
+      return false;
+    }
+    state.settings = next;
     renderSettingsModalUi();
     refreshRightPanelAfterStateChange();
+    return true;
   }
 
 

@@ -45,7 +45,9 @@
     const normalized = normalizePct(value);
     state.templateFormEditorPct = normalized;
     if (activeSplitController && typeof activeSplitController.apply === "function") activeSplitController.apply(normalized);
-    if (!options || options.save !== false) localStorage.setItem(storageKey, String(normalized));
+    if (!options || options.save !== false) {
+      try { localStorage.setItem(storageKey, String(normalized)); } catch { /* ignore unavailable preference storage */ }
+    }
     return normalized;
   }
 
@@ -170,6 +172,7 @@
     if (!draft.templates || typeof draft.templates !== "object" || Array.isArray(draft.templates)) draft.templates = {};
     if (!Object.keys(draft.templates).length) draft.templates.DEFAULT = {};
     let selectedKey = Object.keys(draft.templates)[0] || "DEFAULT";
+    const defaultTemplateKeys = new Set(Object.keys(getDefaultConfig()?.templates || {}));
     const buffers = new Map();
     const invalid = new Map();
     const colorProbe = document.createElement("span").style;
@@ -228,7 +231,8 @@
         if (!cell || typeof cell !== "object" || Array.isArray(cell)) return;
         if (Object.prototype.hasOwnProperty.call(cell, "font size")) {
           const raw = String(cell["font size"] === undefined || cell["font size"] === null ? "" : cell["font size"]).trim();
-          if (raw && !Number.isFinite(Number(raw))) errors.push("[" + key + "] " + rangeKey + ": Font size must be numeric.");
+          const numeric = Number(raw);
+          if (raw && (!Number.isFinite(numeric) || numeric <= 0)) errors.push("[" + key + "] " + rangeKey + ": Font size must be a positive number.");
         }
         ["background", "font color"].forEach((colorKey) => {
           if (!Object.prototype.hasOwnProperty.call(cell, colorKey)) return;
@@ -244,12 +248,12 @@
       if (invalid.has(selectedKey)) return [invalid.get(selectedKey)];
       const definition = draft.templates[selectedKey];
       const { errors } = validateConfig({ version: 1, templates: { [selectedKey]: definition } });
-      if (buffers.has(selectedKey)) errors.push(...styleErrors(selectedKey, definition));
+      errors.push(...styleErrors(selectedKey, definition));
       return errors;
     };
     const allErrors = () => {
       const errors = [...invalid.values(), ...validateConfig(draft).errors];
-      for (const key of buffers.keys()) {
+      for (const key of Object.keys(draft.templates)) {
         if (!invalid.has(key)) errors.push(...styleErrors(key, draft.templates[key]));
       }
       return errors;
@@ -484,6 +488,42 @@
     const currentDefinition = () => {
       return showSelectedErrors().length ? null : draft.templates[selectedKey];
     };
+    const askForKey = (fallback) => {
+      if (typeof window.prompt !== "function") {
+        report("Template key prompt is unavailable.");
+        return "";
+      }
+      try {
+        const value = window.prompt("Template key", fallback);
+        if (value === null) return "";
+        const key = String(value).trim().toUpperCase();
+        if (!/^[A-Z][A-Z0-9_-]*$/.test(key)) {
+          report("Template key must start with a letter and contain only letters, numbers, underscores, or hyphens.");
+          return "";
+        }
+        return key;
+      } catch {
+        report("Template key prompt is unavailable.");
+        return "";
+      }
+    };
+    const selectDraftKey = (key) => {
+      selectedKey = key;
+      pendingPaste = null;
+      pasteOpen = false;
+      reportExcel("");
+      renderActive();
+    };
+    const addTemplateKey = (suggestedKey, definition) => {
+      const key = askForKey(suggestedKey);
+      if (!key) return;
+      if (Object.prototype.hasOwnProperty.call(draft.templates, key)) {
+        report(`Template key "${key}" already exists.`);
+        return;
+      }
+      setDefinition(key, definition);
+      selectDraftKey(key);
+    };
     const replaceRanges = (definition, ranges) => {
       const next = cloneDefinition(definition);
       const nextRanges = clone(ranges) || {};
@@ -522,12 +562,7 @@
           select.value = selectedKey;
           return;
         }
-        selectedKey = select.value;
-        pendingPaste = null;
-        pasteOpen = false;
-        reportExcel("");
-        showSelectedErrors();
-        renderActive();
+        selectDraftKey(select.value);
       });
       keyField.append(keyLabel, select);
       topbar.appendChild(keyField);
@@ -561,10 +596,7 @@
         let key = "NEW_TEMPLATE";
         let index = 1;
         while (Object.prototype.hasOwnProperty.call(draft.templates, key)) { index += 1; key = "NEW_TEMPLATE_" + index; }
-        setDefinition(key, {});
-        selectedKey = key;
-        report("");
-        renderActive();
+        addTemplateKey(key, {});
       }));
       actions.appendChild(button("Clone Key", () => {
         const definition = currentDefinition();
@@ -572,22 +604,23 @@
         let key = selectedKey + "_COPY";
         let index = 1;
         while (Object.prototype.hasOwnProperty.call(draft.templates, key)) { index += 1; key = selectedKey + "_COPY_" + index; }
-        setDefinition(key, definition);
-        selectedKey = key;
-        report("");
-        renderActive();
+        addTemplateKey(key, definition);
       }));
-      actions.appendChild(button("Delete Key", () => {
+      const deleteKeyButton = button("Delete Key", () => {
         const keys = Object.keys(draft.templates);
         if (keys.length <= 1) { report("At least one template key is required."); return; }
         if (!confirm("Delete template key \"" + selectedKey + "\"?")) return;
         delete draft.templates[selectedKey];
         buffers.delete(selectedKey);
         invalid.delete(selectedKey);
-        selectedKey = Object.keys(draft.templates)[0] || "DEFAULT";
-        report("");
-        renderActive();
-      }, "danger-lite"));
+        selectDraftKey(Object.keys(draft.templates)[0] || "DEFAULT");
+      }, "danger-lite");
+      if (defaultTemplateKeys.has(selectedKey)) {
+        deleteKeyButton.disabled = true;
+        deleteKeyButton.title = "Built-in template keys are restored on Apply; edit or clone this key instead.";
+        deleteKeyButton.setAttribute("aria-label", "Delete Key unavailable for built-in template");
+      }
+      actions.appendChild(deleteKeyButton);
       topbar.appendChild(actions);
       root.appendChild(topbar);
 
@@ -656,6 +689,7 @@
           } catch (reason) {
             pendingPaste = null;
             reportExcel("");
+            renderActive();
             report(reason && reason.message ? reason.message : "Paste from Excel failed.");
           }
         });

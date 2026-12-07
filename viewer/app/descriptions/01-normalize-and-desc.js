@@ -682,6 +682,11 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     const options = document.createElement("div");
     options.className = "template-type-filter-options";
     panel.appendChild(options);
+    const error = document.createElement("div");
+    error.className = "template-error";
+    error.setAttribute("role", "alert");
+    error.setAttribute("aria-live", "polite");
+    panel.appendChild(error);
 
     const settings = state.settings || loadSettings();
     const inputs = DECL_TYPE_OPTIONS.map((type) => {
@@ -697,11 +702,20 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     });
     const applyTypes = (types) => {
       const selected = types.length ? types : DEFAULT_SETTINGS.declFilterTypes.slice();
+      const next = { ...(state.settings || settings), declFilterTypes: selected };
+      if (!saveSettings(next)) {
+        const persistedTypes = (state.settings || settings).declFilterTypes;
+        for (const input of inputs) {
+          input.checked = persistedTypes.includes(input.value);
+        }
+        error.textContent = "Could not save Data filter settings in browser storage.";
+        return;
+      }
+      error.textContent = "";
       for (const input of inputs) {
         input.checked = selected.includes(input.value);
       }
-      state.settings = { ...(state.settings || settings), declFilterTypes: selected };
-      saveSettings(state.settings);
+      state.settings = next;
       renderDeclDescPanelUi();
     };
     options.addEventListener("change", () => {
@@ -1657,6 +1671,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       ? { mode: "structField", context, decl, structDecl, structKey, itemKey, structValue, itemValue, skipNormalize }
       : { mode: "single", context, decl, key, initialValue, skipNormalize };
     els.editLabel.textContent = label ? String(label) : "";
+    if (els.editError) {
+      els.editError.textContent = "";
+    }
 
     const hintText = hint ? String(hint) : "";
     els.editHint.textContent = hintText;
@@ -1710,6 +1727,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     if (els.editSkipNormalize) {
       els.editSkipNormalize.checked = false;
     }
+    if (els.editError) {
+      els.editError.textContent = "";
+    }
     state.activeEdit = null;
   }
 
@@ -1752,7 +1772,11 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
   function submitEditModal(action) {
     const edit = state.activeEdit;
     if (!edit) return;
-    const save = () => { applyEditModal(action); closeEditModal(); };
+    const save = () => {
+      if (applyEditModal(action)) {
+        closeEditModal();
+      }
+    };
     if (action === "save") {
       const changes = [];
       const skipNormalize = els.editSkipNormalize.checked;
@@ -1774,15 +1798,16 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
 
   function applyEditModal(action) {
     if (!state.activeEdit) {
-      return;
+      return false;
     }
 
     const mode = state.activeEdit.mode === "structField" ? "structField" : "single";
     const skipNormalize = Boolean(els.editSkipNormalize && els.editSkipNormalize.checked);
+    const overrides = { ...state.descOverrides };
     if (mode === "single") {
       const key = state.activeEdit.key;
       if (!key) {
-        return;
+        return false;
       }
 
       const value = action === "clear" ? "" : String(els.editDesc.value || "");
@@ -1790,16 +1815,16 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       const stored = skipNormalize ? trimmed : stripDeclCategoryPrefix(trimmed);
 
       if (!stored) {
-        delete state.descOverrides[key];
+        delete overrides[key];
 
       } else {
-        state.descOverrides[key] = skipNormalize ? { text: stored, noNormalize: true } : stored;
+        overrides[key] = skipNormalize ? { text: stored, noNormalize: true } : stored;
       }
     } else {
       const structKey = state.activeEdit.structKey;
       const itemKey = state.activeEdit.itemKey;
       if (!structKey || !itemKey) {
-        return;
+        return false;
       }
 
       const structValue = action === "clear" ? "" : String((els.editStructDesc && els.editStructDesc.value) || "");
@@ -1810,18 +1835,28 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       const itemStored = skipNormalize ? itemTrimmed : stripDeclCategoryPrefix(itemTrimmed);
 
       if (action !== "clear" && structValue !== state.activeEdit.structValue) {
-        if (structStored) state.descOverrides[structKey] = structStored;
-        else delete state.descOverrides[structKey];
+        if (structStored) overrides[structKey] = structStored;
+        else delete overrides[structKey];
       }
 
       if (action === "clear" || itemValue !== state.activeEdit.itemValue || skipNormalize !== state.activeEdit.skipNormalize) {
-        if (itemStored) state.descOverrides[itemKey] = skipNormalize ? { text: itemStored, noNormalize: true } : itemStored;
-        else delete state.descOverrides[itemKey];
+        if (itemStored) overrides[itemKey] = skipNormalize ? { text: itemStored, noNormalize: true } : itemStored;
+        else delete overrides[itemKey];
       }
     }
 
-    saveDescOverrides();
+    if (!saveDescOverrides(overrides)) {
+      if (els.editError) {
+        els.editError.textContent = "Description save failed: browser storage is unavailable or full. Draft kept.";
+      }
+      return false;
+    }
+    state.descOverrides = overrides;
+    if (els.editError) {
+      els.editError.textContent = "";
+    }
     refreshRightPanelAfterStateChange();
+    return true;
   }
 
   function editDeclDesc(decl, context = decl) {

@@ -61,6 +61,7 @@ const els = {
     editStructDesc: document.getElementById("editStructDesc"),
     editItemDesc: document.getElementById("editItemDesc"),
     editSkipNormalize: document.getElementById("editSkipNormalize"),
+    editError: document.getElementById("editError"),
     editSaveBtn: document.getElementById("editSaveBtn"),
     editClearBtn: document.getElementById("editClearBtn"),
     editCancelBtn: document.getElementById("editCancelBtn"),
@@ -2524,6 +2525,8 @@ const els = {
     return /^(?:\/[A-Z0-9_]+\/)?[A-Z][A-Z0-9_]*$/.test(name) ? name : "";
   }
 
+  const HEADER_OPTION_ONLY_PATTERN = /^(?:NO\s+STANDARD\s+PAGE\s+HEADING|USING\s+DATABASE)\b/i;
+
   function getProgramNameFromData(data) {
     const objects = Array.isArray(data && data.objects) ? data.objects : [];
     const headerTypes = new Set([
@@ -2537,10 +2540,11 @@ const els = {
       }
       const body = getFirstValueFromValues(object.values, "raw")
         || String(object.raw || "").replace(/^\s*\S+\s*/, "");
-      if (type === "REPORT" && /^NO\s+STANDARD\s+PAGE\s+HEADING\b/i.test(body)) {
+      if ((type === "REPORT" || type === "PROGRAM") && HEADER_OPTION_ONLY_PATTERN.test(body.trim())) {
         continue;
       }
-      const normalized = normalizeProgramName(body.trim().split(/[\s.]/, 1)[0]);
+      const firstToken = body.trim().split(/[\s.]/, 1)[0].toUpperCase();
+      const normalized = normalizeProgramName(firstToken);
       if (normalized) {
         return normalized;
       }
@@ -2732,8 +2736,9 @@ const els = {
     const hadPreviousDefaults = (!migrationDone && matches(previousDefaults))
       || (addFunctionFilter && (matches(priorFunctionDefaults) || (!migrationDone && matches(priorFunctionDefaults.filter(type => type !== "TABLES")))));
     if (hadPreviousDefaults) {
-      settings.declFilterTypes = DEFAULT_SETTINGS.declFilterTypes.slice();
-      saveSettings(settings);
+      const declFilterTypes = DEFAULT_SETTINGS.declFilterTypes.slice();
+      if (!saveSettings({ ...settings, declFilterTypes })) return settings;
+      settings.declFilterTypes = declFilterTypes;
     }
     try {
       localStorage.setItem(TABLES_FILTER_MIGRATION_STORAGE_KEY, "1");
@@ -2747,8 +2752,9 @@ const els = {
   function saveSettings(settings) {
     try {
       localStorage.setItem(SETTINGS_STORAGE_KEY_V1, JSON.stringify(settings || {}));
+      return true;
     } catch {
-      // ignore
+      return false;
     }
   }
 
@@ -2841,6 +2847,7 @@ const els = {
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
       .replace(/\s+/g, " ");
   }
 
@@ -2872,8 +2879,8 @@ const els = {
       throw new Error("Range key is empty.");
     }
 
-    const parts = raw.split(":").map((item) => item.trim()).filter(Boolean);
-    if (!parts.length || parts.length > 2) {
+    const parts = raw.split(":").map((item) => item.trim());
+    if (parts.includes("") || parts.length > 2) {
       throw new Error(`Invalid range "${rangeKey}". Expected A1 or A1:B2.`);
     }
 
@@ -2917,7 +2924,15 @@ const els = {
     );
   }
 
-  function validateTemplateConfig(config) {
+  const TEMPLATE_GRID_MAX_CELLS = 20000;
+
+  function checkTemplateGridSize(rows, columns) {
+    if (rows * columns > TEMPLATE_GRID_MAX_CELLS) {
+      throw new Error(`Template grid exceeds ${TEMPLATE_GRID_MAX_CELLS} cells (${rows} rows × ${columns} columns).`);
+    }
+  }
+
+  function validateTemplateConfig(config, { checkGrid = true } = {}) {
     const errors = [];
     if (!config || typeof config !== "object" || Array.isArray(config)) {
       return { valid: false, errors: ["Config must be a JSON object."] };
@@ -2965,20 +2980,29 @@ const els = {
         }
       }
 
+      let rows = 0;
+      let columns = 0;
       for (const rangeKey of Object.keys(ranges)) {
         if (isTemplateOptionConfigKey(rangeKey)) {
           continue;
         }
-        try {
-          parseRangeKey(rangeKey);
-        } catch (err) {
-          errors.push(`templates.${templateKey}.${rangeKey}: ${err && err.message ? err.message : err}`);
-        }
-
         const cellConfig = ranges[rangeKey];
         if (!cellConfig || typeof cellConfig !== "object" || Array.isArray(cellConfig)) {
           errors.push(`templates.${templateKey}.${rangeKey} must be an object.`);
         }
+        if (!checkGrid) continue;
+        try {
+          const range = parseRangeKey(rangeKey);
+          rows = Math.max(rows, range.r2);
+          columns = Math.max(columns, range.c2);
+        } catch (err) {
+          errors.push(`templates.${templateKey}.${rangeKey}: ${err.message}`);
+        }
+      }
+      try {
+        checkTemplateGridSize(rows, columns);
+      } catch (error) {
+        errors.push(`templates.${templateKey}: ${error.message}`);
       }
     }
 
@@ -2992,7 +3016,8 @@ const els = {
         return getDefaultTemplateConfig();
       }
       const parsed = JSON.parse(raw);
-      const check = validateTemplateConfig(parsed);
+      // Keep older grids available to repair in the editor. The renderer checks bounds before allocating.
+      const check = validateTemplateConfig(parsed, { checkGrid: false });
       if (!check.valid) {
         return getDefaultTemplateConfig();
       }
@@ -3260,6 +3285,7 @@ const els = {
 
   const runtimeConstants = {
     ...(runtime.constants || {}),
+    TEMPLATE_GRID_MAX_CELLS,
     DESC_STORAGE_KEY_V2,
     DESC_STORAGE_KEY_LEGACY_V1,
     DESC_STORAGE_KEY_PROGRAM_PREFIX,
@@ -3311,6 +3337,7 @@ const els = {
     mergeMissingDefaultTemplatesInPlace,
     normalizeTemplateAliasToken,
     parseRangeKey,
+    checkTemplateGridSize,
     isTemplateOptionConfigKey,
     validateTemplateConfig,
     loadTemplateConfig,
