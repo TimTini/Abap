@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.07-r123">
-  <meta name="abap-viewer-updated-at" content="2026-12-07T11:58:36+07:00">
-  <meta name="abap-viewer-updated-note" content="Preserve Data edits on storage failure and align Template Editor validation, preview and Excel clipboard.">
+  <meta name="abap-viewer-version" content="v2026.12.07-r124">
+  <meta name="abap-viewer-updated-at" content="2026-12-07T12:13:46+07:00">
+  <meta name="abap-viewer-updated-note" content="Move config actions into Settings and fit the Viewer header on one line.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -15,9 +15,8 @@
   <div class="container">
     <header id="appHeader">
       <div class="app-header-copy">
-        <span class="fc-brand"><span aria-hidden="true">AB</span> ABAP Viewer</span>
-        <h1>Parser workspace</h1>
-        <p>Paste ABAP code (or JSON output) and click Render.</p>
+        <h1>ABAP Viewer</h1>
+        <p class="app-instructions">Parser workspace · Paste ABAP code (or JSON output) and click Render.</p>
         <p class="build-info" id="buildInfo">Updated: manual timestamp not set.</p>
       </div>
       <div class="controls app-controls" id="appControls">
@@ -38,7 +37,7 @@
         </div>
         <div class="input-editor" id="inputEditor">
           <div id="inputGutter"><div id="inputGutterContent"></div></div>
-          <textarea id="inputText" placeholder="Paste ABAP code here" wrap="off"></textarea>
+          <textarea id="inputText" aria-label="ABAP or JSON input" placeholder="Paste ABAP or JSON, then click Render" wrap="off"></textarea>
         </div>
         <div class="error" id="error"></div>
       </div>
@@ -73,12 +72,8 @@
             </label>
             <button type="button" id="templateCopySelectedBtn" class="secondary" disabled>Copy Selected (0)</button>
             <button type="button" id="templateCopyAllBtn" class="secondary">Copy All</button>
-            <button type="button" id="templateResetBtn" class="secondary">Reset default</button>
-            <button type="button" id="templateExportBtn" class="secondary">Export config</button>
-            <button type="button" id="templateImportBtn" class="secondary">Import config</button>
             <button type="button" id="templateApplyBtn" class="secondary">Template Editor</button>
             <button type="button" id="templateFilterModalBtn" class="secondary">Object Filter</button>
-            <input type="file" id="templateImportInput" accept=".json,application/json,text/plain" hidden>
           </div>
           <div id="templateConfigError" class="template-error" role="alert" aria-live="polite"></div>
           <div id="templatePreviewOutput" class="template-preview-output muted">No data loaded.</div>
@@ -196,6 +191,14 @@
         <div class="muted" style="margin-top:8px">
           Prefix match: 1 char + CODE (e.g. <code>GCN_TOTAL</code>). If no description, keep technical ID.
         </div>
+
+        <div class="controls" role="group" aria-label="Template configuration" style="margin-top:16px">
+          <button type="button" id="templateResetBtn" class="secondary">Reset default</button>
+          <button type="button" id="templateExportBtn" class="secondary">Export config</button>
+          <button type="button" id="templateImportBtn" class="secondary">Import config</button>
+          <input type="file" id="templateImportInput" accept=".json,application/json,text/plain" hidden>
+        </div>
+        <div id="settingsTemplateConfigError" class="template-error" role="alert" aria-live="polite"></div>
       </div>
     </div>
   </div>

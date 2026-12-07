@@ -73,6 +73,7 @@ const els = {
     settingsSaveBtn: document.getElementById("settingsSaveBtn"),
     settingsResetBtn: document.getElementById("settingsResetBtn"),
     settingsCloseBtn: document.getElementById("settingsCloseBtn"),
+    settingsTemplateConfigError: document.getElementById("settingsTemplateConfigError"),
     appHeader: document.getElementById("appHeader"),
     appControls: document.getElementById("appControls"),
     appContainer: document.querySelector(".container")
@@ -2410,13 +2411,26 @@ const els = {
     const manualNote = getMetaContent("abap-viewer-updated-note");
     const parsedManualDate = parseDateCandidate(manualUpdatedAt);
     const fallbackDate = parseDateCandidate(document.lastModified);
-    const versionPrefix = manualVersion ? `${manualVersion} | ` : "";
 
     if (manualUpdatedAt || manualVersion) {
       const display = parsedManualDate ? formatDateTime(parsedManualDate) : manualUpdatedAt;
       const updatedText = display || "manual timestamp not set";
-      els.buildInfo.textContent = `Updated: ${versionPrefix}${updatedText} (manual)`;
-      els.buildInfo.title = manualNote || "Manual timestamp from <meta name=\"abap-viewer-updated-at\">.";
+      const details = document.createElement("span");
+      details.className = manualVersion ? "build-info-detail" : "";
+      details.textContent = `${manualVersion ? " · " : ""}${updatedText} (manual)`;
+      const label = document.createElement("span");
+      label.className = manualVersion ? "build-info-detail" : "";
+      label.textContent = "Updated: ";
+      const release = /^(.*-)(r\d+)$/i.exec(manualVersion);
+      if (release) {
+        const versionDate = document.createElement("span");
+        versionDate.className = "build-info-version-date";
+        versionDate.textContent = release[1];
+        els.buildInfo.replaceChildren(label, versionDate, release[2], details);
+      } else {
+        els.buildInfo.replaceChildren(label, manualVersion, details);
+      }
+      els.buildInfo.title = [manualVersion, `Updated: ${updatedText} (manual)`, manualNote].filter(Boolean).join("\n");
       return;
     }
 
@@ -2759,10 +2773,13 @@ const els = {
   }
 
   function setTemplateConfigError(message) {
-    if (!els.templateConfigError) {
-      return;
+    const text = message ? String(message) : "";
+    if (els.templateConfigError) {
+      els.templateConfigError.textContent = text;
     }
-    els.templateConfigError.textContent = message ? String(message) : "";
+    if (els.settingsTemplateConfigError) {
+      els.settingsTemplateConfigError.textContent = text;
+    }
   }
 
   function setTemplatePreviewMessage(message) {

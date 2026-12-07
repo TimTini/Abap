@@ -555,6 +555,82 @@ async function assertTemplateResetCanBeCancelled() {
   dom.window.close();
 }
 
+async function assertConfigActionsLiveInSettingsWithoutStackedModals() {
+  const dom = await renderFixture("DATA lv_settings_actions TYPE string.");
+  const { window } = dom;
+  const { els } = window.AbapViewerRuntime;
+  const originalAnchorClick = window.HTMLAnchorElement.prototype.click;
+  try {
+    window.HTMLAnchorElement.prototype.click = () => {};
+    assert(els.settingsModal.contains(els.templateResetBtn), "Expected Reset default inside Settings.");
+    assert(els.settingsModal.contains(els.templateExportBtn), "Expected Export config inside Settings.");
+    assert(els.settingsModal.contains(els.templateImportBtn), "Expected Import config inside Settings.");
+    assert(!els.templatePreviewPanel.contains(els.templateExportBtn), "Expected Export config out of Template controls.");
+
+    els.settingsBtn.click();
+    window.AbapViewerRuntime.state.templateConfig.templates.DEFAULT.Z99 = { text: "custom" };
+    window.confirm = () => true;
+    const originalSetItem = window.localStorage.setItem;
+    Object.defineProperty(window.localStorage, "setItem", {
+      configurable: true,
+      value() {
+        throw new Error("quota");
+      }
+    });
+    els.templateResetBtn.click();
+    assert.match(
+      String(els.settingsTemplateConfigError.textContent || ""),
+      /Could not save template configuration/,
+      "Expected Reset storage errors to be visible in Settings."
+    );
+    Object.defineProperty(window.localStorage, "setItem", { configurable: true, value: originalSetItem });
+
+    els.templateExportBtn.click();
+    await waitForViewerUi(window);
+    assert.strictEqual(els.settingsModal.hidden, true, "Expected Settings to close before Export opens.");
+    const exportModal = findVisibleConfigExportModal(window);
+    assert(exportModal, "Expected Export config modal to open.");
+    assert.strictEqual(
+      Array.from(window.document.querySelectorAll(".modal")).filter((modal) => !modal.hidden).length,
+      1,
+      "Expected Export not to stack over Settings."
+    );
+    exportModal.querySelector(".modal-header button").click();
+
+    els.settingsBtn.click();
+    const input = els.templateImportInput;
+    Object.defineProperty(input, "files", { configurable: true, value: [] });
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await waitForViewerUi(window);
+    assert.strictEqual(els.settingsModal.hidden, false, "Expected cancelled picker to leave Settings open.");
+    assert.strictEqual(
+      Array.from(window.document.querySelectorAll(".modal")).filter((modal) => !modal.hidden).length,
+      1,
+      "Expected picker cancellation not to open a second modal."
+    );
+
+    const invalidFile = { async text() { return "{bad"; } };
+    Object.defineProperty(input, "files", { configurable: true, value: [invalidFile] });
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await waitForViewerUi(window);
+    await waitForViewerUi(window);
+    assert.strictEqual(els.settingsModal.hidden, false, "Expected Settings to remain open for import errors.");
+    assert.match(
+      String(els.settingsTemplateConfigError.textContent || ""),
+      /Import JSON parse error/,
+      "Expected import decode errors to be visible in Settings."
+    );
+    assert.strictEqual(
+      Array.from(window.document.querySelectorAll(".modal")).filter((modal) => !modal.hidden).length,
+      1,
+      "Expected invalid import not to leave a stacked modal open."
+    );
+  } finally {
+    window.HTMLAnchorElement.prototype.click = originalAnchorClick;
+    dom.window.close();
+  }
+}
+
 async function assertStatementSpecificTwentyCellTemplates() {
   const source = [
     "TYPES ty_text TYPE string.",
@@ -1316,6 +1392,10 @@ assertViewerFixtureDirectoriesStayInSync();
 
   await t.test("template reset can be cancelled", async () => {
     await assertTemplateResetCanBeCancelled();
+  });
+
+  await t.test("config actions live in Settings without stacked modals", async () => {
+    await assertConfigActionsLiveInSettingsWithoutStackedModals();
   });
 });
 

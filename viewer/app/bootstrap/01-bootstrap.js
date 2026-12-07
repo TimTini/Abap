@@ -292,7 +292,10 @@ function start() {
     }
 
     if (els.templateExportBtn) {
-      els.templateExportBtn.addEventListener("click", openViewerConfigExportModal);
+      els.templateExportBtn.addEventListener("click", () => {
+        closeSettingsModal();
+        openViewerConfigExportModal();
+      });
     }
 
     if (els.templateImportBtn && els.templateImportInput) {
@@ -305,6 +308,7 @@ function start() {
       els.templateImportInput.addEventListener("change", async (ev) => {
         const file = ev && ev.target && ev.target.files ? ev.target.files[0] : null;
         if (!file) {
+          els.templateImportInput.value = "";
           return;
         }
         await importViewerConfigFromFile(file);
@@ -337,7 +341,10 @@ function start() {
     }
 
     if (els.settingsBtn) {
-      els.settingsBtn.addEventListener("click", openSettingsModal);
+      els.settingsBtn.addEventListener("click", () => {
+        closeTemplateDynamicModal();
+        openSettingsModal();
+      });
     }
 
     if (els.settingsNameTemplates) {

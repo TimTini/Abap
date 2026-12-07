@@ -19,20 +19,13 @@
 }
 .fc .container { padding: 14px clamp(12px, 2vw, 32px); }
 .fc #appHeader {
-  align-items: center;
   border-bottom: 1px solid var(--border);
-  padding-bottom: 12px;
+  padding-bottom: 6px;
 }
 .fc h1, .fc h2 {
   font-family: var(--fc-display);
   letter-spacing: -.035em;
 }
-.fc h1 {
-  font-size: clamp(28px, 3vw, 44px);
-  line-height: 1.08;
-  margin: 6px 0;
-}
-.fc .fc-brand { color: var(--text); }
 .fc .panel, .fc button, .fc input, .fc .template-block { border-radius: 2px; }
 .fc #parseBtn {
   background: var(--fc-accent);
@@ -116,9 +109,7 @@
   outline-offset: -2px;
 }
 @media (max-width: 620px) {
-  .fc #appHeader { align-items: start; }
   .fc .container { padding: 8px; }
-  .fc h1 { font-size: 26px; }
 }
 #declCollisionWarning {
   max-width: min(36rem, calc(100vw - 3rem));

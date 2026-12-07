@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.07-r123">
-  <meta name="abap-viewer-updated-at" content="2026-12-07T11:58:36+07:00">
-  <meta name="abap-viewer-updated-note" content="Preserve Data edits on storage failure and align Template Editor validation, preview and Excel clipboard.">
+  <meta name="abap-viewer-version" content="v2026.12.07-r124">
+  <meta name="abap-viewer-updated-at" content="2026-12-07T12:13:46+07:00">
+  <meta name="abap-viewer-updated-note" content="Move config actions into Settings and fit the Viewer header on one line.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -81,10 +81,10 @@
 
     #appHeader {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 12px;
+      gap: 8px;
+      margin-bottom: 8px;
     }
 
     #appHeader[hidden],
@@ -93,18 +93,23 @@
     }
 
     .app-header-copy {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
       min-width: 0;
+      white-space: nowrap;
     }
 
-    .app-controls {
-      flex: 0 1 auto;
+    #appControls {
+      flex: none;
+      flex-wrap: nowrap;
       justify-content: flex-end;
       margin: 0 0 0 auto;
     }
 
     header h1 {
-      margin: 0 0 6px 0;
-      font-size: 22px;
+      margin: 0;
+      font-size: 16px;
     }
 
     header p {
@@ -112,11 +117,32 @@
       color: var(--muted);
     }
 
+    .app-instructions,
     header .build-info {
-      margin-top: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
       font-size: 12px;
       color: var(--muted);
       font-family: Consolas, "Courier New", monospace;
+    }
+
+    @media (max-width: 1080px) {
+      .app-instructions {
+        display: none;
+      }
+    }
+
+    @media (max-width: 670px) {
+      .build-info-detail {
+        display: none;
+      }
+    }
+
+    @media (max-width: 380px) {
+      .build-info-version-date {
+        display: none;
+      }
     }
 
     .controls {
@@ -1629,24 +1655,12 @@
         padding: 8px;
       }
 
-      #appHeader {
-        display: block;
-        margin-bottom: 8px;
-      }
-
-      #appHeader .app-header-copy > p {
-        display: none;
-      }
-
-      #appHeader h1 {
-        margin-bottom: 0;
-        font-size: 18px;
-      }
-
-      .app-controls {
-        justify-content: flex-start;
+      .app-header-copy {
         gap: 6px;
-        margin-top: 8px;
+      }
+
+      #appControls {
+        gap: 6px;
       }
 
       .app-controls button {
@@ -2439,20 +2453,13 @@
 }
 .fc .container { padding: 14px clamp(12px, 2vw, 32px); }
 .fc #appHeader {
-  align-items: center;
   border-bottom: 1px solid var(--border);
-  padding-bottom: 12px;
+  padding-bottom: 6px;
 }
 .fc h1, .fc h2 {
   font-family: var(--fc-display);
   letter-spacing: -.035em;
 }
-.fc h1 {
-  font-size: clamp(28px, 3vw, 44px);
-  line-height: 1.08;
-  margin: 6px 0;
-}
-.fc .fc-brand { color: var(--text); }
 .fc .panel, .fc button, .fc input, .fc .template-block { border-radius: 2px; }
 .fc #parseBtn {
   background: var(--fc-accent);
@@ -2536,9 +2543,7 @@
   outline-offset: -2px;
 }
 @media (max-width: 620px) {
-  .fc #appHeader { align-items: start; }
   .fc .container { padding: 8px; }
-  .fc h1 { font-size: 26px; }
 }
 #declCollisionWarning {
   max-width: min(36rem, calc(100vw - 3rem));
@@ -2555,9 +2560,8 @@
   <div class="container">
     <header id="appHeader">
       <div class="app-header-copy">
-        <span class="fc-brand"><span aria-hidden="true">AB</span> ABAP Viewer</span>
-        <h1>Parser workspace</h1>
-        <p>Paste ABAP code (or JSON output) and click Render.</p>
+        <h1>ABAP Viewer</h1>
+        <p class="app-instructions">Parser workspace · Paste ABAP code (or JSON output) and click Render.</p>
         <p class="build-info" id="buildInfo">Updated: manual timestamp not set.</p>
       </div>
       <div class="controls app-controls" id="appControls">
@@ -2578,7 +2582,7 @@
         </div>
         <div class="input-editor" id="inputEditor">
           <div id="inputGutter"><div id="inputGutterContent"></div></div>
-          <textarea id="inputText" placeholder="Paste ABAP code here" wrap="off"></textarea>
+          <textarea id="inputText" aria-label="ABAP or JSON input" placeholder="Paste ABAP or JSON, then click Render" wrap="off"></textarea>
         </div>
         <div class="error" id="error"></div>
       </div>
@@ -2613,12 +2617,8 @@
             </label>
             <button type="button" id="templateCopySelectedBtn" class="secondary" disabled>Copy Selected (0)</button>
             <button type="button" id="templateCopyAllBtn" class="secondary">Copy All</button>
-            <button type="button" id="templateResetBtn" class="secondary">Reset default</button>
-            <button type="button" id="templateExportBtn" class="secondary">Export config</button>
-            <button type="button" id="templateImportBtn" class="secondary">Import config</button>
             <button type="button" id="templateApplyBtn" class="secondary">Template Editor</button>
             <button type="button" id="templateFilterModalBtn" class="secondary">Object Filter</button>
-            <input type="file" id="templateImportInput" accept=".json,application/json,text/plain" hidden>
           </div>
           <div id="templateConfigError" class="template-error" role="alert" aria-live="polite"></div>
           <div id="templatePreviewOutput" class="template-preview-output muted">No data loaded.</div>
@@ -2736,6 +2736,14 @@
         <div class="muted" style="margin-top:8px">
           Prefix match: 1 char + CODE (e.g. <code>GCN_TOTAL</code>). If no description, keep technical ID.
         </div>
+
+        <div class="controls" role="group" aria-label="Template configuration" style="margin-top:16px">
+          <button type="button" id="templateResetBtn" class="secondary">Reset default</button>
+          <button type="button" id="templateExportBtn" class="secondary">Export config</button>
+          <button type="button" id="templateImportBtn" class="secondary">Import config</button>
+          <input type="file" id="templateImportInput" accept=".json,application/json,text/plain" hidden>
+        </div>
+        <div id="settingsTemplateConfigError" class="template-error" role="alert" aria-live="polite"></div>
       </div>
     </div>
   </div>
@@ -13990,6 +13998,7 @@ const els = {
     settingsSaveBtn: document.getElementById("settingsSaveBtn"),
     settingsResetBtn: document.getElementById("settingsResetBtn"),
     settingsCloseBtn: document.getElementById("settingsCloseBtn"),
+    settingsTemplateConfigError: document.getElementById("settingsTemplateConfigError"),
     appHeader: document.getElementById("appHeader"),
     appControls: document.getElementById("appControls"),
     appContainer: document.querySelector(".container")
@@ -16327,13 +16336,26 @@ const els = {
     const manualNote = getMetaContent("abap-viewer-updated-note");
     const parsedManualDate = parseDateCandidate(manualUpdatedAt);
     const fallbackDate = parseDateCandidate(document.lastModified);
-    const versionPrefix = manualVersion ? `${manualVersion} | ` : "";
 
     if (manualUpdatedAt || manualVersion) {
       const display = parsedManualDate ? formatDateTime(parsedManualDate) : manualUpdatedAt;
       const updatedText = display || "manual timestamp not set";
-      els.buildInfo.textContent = `Updated: ${versionPrefix}${updatedText} (manual)`;
-      els.buildInfo.title = manualNote || "Manual timestamp from <meta name=\"abap-viewer-updated-at\">.";
+      const details = document.createElement("span");
+      details.className = manualVersion ? "build-info-detail" : "";
+      details.textContent = `${manualVersion ? " · " : ""}${updatedText} (manual)`;
+      const label = document.createElement("span");
+      label.className = manualVersion ? "build-info-detail" : "";
+      label.textContent = "Updated: ";
+      const release = /^(.*-)(r\d+)$/i.exec(manualVersion);
+      if (release) {
+        const versionDate = document.createElement("span");
+        versionDate.className = "build-info-version-date";
+        versionDate.textContent = release[1];
+        els.buildInfo.replaceChildren(label, versionDate, release[2], details);
+      } else {
+        els.buildInfo.replaceChildren(label, manualVersion, details);
+      }
+      els.buildInfo.title = [manualVersion, `Updated: ${updatedText} (manual)`, manualNote].filter(Boolean).join("\n");
       return;
     }
 
@@ -16676,10 +16698,13 @@ const els = {
   }
 
   function setTemplateConfigError(message) {
-    if (!els.templateConfigError) {
-      return;
+    const text = message ? String(message) : "";
+    if (els.templateConfigError) {
+      els.templateConfigError.textContent = text;
     }
-    els.templateConfigError.textContent = message ? String(message) : "";
+    if (els.settingsTemplateConfigError) {
+      els.settingsTemplateConfigError.textContent = text;
+    }
   }
 
   function setTemplatePreviewMessage(message) {
@@ -23640,6 +23665,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   const parseNameTemplatesText = runtime.requireServiceMethod("runtimeState", "parseNameTemplatesText");
   const loadSettings = runtime.requireServiceMethod("runtimeState", "loadSettings");
   const setTemplateConfigError = runtime.requireServiceMethod("runtimeState", "setTemplateConfigError");
+  const closeSettingsModal = runtime.requireServiceMethod("runtimeState", "closeSettingsModal");
   const setTemplatePreviewMessage = runtime.requireServiceMethod("runtimeState", "setTemplatePreviewMessage");
   const cloneJsonValue = runtime.requireServiceMethod("runtimeState", "cloneJsonValue");
   const getDefaultTemplateConfig = runtime.requireServiceMethod("runtimeState", "getDefaultTemplateConfig");
@@ -30284,6 +30310,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return false;
     }
 
+    closeSettingsModal();
     const modal = openTemplateDynamicModal("Import Viewer Config", { contentClass: "template-runtime-modal-content" });
     const error = document.createElement("div");
     error.className = "template-error";
@@ -34791,7 +34818,10 @@ function start() {
     }
 
     if (els.templateExportBtn) {
-      els.templateExportBtn.addEventListener("click", openViewerConfigExportModal);
+      els.templateExportBtn.addEventListener("click", () => {
+        closeSettingsModal();
+        openViewerConfigExportModal();
+      });
     }
 
     if (els.templateImportBtn && els.templateImportInput) {
@@ -34804,6 +34834,7 @@ function start() {
       els.templateImportInput.addEventListener("change", async (ev) => {
         const file = ev && ev.target && ev.target.files ? ev.target.files[0] : null;
         if (!file) {
+          els.templateImportInput.value = "";
           return;
         }
         await importViewerConfigFromFile(file);
@@ -34836,7 +34867,10 @@ function start() {
     }
 
     if (els.settingsBtn) {
-      els.settingsBtn.addEventListener("click", openSettingsModal);
+      els.settingsBtn.addEventListener("click", () => {
+        closeTemplateDynamicModal();
+        openSettingsModal();
+      });
     }
 
     if (els.settingsNameTemplates) {

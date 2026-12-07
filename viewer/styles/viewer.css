@@ -64,10 +64,10 @@
 
     #appHeader {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 12px;
+      gap: 8px;
+      margin-bottom: 8px;
     }
 
     #appHeader[hidden],
@@ -76,18 +76,23 @@
     }
 
     .app-header-copy {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
       min-width: 0;
+      white-space: nowrap;
     }
 
-    .app-controls {
-      flex: 0 1 auto;
+    #appControls {
+      flex: none;
+      flex-wrap: nowrap;
       justify-content: flex-end;
       margin: 0 0 0 auto;
     }
 
     header h1 {
-      margin: 0 0 6px 0;
-      font-size: 22px;
+      margin: 0;
+      font-size: 16px;
     }
 
     header p {
@@ -95,11 +100,32 @@
       color: var(--muted);
     }
 
+    .app-instructions,
     header .build-info {
-      margin-top: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
       font-size: 12px;
       color: var(--muted);
       font-family: Consolas, "Courier New", monospace;
+    }
+
+    @media (max-width: 1080px) {
+      .app-instructions {
+        display: none;
+      }
+    }
+
+    @media (max-width: 670px) {
+      .build-info-detail {
+        display: none;
+      }
+    }
+
+    @media (max-width: 380px) {
+      .build-info-version-date {
+        display: none;
+      }
     }
 
     .controls {
@@ -1612,24 +1638,12 @@
         padding: 8px;
       }
 
-      #appHeader {
-        display: block;
-        margin-bottom: 8px;
-      }
-
-      #appHeader .app-header-copy > p {
-        display: none;
-      }
-
-      #appHeader h1 {
-        margin-bottom: 0;
-        font-size: 18px;
-      }
-
-      .app-controls {
-        justify-content: flex-start;
+      .app-header-copy {
         gap: 6px;
-        margin-top: 8px;
+      }
+
+      #appControls {
+        gap: 6px;
       }
 
       .app-controls button {

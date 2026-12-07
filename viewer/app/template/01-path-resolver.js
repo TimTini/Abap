@@ -28,6 +28,7 @@
   const parseNameTemplatesText = runtime.requireServiceMethod("runtimeState", "parseNameTemplatesText");
   const loadSettings = runtime.requireServiceMethod("runtimeState", "loadSettings");
   const setTemplateConfigError = runtime.requireServiceMethod("runtimeState", "setTemplateConfigError");
+  const closeSettingsModal = runtime.requireServiceMethod("runtimeState", "closeSettingsModal");
   const setTemplatePreviewMessage = runtime.requireServiceMethod("runtimeState", "setTemplatePreviewMessage");
   const cloneJsonValue = runtime.requireServiceMethod("runtimeState", "cloneJsonValue");
   const getDefaultTemplateConfig = runtime.requireServiceMethod("runtimeState", "getDefaultTemplateConfig");
@@ -6672,6 +6673,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return false;
     }
 
+    closeSettingsModal();
     const modal = openTemplateDynamicModal("Import Viewer Config", { contentClass: "template-runtime-modal-content" });
     const error = document.createElement("div");
     error.className = "template-error";

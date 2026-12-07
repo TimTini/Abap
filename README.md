@@ -16,7 +16,7 @@ Workflow:
   - In **Data → Filter**, select the declaration types to display. In **Settings**, edit one name normalization rule per line using Tab between the code, template and optional `# label`.
   - In **Data → Storage JSON**, edit and save description overrides for the selected ABAP program. To free browser storage, select an older program and delete its saved overrides.
   - **Template Editor**: edit a template key as JSON, view changes in Live preview, then Apply to save in browser localStorage.
-  - **Export config** / **Import config**: template JSON file round-trip
+  - In **Settings**, use **Export config** or **Import config** to back up or restore Viewer configuration. **Reset default** restores the built-in templates.
 
 ## Add / change statement rules (single source of truth)
 - Source rules: `configs/*.json`
