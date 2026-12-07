@@ -176,9 +176,9 @@ async function assertViewerFixture(fileName) {
     els.templateApplyBtn.click();
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     const configPage = findVisibleTemplateConfigPage(window);
-    assert(configPage, "Expected Template Form page to open.");
+    assert(configPage, "Expected Template Editor page to open.");
     const activeConfigPage = configPage;
-    assert(activeConfigPage.querySelector(".template-config-builder"), "Expected Template Form page to expose the drag-drop builder.");
+    assert(activeConfigPage.querySelector(".template-config-builder"), "Expected Template Editor page to expose the drag-drop builder.");
     assert.strictEqual(
       Boolean(activeConfigPage.querySelector(".template-config-ranges-table")),
       false,
@@ -267,7 +267,7 @@ async function assertViewerFixture(fileName) {
     assert(backgroundInput, "Expected builder inspector to expose Background input.");
     const applyButton = Array.from(activeConfigPage.querySelectorAll("button"))
       .find((btn) => String(btn.textContent || "").trim() === "Apply");
-    assert(applyButton, "Expected Template Form modal to expose an Apply button.");
+    assert(applyButton, "Expected Template Editor modal to expose an Apply button.");
 
     backgroundInput.value = "not-a-color";
     backgroundInput.dispatchEvent(new window.Event("input", { bubbles: true }));
@@ -277,7 +277,7 @@ async function assertViewerFixture(fileName) {
 
     applyButton.click();
     await new Promise((resolve) => window.setTimeout(resolve, 0));
-    assert.strictEqual(Boolean(findVisibleTemplateConfigPage(window)), true, "Expected Template Form modal to stay open after invalid color apply.");
+    assert.strictEqual(Boolean(findVisibleTemplateConfigPage(window)), true, "Expected Template Editor modal to stay open after invalid color apply.");
 
     const validBackgroundInput = Array.from(activeConfigPage.querySelectorAll(".template-builder-field"))
       .find((field) => String(field.textContent || "").includes("Background"))
@@ -288,7 +288,7 @@ async function assertViewerFixture(fileName) {
     await new Promise((resolve) => window.setTimeout(resolve, 0));
     applyButton.click();
     await new Promise((resolve) => window.setTimeout(resolve, 0));
-    assert.strictEqual(Boolean(findVisibleTemplateConfigPage(window)), false, "Expected Template Form modal to close after valid builder apply.");
+    assert.strictEqual(Boolean(findVisibleTemplateConfigPage(window)), false, "Expected Template Editor modal to close after valid builder apply.");
     assert(state.templateConfig.templates.DEFAULT["A1:C2"], "Expected builder to save selected A1:C2 range.");
     assert.strictEqual(state.templateConfig.templates.DEFAULT["A1:C2"].background, "#123abc");
     assert.strictEqual(state.templateConfig.templates.DEFAULT["A1:C2"].border, "outside-thin");

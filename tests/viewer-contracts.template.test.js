@@ -389,8 +389,8 @@ async function getTemplateSuggestionLists(source, key, query) {
   await waitForViewerUi(window);
 
   const page = Array.from(window.document.querySelectorAll(".template-dynamic-page"))
-    .find((node) => String(node.textContent || "").includes("Template Form"));
-  assert(page, "Expected Template Form page.");
+    .find((node) => String(node.textContent || "").includes("Template Editor"));
+  assert(page, "Expected Template Editor page.");
   const keySelect = page.querySelector(".template-builder-key-field select");
   assert(keySelect, "Expected Template Key selector.");
   keySelect.value = key;
@@ -3079,7 +3079,7 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
     assert.strictEqual(parsed.ranges["A1:D2"].background, "#dbeef4");
   });
 
-  await t.test("Template Form discards a draft on Back and persists it on Apply", async () => {
+  await t.test("Template Editor discards a draft on Back and persists it on Apply", async () => {
     const dom = await renderFixture("WRITE 'X'.");
     try {
       const { document, Event, AbapViewerRuntime: runtime } = dom.window;
@@ -3088,7 +3088,7 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
         document.querySelector("#templateApplyBtn").click();
         const page = document.querySelector(".template-dynamic-page");
         const editor = page.querySelector(".template-builder-textarea");
-        editor.value = "Edited in Template Form";
+        editor.value = "Edited in Template Editor";
         editor.dispatchEvent(new Event("input", { bubbles: true }));
         assert.strictEqual(JSON.stringify(runtime.state.templateConfig), initial);
         Array.from(page.querySelectorAll(".modal-actions button"))
@@ -3098,7 +3098,7 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
           assert.strictEqual(JSON.stringify(runtime.state.templateConfig), initial);
         }
       }
-      assert(JSON.stringify(runtime.state.templateConfig).includes("Edited in Template Form"));
+      assert(JSON.stringify(runtime.state.templateConfig).includes("Edited in Template Editor"));
       const stored = dom.window.localStorage.getItem(runtime.constants.TEMPLATE_CONFIG_STORAGE_KEY_V1);
       assert.deepStrictEqual(JSON.parse(stored), JSON.parse(JSON.stringify(runtime.state.templateConfig)));
     } finally {
@@ -3106,14 +3106,14 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
     }
   });
 
-  await t.test("Template Form exposes staged Excel actions", async () => {
+  await t.test("Template Editor exposes staged Excel actions", async () => {
     const dom = await renderFixture("WRITE 'X'.");
     const { window } = dom;
     window.AbapViewerRuntime.services.template.openTemplateConfigModal();
     await waitForViewerUi(window);
     const page = Array.from(window.document.querySelectorAll(".template-dynamic-page"))
-      .find((node) => String(node.textContent || "").includes("Template Form"));
-    assert(page, "Expected Template Form page.");
+      .find((node) => String(node.textContent || "").includes("Template Editor"));
+    assert(page, "Expected Template Editor page.");
     const labels = Array.from(page.querySelectorAll("button")).map((button) => String(button.textContent || "").trim());
     assert(labels.includes("Copy to Excel"));
     assert(labels.includes("Paste from Excel"));

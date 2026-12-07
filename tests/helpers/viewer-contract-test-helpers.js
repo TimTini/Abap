@@ -146,7 +146,7 @@ function findVisibleTemplateConfigPage(window) {
       if (!root.isConnected || root.hidden) {
         return false;
       }
-      return String(root.textContent || "").includes("Template Form");
+      return String(root.textContent || "").includes("Template Editor");
     });
 }
 

@@ -71,7 +71,7 @@
   }
 
   function openTemplateConfigModal() {
-    const modal = openTemplateDynamicPage("Template Form", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
+    const modal = openTemplateDynamicPage("Template Editor", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
     modal.body.classList.add("template-config-modal-body");
     const prevJsonEl = els.templateConfigJson;
     const prevErrEl = els.templateConfigError;

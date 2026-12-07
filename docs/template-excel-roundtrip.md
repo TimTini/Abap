@@ -1,8 +1,8 @@
-# Chỉnh Template Form bằng Excel
+# Chỉnh Template Editor bằng Excel
 
 ## Mục đích
 
-Tính năng Excel round-trip cho phép copy một Template Key từ Viewer sang Excel, sửa nội dung hoặc định dạng, sau đó paste trở lại Template Form.
+Tính năng Excel round-trip cho phép copy một Template Key từ Viewer sang Excel, sửa nội dung hoặc định dạng, sau đó paste trở lại Template Editor.
 
 Placeholder được giữ ở dạng thô, ví dụ `{values.target.finalDesc}`. Viewer chỉ lưu thay đổi khi người dùng bấm **Apply**.
 
@@ -23,7 +23,7 @@ Nếu Viewer đã mở từ trước khi cập nhật, nhấn `Ctrl+F5` để n�
 
 ## Bước làm
 
-1. Bấm **Template Form** trên thanh công cụ.
+1. Bấm **Template Editor** trên thanh công cụ.
 2. Chọn Template Key cần sửa, ví dụ `READ_TABLE`.
 3. Bấm **Copy to Excel**.
 4. Paste vào một vùng trống trong Excel.
@@ -33,9 +33,9 @@ Nếu Viewer đã mở từ trước khi cập nhật, nhấn `Ctrl+F5` để n�
 8. Click vùng có nội dung **Click here, then press Ctrl+V**, sau đó nhấn `Ctrl+V`.
 9. Kiểm tra kích thước bảng, số range, số merge và các cảnh báo trong preview.
 10. Bấm **Replace selected key** để thay ranges trong bản nháp của modal.
-11. Bấm **Apply** để lưu Template Form vào Viewer.
+11. Bấm **Apply** để lưu Template Editor vào Viewer.
 
-Bấm nút đóng của trang **Template Form** trước bước 11 sẽ bỏ bản nháp vừa import; `localStorage` chỉ được cập nhật khi bấm **Apply**.
+Bấm nút đóng của trang **Template Editor** trước bước 11 sẽ bỏ bản nháp vừa import; `localStorage` chỉ được cập nhật khi bấm **Apply**.
 
 ## Format được hỗ trợ
 
@@ -62,7 +62,7 @@ Sau khi paste vào `.template-excel-paste-zone`, kiểm tra panel **Paste Excel 
 3. Kiểm tra placeholder vẫn còn dấu `{}` và chưa bị resolve.
 4. Kiểm tra từng outline, đặc biệt các border range nằm liền nhau.
 5. Bấm **Replace selected key**, sau đó kiểm tra Editable Grid.
-6. Bấm **Apply**, đóng rồi mở lại Template Form để xác nhận cấu hình đã được lưu.
+6. Bấm **Apply**, đóng rồi mở lại Template Editor để xác nhận cấu hình đã được lưu.
 
 Với template mẫu `READ_TABLE`, kiểm tra tự động hiện dùng bảng 4 hàng × 80 cột và xác nhận đủ 12 border range sau vòng Copy → Excel → Copy → Paste.
 
@@ -115,6 +115,6 @@ Giảm vùng Excel xuống tối đa 500 hàng × 200 cột và không quá 20.0
 ## Link nguồn
 
 - [Mã nguồn Excel round-trip](../viewer/app/template/00-excel-roundtrip.js) — codec clipboard HTML/TSV, border reconstruction và giới hạn import.
-- [Template Form](../viewer/app/template/01-path-resolver.js) — panel paste, preview, Replace và Apply.
+- [Template Editor](../viewer/app/template/01-path-resolver.js) — panel paste, preview, Replace và Apply.
 - [Regression test](../tests/viewer-contracts.template.test.js) — các trường hợp placeholder, CSS Excel, merge và shared border edges.
 - [GitHub repository](https://github.com/TimTini/Abap) — lịch sử commit và mã nguồn đã đồng bộ.

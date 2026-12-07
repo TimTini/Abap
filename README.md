@@ -4,7 +4,7 @@ Offline ABAP parser viewer with one canonical parser source and generated viewer
 
 Workflow:
 1) Open `viewer/index.html` offline, paste ABAP or parser JSON, then click **Render**
-2) Optionally edit **Descriptions**, tune templates in **Template Form**, then copy template output or export/import template JSON
+2) Optionally edit **Descriptions**, tune templates in **Template Editor**, then copy template output or export/import template JSON
 
 ## Viewer (offline)
 - Open: `viewer/index.html`
@@ -13,7 +13,7 @@ Workflow:
 - After rendering ABAP, variables with a declaration preview have a dashed underline in the code and in Data’s **Technical ID** column. Hover over the underlined name to see its declaration. For a procedure parameter, the preview follows the selected caller to its source field. Long lines scroll horizontally while the line numbers stay in place. Press **Esc** to dismiss the preview.
 - Optional:
   - **Descriptions**: edit variable descriptions (saved in browser localStorage). When another declaration on the selected call branch uses the proposed description, Data and Template list its name, scope, and source line before saving.
-  - **Template Form**: drag-drop builder for template config (saved in browser localStorage)
+  - **Template Editor**: drag-drop builder for template config (saved in browser localStorage)
   - **Export config** / **Import config**: template JSON file round-trip
 
 ## Add / change statement rules (single source of truth)
@@ -41,7 +41,7 @@ Workflow:
   | Selecting a PERFORM call leaves the wrong FORM values | `viewer/app/perform/01-perform-sources.js` → `selectPerformSourceCandidate`, then `viewer/app/template/01-path-resolver.js` → `remapTemplateDeclForPerformSource`. | `node tests/run.js viewer perform-source-picker` |
   | Viewer fails to start | Check script order in `viewer/index.html`, then `viewer/app.js` and the first source file named in the stack. | `node tests/run.js runtime loader` |
   | Config import or export changes settings | In `viewer/app/template/01-path-resolver.js`, start with `validateAndPrepareViewerConfigBundle` and `applyViewerConfigImport`. | `node tests/run.js viewer config-export` |
-  | Template Form edits, draft preview or Excel paste | Start in `viewer/app/template/02-form-editor.js`. Clipboard payload parsing and serialization live in `viewer/app/template/00-excel-roundtrip.js`. | `node tests/run.js viewer template-excel-roundtrip` |
+  | Template Editor edits, draft preview or Excel paste | Start in `viewer/app/template/02-form-editor.js`. Clipboard payload parsing and serialization live in `viewer/app/template/00-excel-roundtrip.js`. | `node tests/run.js viewer template-excel-roundtrip` |
 
   To find one implementation and its callers, run e.g. `rg -n 'selectPerformSourceCandidate' viewer/app tests`. The focus names for each suite are listed in `tests/registry.js`. Default `rg` searches skip the inline HTML and generated config bundle.
 

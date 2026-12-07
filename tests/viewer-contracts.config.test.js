@@ -244,7 +244,7 @@ async function assertGroupedConfigRoundTripsStateStorageAndDom() {
   els.templateApplyBtn.click();
   await waitForViewerUi(window);
   const editorPane = window.document.querySelector(".template-config-editor-pane");
-  assert(editorPane, "Expected Template Form to open after import.");
+  assert(editorPane, "Expected Template Editor to open after import.");
   assert.strictEqual(editorPane.style.flex, "0 0 64%");
   const backButton = Array.from(window.document.querySelectorAll(".template-dynamic-page button"))
     .find((button) => String(button.textContent || "").trim() === "Back");
