@@ -21,6 +21,7 @@
   const rebuildConstantInitializerIndex = runtime.requireServiceMethod("descriptions", "rebuildConstantInitializerIndex");
   const saveDescOverrides = runtime.requireServiceMethod("runtimeState", "saveDescOverrides");
   const saveLegacyDescOverrides = runtime.requireServiceMethod("runtimeState", "saveLegacyDescOverrides");
+  const activateDescriptionOverridesForData = runtime.requireServiceMethod("runtimeState", "activateDescriptionOverridesForData");
   const buildPerformCallPathRegistry = runtime.requireServiceMethod("performSources", "buildPerformCallPathRegistry");
   const buildRenderableObjects = runtime.requireServiceMethod("performSources", "buildRenderableObjects");
   const resetTemplateVirtualState = runtime.requireServiceMethod("template", "resetTemplateVirtualState");
@@ -864,10 +865,10 @@
     }
 
     if (!isJsonInput) state.parsedAbapSource = content;
+    activateDescriptionOverridesForData(state.data);
     augmentSyntheticStructFieldDecls(state.data);
     rebuildConstantInitializerIndex(state.data);
-    if (migrateScopedDescriptionOverrides(state.data && state.data.decls)) {
-      saveDescOverrides();
+    if (migrateScopedDescriptionOverrides(state.data && state.data.decls) && saveDescOverrides()) {
       saveLegacyDescOverrides();
     }
 

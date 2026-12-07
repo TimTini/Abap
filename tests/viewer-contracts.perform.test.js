@@ -944,11 +944,15 @@ async function assertScopedDescriptionOverridesDoNotBleedAcrossForms() {
     "ENDFORM."
   ].join("\n");
 
-  state.descOverrides[ambiguousLegacyKey] = "Ambiguous old description";
-  state.descOverrides[ambiguousParamLegacyKey] = "Ambiguous parameter description";
-  state.descOverrides[globalCollisionLegacyKey] = "Global collision description";
-  state.descOverridesLegacy[ambiguousLegacyKey] = "Ambiguous v1 description";
-  state.descOverridesLegacy[uniqueLegacyKey] = "Unique old description";
+  window.localStorage.setItem(constants.DESC_STORAGE_KEY_V2, JSON.stringify({
+    [ambiguousLegacyKey]: "Ambiguous old description",
+    [ambiguousParamLegacyKey]: "Ambiguous parameter description",
+    [globalCollisionLegacyKey]: "Global collision description"
+  }));
+  window.localStorage.setItem(constants.DESC_STORAGE_KEY_LEGACY_V1, JSON.stringify({
+    [ambiguousLegacyKey]: "Ambiguous v1 description",
+    [uniqueLegacyKey]: "Unique old description"
+  }));
   els.inputText.value = source;
   els.parseBtn.click();
   await waitForViewerUi(window);

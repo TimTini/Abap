@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.07-r120">
-  <meta name="abap-viewer-updated-at" content="2026-12-07T10:53:19+07:00">
-  <meta name="abap-viewer-updated-note" content="Settings edits name normalization rules as text. Data has a single declaration filter.">
+  <meta name="abap-viewer-version" content="v2026.12.07-r121">
+  <meta name="abap-viewer-updated-at" content="2026-12-07T11:11:44+07:00">
+  <meta name="abap-viewer-updated-note" content="Object JSON edits description overrides saved per program and can delete saved overrides for older programs.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -2894,12 +2894,21 @@
       <div class="modal-header">
         <strong id="jsonTitle">Object JSON</strong>
         <div class="modal-actions">
+          <button type="button" id="jsonSaveBtn" class="secondary" hidden>Save</button>
           <button type="button" id="jsonCopyBtn" class="secondary">Copy</button>
+          <button type="button" id="jsonDeleteBtn" class="secondary" hidden>Delete saved</button>
           <button type="button" id="jsonCloseBtn" class="secondary">Close</button>
         </div>
       </div>
       <div class="modal-body">
+        <div id="jsonProgramControls" class="controls" hidden style="margin-bottom:8px">
+          <label class="toggle">Program
+            <select id="jsonProgramSelect" aria-label="Object JSON program bucket"></select>
+          </label>
+        </div>
+        <textarea id="jsonText" hidden spellcheck="false" wrap="off" aria-label="Object JSON overrides"></textarea>
         <pre id="jsonPre"></pre>
+        <div id="jsonError" class="error" role="alert" aria-live="polite"></div>
       </div>
     </div>
   </div>
@@ -14110,7 +14119,13 @@ const els = {
     error: document.getElementById("error"),
     jsonModal: document.getElementById("jsonModal"),
     jsonTitle: document.getElementById("jsonTitle"),
+    jsonProgramControls: document.getElementById("jsonProgramControls"),
+    jsonProgramSelect: document.getElementById("jsonProgramSelect"),
+    jsonText: document.getElementById("jsonText"),
     jsonPre: document.getElementById("jsonPre"),
+    jsonError: document.getElementById("jsonError"),
+    jsonSaveBtn: document.getElementById("jsonSaveBtn"),
+    jsonDeleteBtn: document.getElementById("jsonDeleteBtn"),
     jsonCopyBtn: document.getElementById("jsonCopyBtn"),
     jsonCloseBtn: document.getElementById("jsonCloseBtn"),
     declDescSearch: document.getElementById("declDescSearch"),
@@ -14162,6 +14177,7 @@ const els = {
     selectedDeclKey: "",
     descOverrides: {},
     descOverridesLegacy: {},
+    activeProgramName: "",
     constantInitializers: new Map(),
     activeEdit: null,
     inputLineOffsets: [],
@@ -14204,6 +14220,7 @@ const els = {
 
   const DESC_STORAGE_KEY_V2 = "abap-parser-viewer.declDescOverrides.v2";
   const DESC_STORAGE_KEY_LEGACY_V1 = "abap-parser-viewer.descOverrides.v1";
+  const DESC_STORAGE_KEY_PROGRAM_PREFIX = "abap-parser-viewer.declDescOverrides.program.";
   const SETTINGS_STORAGE_KEY_V1 = "abap-parser-viewer.settings.v1";
   const TABLES_FILTER_MIGRATION_STORAGE_KEY = "abap-parser-viewer.settings-migration.tables-filter.v1";
   const FUNCTION_FILTER_MIGRATION_STORAGE_KEY = "abap-parser-viewer.settings-migration.function-param.v1";
@@ -16583,19 +16600,118 @@ const els = {
     return loadStorageObject(DESC_STORAGE_KEY_LEGACY_V1);
   }
 
-  function saveDescOverrides() {
+  function normalizeProgramName(value) {
+    const name = String(value || "").trim().toUpperCase();
+    return /^(?:\/[A-Z0-9_]+\/)?[A-Z][A-Z0-9_]*$/.test(name) ? name : "";
+  }
+
+  function getProgramNameFromData(data) {
+    const objects = Array.isArray(data && data.objects) ? data.objects : [];
+    const headerTypes = new Set([
+      "REPORT", "PROGRAM", "FUNCTION_POOL", "CLASS_POOL", "INTERFACE_POOL", "TYPE_POOL",
+      "MODULE_POOL", "EXECUTABLE_PROGRAM", "SUBROUTINE_POOL"
+    ]);
+    for (const object of objects) {
+      const type = String(object && object.objectType || "").trim().toUpperCase();
+      if (!headerTypes.has(type)) {
+        continue;
+      }
+      const body = getFirstValueFromValues(object.values, "raw")
+        || String(object.raw || "").replace(/^\s*\S+\s*/, "");
+      if (type === "REPORT" && /^NO\s+STANDARD\s+PAGE\s+HEADING\b/i.test(body)) {
+        continue;
+      }
+      const normalized = normalizeProgramName(body.trim().split(/[\s.]/, 1)[0]);
+      if (normalized) {
+        return normalized;
+      }
+    }
+
+    const file = String(data && data.file || "").trim();
+    const basename = file.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "");
+    if (/^(?:input|sample)$/i.test(basename)) {
+      return "";
+    }
+    return normalizeProgramName(basename);
+  }
+
+  function getDescOverridesStorageKey(programName) {
+    const normalized = normalizeProgramName(programName);
+    return normalized ? `${DESC_STORAGE_KEY_PROGRAM_PREFIX}${encodeURIComponent(normalized)}` : DESC_STORAGE_KEY_V2;
+  }
+
+  function loadDescriptionOverridesForProgram(programName) {
+    return loadStorageObject(getDescOverridesStorageKey(programName));
+  }
+
+  function activateDescriptionOverridesForData(data) {
+    const programName = getProgramNameFromData(data);
+    if (state.activeProgramName === programName) {
+      return;
+    }
+    state.activeProgramName = programName;
+    state.descOverrides = loadDescriptionOverridesForProgram(programName);
+    state.descOverridesLegacy = programName ? {} : loadLegacyDescOverrides();
+  }
+
+  function listDescriptionPrograms() {
+    const programs = new Set(["", state.activeProgramName]);
     try {
-      localStorage.setItem(DESC_STORAGE_KEY_V2, JSON.stringify(state.descOverrides || {}));
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index) || "";
+        if (!key.startsWith(DESC_STORAGE_KEY_PROGRAM_PREFIX)) {
+          continue;
+        }
+        try {
+          const name = decodeURIComponent(key.slice(DESC_STORAGE_KEY_PROGRAM_PREFIX.length));
+          if (getDescOverridesStorageKey(name) === key) {
+            programs.add(name);
+          }
+        } catch {
+          continue;
+        }
+      }
     } catch {
-      // ignore
+      // Storage may be disabled; the current in-memory bucket still remains usable.
+    }
+    return Array.from(programs).sort();
+  }
+
+  function deleteDescriptionOverridesForProgram(programName) {
+    const normalized = normalizeProgramName(programName);
+    if (!normalized) {
+      return false;
+    }
+    try {
+      localStorage.removeItem(getDescOverridesStorageKey(normalized));
+      return true;
+    } catch {
+      return false;
     }
   }
 
+  function saveDescriptionOverridesForProgram(programName, overrides) {
+    try {
+      localStorage.setItem(getDescOverridesStorageKey(programName), JSON.stringify(overrides));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function saveDescOverrides(overrides = state.descOverrides) {
+    return saveDescriptionOverridesForProgram(state.activeProgramName, overrides);
+  }
+
   function saveLegacyDescOverrides() {
+    if (state.activeProgramName) {
+      return true;
+    }
     try {
       localStorage.setItem(DESC_STORAGE_KEY_LEGACY_V1, JSON.stringify(state.descOverridesLegacy || {}));
+      return true;
     } catch {
-      // ignore
+      return false;
     }
   }
 
@@ -17219,6 +17335,7 @@ const els = {
     ...(runtime.constants || {}),
     DESC_STORAGE_KEY_V2,
     DESC_STORAGE_KEY_LEGACY_V1,
+    DESC_STORAGE_KEY_PROGRAM_PREFIX,
     SETTINGS_STORAGE_KEY_V1,
     TABLES_FILTER_MIGRATION_STORAGE_KEY,
     TEMPLATE_CONFIG_STORAGE_KEY_V1,
@@ -17248,6 +17365,12 @@ const els = {
     getFirstValueFromValues,
     loadDescOverrides,
     loadLegacyDescOverrides,
+    loadDescriptionOverridesForProgram,
+    activateDescriptionOverridesForData,
+    getDescOverridesStorageKey,
+    listDescriptionPrograms,
+    deleteDescriptionOverridesForProgram,
+    saveDescriptionOverridesForProgram,
     saveDescOverrides,
     saveLegacyDescOverrides,
     normalizeSettings,
@@ -17289,6 +17412,12 @@ const els = {
   const constants = runtime.constants || {};
   const { DEFAULT_SETTINGS } = constants;
   const getFirstValueFromValues = runtime.requireServiceMethod("runtimeState", "getFirstValueFromValues");
+  const listDescriptionPrograms = runtime.requireServiceMethod("runtimeState", "listDescriptionPrograms");
+  const loadDescriptionOverridesForProgram = runtime.requireServiceMethod("runtimeState", "loadDescriptionOverridesForProgram");
+  const saveDescriptionOverridesForProgram = runtime.requireServiceMethod("runtimeState", "saveDescriptionOverridesForProgram");
+  const deleteDescriptionOverridesForProgram = runtime.requireServiceMethod("runtimeState", "deleteDescriptionOverridesForProgram");
+  const canonicalizeDescriptionOverrides = runtime.requireServiceMethod("template", "canonicalizeDescriptionOverridesForViewerConfig");
+  const refreshRightPanelAfterStateChange = runtime.requireServiceMethod("uiNavigation", "refreshRightPanelAfterStateChange");
   const stripDeclTemplateAffixes = runtime.requireServiceMethod("descriptions", "stripDeclTemplateAffixes");
   const getEffectiveDeclDesc = runtime.requireServiceMethod("descriptions", "getEffectiveDeclDesc");
   const closeEditModal = runtime.requireServiceMethod("descriptions", "closeEditModal");
@@ -17308,6 +17437,8 @@ const els = {
   const scheduleTemplateVirtualScroll = runtime.requireServiceMethod("template", "scheduleTemplateVirtualScroll");
   const navigateInputRange = runtime.requireServiceMethod("uiNavigation", "navigateInputRange");
   const start = runtime.requireServiceMethod("bootstrap", "start");
+  const descriptionJsonDrafts = new Map();
+  let descriptionJsonSelectedName = "";
 function isValueLikeEntryObject(value) {
     if (!isPlainObjectRecord(value)) {
       return false;
@@ -17839,10 +17970,25 @@ function isValueLikeEntryObject(value) {
     openTextModal("Object JSON", safeJson(value, true));
   }
 
+  function setJsonModalMode(editable) {
+    els.jsonPre.hidden = editable;
+    els.jsonText.hidden = !editable;
+    els.jsonProgramControls.hidden = !editable;
+    els.jsonSaveBtn.hidden = !editable;
+    els.jsonDeleteBtn.hidden = true;
+    els.jsonError.textContent = "";
+    if (!editable) {
+      descriptionJsonDrafts.clear();
+      els.jsonText.value = "";
+    }
+  }
+
   function openTextModal(title, text) {
     if (!els.editModal.hidden) {
       closeEditModal();
     }
+
+    setJsonModalMode(false);
 
     if (els.jsonTitle) {
       els.jsonTitle.textContent = title ? String(title) : "";
@@ -17852,16 +17998,100 @@ function isValueLikeEntryObject(value) {
     els.jsonModal.hidden = false;
   }
 
+  function refreshDescriptionJsonBucketOptions() {
+    const options = listDescriptionPrograms().map(name => {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name || "Unnamed / legacy";
+      return option;
+    });
+    els.jsonProgramSelect.replaceChildren(...options);
+  }
+
+  function displayDescriptionJsonBucket(name) {
+    descriptionJsonSelectedName = name;
+    els.jsonProgramSelect.value = name;
+    els.jsonDeleteBtn.hidden = !name || name === state.activeProgramName;
+    els.jsonText.value = descriptionJsonDrafts.get(name)
+      ?? safeJson(name === state.activeProgramName ? state.descOverrides : loadDescriptionOverridesForProgram(name), true);
+    els.jsonError.textContent = "";
+  }
+
+  function switchDescriptionJsonBucket(name) {
+    descriptionJsonDrafts.set(descriptionJsonSelectedName, els.jsonText.value);
+    displayDescriptionJsonBucket(name);
+  }
+
+  function setDescriptionJsonMessage(message, failed = false) {
+    els.jsonError.className = failed ? "error" : "muted";
+    els.jsonError.textContent = message;
+  }
+
+  function saveDescriptionJsonBucket() {
+    const program = descriptionJsonSelectedName;
+    let parsed;
+    try {
+      parsed = canonicalizeDescriptionOverrides(JSON.parse(els.jsonText.value), { strict: true });
+    } catch (err) {
+      setDescriptionJsonMessage(`Save failed: ${err.message}`, true);
+      return;
+    }
+
+    if (!saveDescriptionOverridesForProgram(program, parsed)) {
+      setDescriptionJsonMessage("Save failed: browser storage is unavailable or full. Draft kept.", true);
+      return;
+    }
+    if (program === state.activeProgramName) {
+      state.descOverrides = parsed;
+      refreshRightPanelAfterStateChange();
+    }
+    descriptionJsonDrafts.delete(program);
+    setDescriptionJsonMessage("Saved.");
+  }
+
+  function deleteSelectedDescriptionJsonBucket() {
+    const program = descriptionJsonSelectedName;
+    if (!program || program === state.activeProgramName || !window.confirm(`Delete saved overrides for ${program}?`)) {
+      return;
+    }
+    if (!deleteDescriptionOverridesForProgram(program)) {
+      setDescriptionJsonMessage("Delete failed: browser storage is unavailable.", true);
+      return;
+    }
+    descriptionJsonDrafts.delete(program);
+    refreshDescriptionJsonBucketOptions();
+    displayDescriptionJsonBucket(state.activeProgramName);
+    setDescriptionJsonMessage(`Deleted saved overrides for ${program}.`);
+  }
+
+  function openDescriptionOverridesJsonModal() {
+    if (!els.editModal.hidden) {
+      closeEditModal();
+    }
+    setJsonModalMode(true);
+    descriptionJsonDrafts.clear();
+    refreshDescriptionJsonBucketOptions();
+    displayDescriptionJsonBucket(state.activeProgramName);
+    els.jsonTitle.textContent = "Object JSON";
+    els.jsonModal.hidden = false;
+    els.jsonText.focus();
+  }
+
   function closeJsonModal() {
+    const wasEditing = !els.jsonText.hidden;
     els.jsonModal.hidden = true;
+    setJsonModalMode(false);
     if (els.jsonTitle) {
       els.jsonTitle.textContent = "Object JSON";
     }
     els.jsonPre.textContent = "";
+    if (wasEditing) {
+      els.declDescJsonBtn.focus({ preventScroll: true });
+    }
   }
 
   async function copyJsonToClipboard() {
-    const text = els.jsonPre.textContent || "";
+    const text = els.jsonText && !els.jsonText.hidden ? els.jsonText.value : (els.jsonPre.textContent || "");
     if (!text) {
       return;
     }
@@ -17872,6 +18102,12 @@ function isValueLikeEntryObject(value) {
     }
 
     const selection = window.getSelection();
+    if (els.jsonText && !els.jsonText.hidden) {
+      els.jsonText.focus();
+      els.jsonText.select();
+      document.execCommand("copy");
+      return;
+    }
     if (!selection) {
       return;
     }
@@ -18489,6 +18725,10 @@ function isValueLikeEntryObject(value) {
     refreshInputGutterTargets,
     onInputGutterClick,
     openJsonModal,
+    openDescriptionOverridesJsonModal,
+    switchDescriptionJsonBucket,
+    saveDescriptionJsonBucket,
+    deleteSelectedDescriptionJsonBucket,
     openTextModal,
     closeJsonModal,
     copyJsonToClipboard,
@@ -23512,7 +23752,6 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   const els = runtime.els;
   const constants = runtime.constants || {};
   const {
-    DESC_STORAGE_KEY_V2,
     DESC_STORAGE_KEY_LEGACY_V1,
     SETTINGS_STORAGE_KEY_V1,
     TEMPLATE_CONFIG_STORAGE_KEY_V1,
@@ -23528,6 +23767,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
   const getKeywordEntries = runtime.requireServiceMethod("runtimeState", "getKeywordEntries");
   const getValueEntries = runtime.requireServiceMethod("runtimeState", "getValueEntries");
   const saveDescOverrides = runtime.requireServiceMethod("runtimeState", "saveDescOverrides");
+  const getDescOverridesStorageKey = runtime.requireServiceMethod("runtimeState", "getDescOverridesStorageKey");
   const normalizeSettings = runtime.requireServiceMethod("runtimeState", "normalizeSettings");
   const parseNameTemplatesText = runtime.requireServiceMethod("runtimeState", "parseNameTemplatesText");
   const loadSettings = runtime.requireServiceMethod("runtimeState", "loadSettings");
@@ -28352,6 +28592,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
               gridCol: Number(cellElement && cellElement.getAttribute("data-template-grid-col"))
             });
 
+            const overrides = { ...state.descOverrides };
+            const legacyOverrides = { ...state.descOverridesLegacy };
             let wroteAnyKey = false;
             for (const targetDecl of targetDecls) {
               let lookupKeys = [];
@@ -28379,13 +28621,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
                 ? [declKey]
                 : (lookupKeys.length ? lookupKeys : [declKey]);
               for (const key of deleteKeys) {
-                delete state.descOverrides[key];
-                if (state.descOverridesLegacy && typeof state.descOverridesLegacy === "object") {
-                  delete state.descOverridesLegacy[key];
-                }
+                delete overrides[key];
+                delete legacyOverrides[key];
               }
               if (stored) {
-                state.descOverrides[declKey] = skipNormalize ? { text: stored, noNormalize: true } : stored;
+                overrides[declKey] = skipNormalize ? { text: stored, noNormalize: true } : stored;
               }
               wroteAnyKey = true;
             }
@@ -28394,11 +28634,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
               state.pendingTemplateViewportAnchor = null;
               return { ok: false, error: "Decl key is unavailable." };
             }
-            const saved = saveDescOverrides();
-            if (saved === false) {
+            if (!saveDescOverrides(overrides)) {
               state.pendingTemplateViewportAnchor = null;
               return { ok: false, error: "Failed to persist description override." };
             }
+            state.descOverrides = overrides;
+            state.descOverridesLegacy = legacyOverrides;
             if (typeof renderTemplatePreview === "function") {
               renderTemplatePreview();
             }
@@ -29656,6 +29897,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       if (!String(key || "").trim()) {
         throw new Error("Description override keys must not be empty.");
       }
+      if (["__proto__", "constructor", "prototype"].includes(String(key))) {
+        throw new Error(`Description override key ${key} is reserved.`);
+      }
       if (typeof rawEntry === "string") {
         canonical[key] = rawEntry;
         continue;
@@ -30006,13 +30250,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const keys = [
       TEMPLATE_CONFIG_STORAGE_KEY_V1,
       SETTINGS_STORAGE_KEY_V1,
-      DESC_STORAGE_KEY_V2,
-      DESC_STORAGE_KEY_LEGACY_V1,
+      getDescOverridesStorageKey(state.activeProgramName),
       THEME_STORAGE_KEY_V1,
       LAYOUT_SPLIT_STORAGE_KEY_V1,
       TEMPLATE_GUI_FILTER_STORAGE_KEY_V1,
       TEMPLATE_FORM_EDITOR_PCT_STORAGE_KEY_V1
     ];
+    if (!state.activeProgramName) {
+      keys.push(DESC_STORAGE_KEY_LEGACY_V1);
+    }
     const snapshot = {};
     for (const key of keys) {
       snapshot[key] = localStorage.getItem(key);
@@ -30087,8 +30333,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       localStorage.setItem(SETTINGS_STORAGE_KEY_V1, JSON.stringify(prepared.descriptionSettings));
     }
     if (selectedKeys.has("descriptionOverrides")) {
-      localStorage.setItem(DESC_STORAGE_KEY_V2, JSON.stringify(prepared.descriptionOverrides));
-      localStorage.removeItem(DESC_STORAGE_KEY_LEGACY_V1);
+      if (!saveDescOverrides(prepared.descriptionOverrides)) {
+        throw new Error("Description overrides could not be saved.");
+      }
+      if (!state.activeProgramName) {
+        localStorage.removeItem(DESC_STORAGE_KEY_LEGACY_V1);
+      }
     }
     if (selectedKeys.has("appearance")) {
       localStorage.setItem(THEME_STORAGE_KEY_V1, prepared.appearance.theme);
@@ -31338,16 +31588,14 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         state.descOverrides = cloneModalStateValue(original.descOverrides) || {};
         if (typeof saveDescOverrides === "function") {
           try {
-            saveDescOverrides();
+            if (saveDescOverrides() === false) {
+              restored = false;
+            }
           } catch {
             restored = false;
           }
         } else {
-          try {
-            localStorage.setItem(DESC_STORAGE_KEY_V2, JSON.stringify(state.descOverrides || {}));
-          } catch {
-            restored = false;
-          }
+          restored = false;
         }
         rerenderAfterDescOverrideChange();
       }
@@ -31500,6 +31748,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     openTemplateFilterModal,
     openDataFilterModal,
     buildViewerConfigBundle,
+    canonicalizeDescriptionOverridesForViewerConfig,
     getViewerConfigExportFileName,
     openViewerConfigExportModal,
     importViewerConfigObject,
@@ -34696,6 +34945,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const rebuildConstantInitializerIndex = runtime.requireServiceMethod("descriptions", "rebuildConstantInitializerIndex");
   const saveDescOverrides = runtime.requireServiceMethod("runtimeState", "saveDescOverrides");
   const saveLegacyDescOverrides = runtime.requireServiceMethod("runtimeState", "saveLegacyDescOverrides");
+  const activateDescriptionOverridesForData = runtime.requireServiceMethod("runtimeState", "activateDescriptionOverridesForData");
   const buildPerformCallPathRegistry = runtime.requireServiceMethod("performSources", "buildPerformCallPathRegistry");
   const buildRenderableObjects = runtime.requireServiceMethod("performSources", "buildRenderableObjects");
   const resetTemplateVirtualState = runtime.requireServiceMethod("template", "resetTemplateVirtualState");
@@ -35539,10 +35789,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
 
     if (!isJsonInput) state.parsedAbapSource = content;
+    activateDescriptionOverridesForData(state.data);
     augmentSyntheticStructFieldDecls(state.data);
     rebuildConstantInitializerIndex(state.data);
-    if (migrateScopedDescriptionOverrides(state.data && state.data.decls)) {
-      saveDescOverrides();
+    if (migrateScopedDescriptionOverrides(state.data && state.data.decls) && saveDescOverrides()) {
       saveLegacyDescOverrides();
     }
 
@@ -35578,7 +35828,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const state = runtime.state;
   const els = runtime.els;
   const constants = runtime.constants || {};
-  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, SAMPLE_ABAP } = constants;
+  const { TEMPLATE_CONFIG_STORAGE_KEY_V1, SAMPLE_ABAP } = constants;
   const renderedInputKey = "abap-viewer.renderedInput";
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const renderBuildInfo = runtime.requireServiceMethod("runtimeState", "renderBuildInfo");
@@ -35596,7 +35846,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const clearTemplateBlockSelection = runtime.requireServiceMethod("output", "clearTemplateBlockSelection");
   const selectTemplateBlockFromInteraction = runtime.requireServiceMethod("output", "selectTemplateBlockFromInteraction");
   const onInputGutterClick = runtime.requireServiceMethod("output", "onInputGutterClick");
-  const openJsonModal = runtime.requireServiceMethod("output", "openJsonModal");
+  const openDescriptionOverridesJsonModal = runtime.requireServiceMethod("output", "openDescriptionOverridesJsonModal");
+  const switchDescriptionJsonBucket = runtime.requireServiceMethod("output", "switchDescriptionJsonBucket");
+  const saveDescriptionJsonBucket = runtime.requireServiceMethod("output", "saveDescriptionJsonBucket");
+  const deleteSelectedDescriptionJsonBucket = runtime.requireServiceMethod("output", "deleteSelectedDescriptionJsonBucket");
   const closeJsonModal = runtime.requireServiceMethod("output", "closeJsonModal");
   const copyJsonToClipboard = runtime.requireServiceMethod("output", "copyJsonToClipboard");
   const syncInputGutterScroll = runtime.requireServiceMethod("output", "syncInputGutterScroll");
@@ -35890,15 +36143,7 @@ function start() {
     }
 
     if (els.declDescJsonBtn) {
-      els.declDescJsonBtn.addEventListener("click", () => {
-        openJsonModal({
-          storageKey: DESC_STORAGE_KEY_V2,
-          overrides: state.descOverrides,
-          legacyStorageKey: DESC_STORAGE_KEY_LEGACY_V1,
-          legacyOverrides: state.descOverridesLegacy,
-          registry: constants.VARIABLE_DESCRIPTIONS || {}
-        });
-      });
+      els.declDescJsonBtn.addEventListener("click", openDescriptionOverridesJsonModal);
     }
 
     if (els.declDescSearch) {
@@ -35955,6 +36200,9 @@ function start() {
     els.jsonCopyBtn.addEventListener("click", () => {
       copyJsonToClipboard().catch((err) => setError(err && err.message ? err.message : err));
     });
+    els.jsonProgramSelect.addEventListener("change", () => switchDescriptionJsonBucket(els.jsonProgramSelect.value));
+    els.jsonSaveBtn.addEventListener("click", saveDescriptionJsonBucket);
+    els.jsonDeleteBtn.addEventListener("click", deleteSelectedDescriptionJsonBucket);
 
     els.editCancelBtn.addEventListener("click", closeEditModal);
     els.editModal.addEventListener("click", (ev) => {

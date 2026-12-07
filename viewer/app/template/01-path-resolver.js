@@ -8,7 +8,6 @@
   const els = runtime.els;
   const constants = runtime.constants || {};
   const {
-    DESC_STORAGE_KEY_V2,
     DESC_STORAGE_KEY_LEGACY_V1,
     SETTINGS_STORAGE_KEY_V1,
     TEMPLATE_CONFIG_STORAGE_KEY_V1,
@@ -24,6 +23,7 @@
   const getKeywordEntries = runtime.requireServiceMethod("runtimeState", "getKeywordEntries");
   const getValueEntries = runtime.requireServiceMethod("runtimeState", "getValueEntries");
   const saveDescOverrides = runtime.requireServiceMethod("runtimeState", "saveDescOverrides");
+  const getDescOverridesStorageKey = runtime.requireServiceMethod("runtimeState", "getDescOverridesStorageKey");
   const normalizeSettings = runtime.requireServiceMethod("runtimeState", "normalizeSettings");
   const parseNameTemplatesText = runtime.requireServiceMethod("runtimeState", "parseNameTemplatesText");
   const loadSettings = runtime.requireServiceMethod("runtimeState", "loadSettings");
@@ -4848,6 +4848,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
               gridCol: Number(cellElement && cellElement.getAttribute("data-template-grid-col"))
             });
 
+            const overrides = { ...state.descOverrides };
+            const legacyOverrides = { ...state.descOverridesLegacy };
             let wroteAnyKey = false;
             for (const targetDecl of targetDecls) {
               let lookupKeys = [];
@@ -4875,13 +4877,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
                 ? [declKey]
                 : (lookupKeys.length ? lookupKeys : [declKey]);
               for (const key of deleteKeys) {
-                delete state.descOverrides[key];
-                if (state.descOverridesLegacy && typeof state.descOverridesLegacy === "object") {
-                  delete state.descOverridesLegacy[key];
-                }
+                delete overrides[key];
+                delete legacyOverrides[key];
               }
               if (stored) {
-                state.descOverrides[declKey] = skipNormalize ? { text: stored, noNormalize: true } : stored;
+                overrides[declKey] = skipNormalize ? { text: stored, noNormalize: true } : stored;
               }
               wroteAnyKey = true;
             }
@@ -4890,11 +4890,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
               state.pendingTemplateViewportAnchor = null;
               return { ok: false, error: "Decl key is unavailable." };
             }
-            const saved = saveDescOverrides();
-            if (saved === false) {
+            if (!saveDescOverrides(overrides)) {
               state.pendingTemplateViewportAnchor = null;
               return { ok: false, error: "Failed to persist description override." };
             }
+            state.descOverrides = overrides;
+            state.descOverridesLegacy = legacyOverrides;
             if (typeof renderTemplatePreview === "function") {
               renderTemplatePreview();
             }
@@ -6152,6 +6153,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       if (!String(key || "").trim()) {
         throw new Error("Description override keys must not be empty.");
       }
+      if (["__proto__", "constructor", "prototype"].includes(String(key))) {
+        throw new Error(`Description override key ${key} is reserved.`);
+      }
       if (typeof rawEntry === "string") {
         canonical[key] = rawEntry;
         continue;
@@ -6502,13 +6506,15 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const keys = [
       TEMPLATE_CONFIG_STORAGE_KEY_V1,
       SETTINGS_STORAGE_KEY_V1,
-      DESC_STORAGE_KEY_V2,
-      DESC_STORAGE_KEY_LEGACY_V1,
+      getDescOverridesStorageKey(state.activeProgramName),
       THEME_STORAGE_KEY_V1,
       LAYOUT_SPLIT_STORAGE_KEY_V1,
       TEMPLATE_GUI_FILTER_STORAGE_KEY_V1,
       TEMPLATE_FORM_EDITOR_PCT_STORAGE_KEY_V1
     ];
+    if (!state.activeProgramName) {
+      keys.push(DESC_STORAGE_KEY_LEGACY_V1);
+    }
     const snapshot = {};
     for (const key of keys) {
       snapshot[key] = localStorage.getItem(key);
@@ -6583,8 +6589,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       localStorage.setItem(SETTINGS_STORAGE_KEY_V1, JSON.stringify(prepared.descriptionSettings));
     }
     if (selectedKeys.has("descriptionOverrides")) {
-      localStorage.setItem(DESC_STORAGE_KEY_V2, JSON.stringify(prepared.descriptionOverrides));
-      localStorage.removeItem(DESC_STORAGE_KEY_LEGACY_V1);
+      if (!saveDescOverrides(prepared.descriptionOverrides)) {
+        throw new Error("Description overrides could not be saved.");
+      }
+      if (!state.activeProgramName) {
+        localStorage.removeItem(DESC_STORAGE_KEY_LEGACY_V1);
+      }
     }
     if (selectedKeys.has("appearance")) {
       localStorage.setItem(THEME_STORAGE_KEY_V1, prepared.appearance.theme);
@@ -7834,16 +7844,14 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         state.descOverrides = cloneModalStateValue(original.descOverrides) || {};
         if (typeof saveDescOverrides === "function") {
           try {
-            saveDescOverrides();
+            if (saveDescOverrides() === false) {
+              restored = false;
+            }
           } catch {
             restored = false;
           }
         } else {
-          try {
-            localStorage.setItem(DESC_STORAGE_KEY_V2, JSON.stringify(state.descOverrides || {}));
-          } catch {
-            restored = false;
-          }
+          restored = false;
         }
         rerenderAfterDescOverrideChange();
       }
@@ -7996,6 +8004,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     openTemplateFilterModal,
     openDataFilterModal,
     buildViewerConfigBundle,
+    canonicalizeDescriptionOverridesForViewerConfig,
     getViewerConfigExportFileName,
     openViewerConfigExportModal,
     importViewerConfigObject,

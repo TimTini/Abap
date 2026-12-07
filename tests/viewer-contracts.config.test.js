@@ -1149,6 +1149,44 @@ assertViewerFixtureDirectoriesStayInSync();
     await assertGroupedConfigRoundTripsStateStorageAndDom();
   });
 
+  await t.test("editable Object JSON and config import use the active program only", async () => {
+    const dom = await renderFixture("REPORT za.\nDATA gv_same TYPE i.");
+    try {
+      const { api, els, state, constants } = dom.window.AbapViewerRuntime;
+      const { localStorage } = dom.window;
+      const key = "GLOBAL:GV_SAME";
+      localStorage.setItem(constants.DESC_STORAGE_KEY_V2, '{"old":"Unassigned"}');
+      localStorage.setItem(constants.DESC_STORAGE_KEY_LEGACY_V1, '{"old":"Legacy v1"}');
+      els.rightTabDescBtn.click();
+      els.declDescJsonBtn.click();
+      assert.strictEqual(els.jsonProgramSelect.value, "ZA");
+      els.jsonText.value = `{"${key}":"Alpha"}`;
+      els.jsonSaveBtn.click();
+      assert.strictEqual(state.descOverrides[key], "Alpha");
+      els.jsonText.value = '{"__proto__":{"text":"Invalid"}}';
+      els.jsonSaveBtn.click();
+      assert.match(els.jsonError.textContent, /reserved/);
+      assert.strictEqual(state.descOverrides[key], "Alpha");
+      els.jsonCloseBtn.click();
+
+      const bundle = api.buildViewerConfigBundle(["descriptionOverrides"]);
+      bundle.sections.descriptionOverrides[key] = "Beta";
+      els.inputText.value = "PROGRAM /test/zb.\nDATA gv_same TYPE i.";
+      els.parseBtn.click();
+      assert.strictEqual(state.activeProgramName, "/TEST/ZB");
+      assert.strictEqual(state.descOverrides[key], undefined);
+      assert(api.importViewerConfigObject(bundle));
+      assert.strictEqual(state.descOverrides[key], "Beta");
+      assert.strictEqual(localStorage.getItem(constants.DESC_STORAGE_KEY_LEGACY_V1), '{"old":"Legacy v1"}');
+      assert.strictEqual(localStorage.getItem(constants.DESC_STORAGE_KEY_V2), '{"old":"Unassigned"}');
+      els.inputText.value = "REPORT Za.\nDATA gv_same TYPE i.";
+      els.parseBtn.click();
+      assert.strictEqual(state.descOverrides[key], "Alpha");
+    } finally {
+      dom.window.close();
+    }
+  });
+
   await t.test("name template text preserves comments, hashes and removed rules", async () => {
     const dom = await renderFixture("DATA gzq_amount TYPE i.");
     try {

@@ -7,7 +7,7 @@
   const state = runtime.state;
   const els = runtime.els;
   const constants = runtime.constants || {};
-  const { DESC_STORAGE_KEY_V2, DESC_STORAGE_KEY_LEGACY_V1, TEMPLATE_CONFIG_STORAGE_KEY_V1, SAMPLE_ABAP } = constants;
+  const { TEMPLATE_CONFIG_STORAGE_KEY_V1, SAMPLE_ABAP } = constants;
   const renderedInputKey = "abap-viewer.renderedInput";
   const setError = runtime.requireServiceMethod("runtimeState", "setError");
   const renderBuildInfo = runtime.requireServiceMethod("runtimeState", "renderBuildInfo");
@@ -25,7 +25,10 @@
   const clearTemplateBlockSelection = runtime.requireServiceMethod("output", "clearTemplateBlockSelection");
   const selectTemplateBlockFromInteraction = runtime.requireServiceMethod("output", "selectTemplateBlockFromInteraction");
   const onInputGutterClick = runtime.requireServiceMethod("output", "onInputGutterClick");
-  const openJsonModal = runtime.requireServiceMethod("output", "openJsonModal");
+  const openDescriptionOverridesJsonModal = runtime.requireServiceMethod("output", "openDescriptionOverridesJsonModal");
+  const switchDescriptionJsonBucket = runtime.requireServiceMethod("output", "switchDescriptionJsonBucket");
+  const saveDescriptionJsonBucket = runtime.requireServiceMethod("output", "saveDescriptionJsonBucket");
+  const deleteSelectedDescriptionJsonBucket = runtime.requireServiceMethod("output", "deleteSelectedDescriptionJsonBucket");
   const closeJsonModal = runtime.requireServiceMethod("output", "closeJsonModal");
   const copyJsonToClipboard = runtime.requireServiceMethod("output", "copyJsonToClipboard");
   const syncInputGutterScroll = runtime.requireServiceMethod("output", "syncInputGutterScroll");
@@ -319,15 +322,7 @@ function start() {
     }
 
     if (els.declDescJsonBtn) {
-      els.declDescJsonBtn.addEventListener("click", () => {
-        openJsonModal({
-          storageKey: DESC_STORAGE_KEY_V2,
-          overrides: state.descOverrides,
-          legacyStorageKey: DESC_STORAGE_KEY_LEGACY_V1,
-          legacyOverrides: state.descOverridesLegacy,
-          registry: constants.VARIABLE_DESCRIPTIONS || {}
-        });
-      });
+      els.declDescJsonBtn.addEventListener("click", openDescriptionOverridesJsonModal);
     }
 
     if (els.declDescSearch) {
@@ -384,6 +379,9 @@ function start() {
     els.jsonCopyBtn.addEventListener("click", () => {
       copyJsonToClipboard().catch((err) => setError(err && err.message ? err.message : err));
     });
+    els.jsonProgramSelect.addEventListener("change", () => switchDescriptionJsonBucket(els.jsonProgramSelect.value));
+    els.jsonSaveBtn.addEventListener("click", saveDescriptionJsonBucket);
+    els.jsonDeleteBtn.addEventListener("click", deleteSelectedDescriptionJsonBucket);
 
     els.editCancelBtn.addEventListener("click", closeEditModal);
     els.editModal.addEventListener("click", (ev) => {

@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.07-r120">
-  <meta name="abap-viewer-updated-at" content="2026-12-07T10:53:19+07:00">
-  <meta name="abap-viewer-updated-note" content="Settings edits name normalization rules as text. Data has a single declaration filter.">
+  <meta name="abap-viewer-version" content="v2026.12.07-r121">
+  <meta name="abap-viewer-updated-at" content="2026-12-07T11:11:44+07:00">
+  <meta name="abap-viewer-updated-note" content="Object JSON edits description overrides saved per program and can delete saved overrides for older programs.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -101,12 +101,21 @@
       <div class="modal-header">
         <strong id="jsonTitle">Object JSON</strong>
         <div class="modal-actions">
+          <button type="button" id="jsonSaveBtn" class="secondary" hidden>Save</button>
           <button type="button" id="jsonCopyBtn" class="secondary">Copy</button>
+          <button type="button" id="jsonDeleteBtn" class="secondary" hidden>Delete saved</button>
           <button type="button" id="jsonCloseBtn" class="secondary">Close</button>
         </div>
       </div>
       <div class="modal-body">
+        <div id="jsonProgramControls" class="controls" hidden style="margin-bottom:8px">
+          <label class="toggle">Program
+            <select id="jsonProgramSelect" aria-label="Object JSON program bucket"></select>
+          </label>
+        </div>
+        <textarea id="jsonText" hidden spellcheck="false" wrap="off" aria-label="Object JSON overrides"></textarea>
         <pre id="jsonPre"></pre>
+        <div id="jsonError" class="error" role="alert" aria-live="polite"></div>
       </div>
     </div>
   </div>

@@ -38,7 +38,13 @@ const els = {
     error: document.getElementById("error"),
     jsonModal: document.getElementById("jsonModal"),
     jsonTitle: document.getElementById("jsonTitle"),
+    jsonProgramControls: document.getElementById("jsonProgramControls"),
+    jsonProgramSelect: document.getElementById("jsonProgramSelect"),
+    jsonText: document.getElementById("jsonText"),
     jsonPre: document.getElementById("jsonPre"),
+    jsonError: document.getElementById("jsonError"),
+    jsonSaveBtn: document.getElementById("jsonSaveBtn"),
+    jsonDeleteBtn: document.getElementById("jsonDeleteBtn"),
     jsonCopyBtn: document.getElementById("jsonCopyBtn"),
     jsonCloseBtn: document.getElementById("jsonCloseBtn"),
     declDescSearch: document.getElementById("declDescSearch"),
@@ -90,6 +96,7 @@ const els = {
     selectedDeclKey: "",
     descOverrides: {},
     descOverridesLegacy: {},
+    activeProgramName: "",
     constantInitializers: new Map(),
     activeEdit: null,
     inputLineOffsets: [],
@@ -132,6 +139,7 @@ const els = {
 
   const DESC_STORAGE_KEY_V2 = "abap-parser-viewer.declDescOverrides.v2";
   const DESC_STORAGE_KEY_LEGACY_V1 = "abap-parser-viewer.descOverrides.v1";
+  const DESC_STORAGE_KEY_PROGRAM_PREFIX = "abap-parser-viewer.declDescOverrides.program.";
   const SETTINGS_STORAGE_KEY_V1 = "abap-parser-viewer.settings.v1";
   const TABLES_FILTER_MIGRATION_STORAGE_KEY = "abap-parser-viewer.settings-migration.tables-filter.v1";
   const FUNCTION_FILTER_MIGRATION_STORAGE_KEY = "abap-parser-viewer.settings-migration.function-param.v1";
@@ -2511,19 +2519,118 @@ const els = {
     return loadStorageObject(DESC_STORAGE_KEY_LEGACY_V1);
   }
 
-  function saveDescOverrides() {
+  function normalizeProgramName(value) {
+    const name = String(value || "").trim().toUpperCase();
+    return /^(?:\/[A-Z0-9_]+\/)?[A-Z][A-Z0-9_]*$/.test(name) ? name : "";
+  }
+
+  function getProgramNameFromData(data) {
+    const objects = Array.isArray(data && data.objects) ? data.objects : [];
+    const headerTypes = new Set([
+      "REPORT", "PROGRAM", "FUNCTION_POOL", "CLASS_POOL", "INTERFACE_POOL", "TYPE_POOL",
+      "MODULE_POOL", "EXECUTABLE_PROGRAM", "SUBROUTINE_POOL"
+    ]);
+    for (const object of objects) {
+      const type = String(object && object.objectType || "").trim().toUpperCase();
+      if (!headerTypes.has(type)) {
+        continue;
+      }
+      const body = getFirstValueFromValues(object.values, "raw")
+        || String(object.raw || "").replace(/^\s*\S+\s*/, "");
+      if (type === "REPORT" && /^NO\s+STANDARD\s+PAGE\s+HEADING\b/i.test(body)) {
+        continue;
+      }
+      const normalized = normalizeProgramName(body.trim().split(/[\s.]/, 1)[0]);
+      if (normalized) {
+        return normalized;
+      }
+    }
+
+    const file = String(data && data.file || "").trim();
+    const basename = file.replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "");
+    if (/^(?:input|sample)$/i.test(basename)) {
+      return "";
+    }
+    return normalizeProgramName(basename);
+  }
+
+  function getDescOverridesStorageKey(programName) {
+    const normalized = normalizeProgramName(programName);
+    return normalized ? `${DESC_STORAGE_KEY_PROGRAM_PREFIX}${encodeURIComponent(normalized)}` : DESC_STORAGE_KEY_V2;
+  }
+
+  function loadDescriptionOverridesForProgram(programName) {
+    return loadStorageObject(getDescOverridesStorageKey(programName));
+  }
+
+  function activateDescriptionOverridesForData(data) {
+    const programName = getProgramNameFromData(data);
+    if (state.activeProgramName === programName) {
+      return;
+    }
+    state.activeProgramName = programName;
+    state.descOverrides = loadDescriptionOverridesForProgram(programName);
+    state.descOverridesLegacy = programName ? {} : loadLegacyDescOverrides();
+  }
+
+  function listDescriptionPrograms() {
+    const programs = new Set(["", state.activeProgramName]);
     try {
-      localStorage.setItem(DESC_STORAGE_KEY_V2, JSON.stringify(state.descOverrides || {}));
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index) || "";
+        if (!key.startsWith(DESC_STORAGE_KEY_PROGRAM_PREFIX)) {
+          continue;
+        }
+        try {
+          const name = decodeURIComponent(key.slice(DESC_STORAGE_KEY_PROGRAM_PREFIX.length));
+          if (getDescOverridesStorageKey(name) === key) {
+            programs.add(name);
+          }
+        } catch {
+          continue;
+        }
+      }
     } catch {
-      // ignore
+      // Storage may be disabled; the current in-memory bucket still remains usable.
+    }
+    return Array.from(programs).sort();
+  }
+
+  function deleteDescriptionOverridesForProgram(programName) {
+    const normalized = normalizeProgramName(programName);
+    if (!normalized) {
+      return false;
+    }
+    try {
+      localStorage.removeItem(getDescOverridesStorageKey(normalized));
+      return true;
+    } catch {
+      return false;
     }
   }
 
+  function saveDescriptionOverridesForProgram(programName, overrides) {
+    try {
+      localStorage.setItem(getDescOverridesStorageKey(programName), JSON.stringify(overrides));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function saveDescOverrides(overrides = state.descOverrides) {
+    return saveDescriptionOverridesForProgram(state.activeProgramName, overrides);
+  }
+
   function saveLegacyDescOverrides() {
+    if (state.activeProgramName) {
+      return true;
+    }
     try {
       localStorage.setItem(DESC_STORAGE_KEY_LEGACY_V1, JSON.stringify(state.descOverridesLegacy || {}));
+      return true;
     } catch {
-      // ignore
+      return false;
     }
   }
 
@@ -3147,6 +3254,7 @@ const els = {
     ...(runtime.constants || {}),
     DESC_STORAGE_KEY_V2,
     DESC_STORAGE_KEY_LEGACY_V1,
+    DESC_STORAGE_KEY_PROGRAM_PREFIX,
     SETTINGS_STORAGE_KEY_V1,
     TABLES_FILTER_MIGRATION_STORAGE_KEY,
     TEMPLATE_CONFIG_STORAGE_KEY_V1,
@@ -3176,6 +3284,12 @@ const els = {
     getFirstValueFromValues,
     loadDescOverrides,
     loadLegacyDescOverrides,
+    loadDescriptionOverridesForProgram,
+    activateDescriptionOverridesForData,
+    getDescOverridesStorageKey,
+    listDescriptionPrograms,
+    deleteDescriptionOverridesForProgram,
+    saveDescriptionOverridesForProgram,
     saveDescOverrides,
     saveLegacyDescOverrides,
     normalizeSettings,

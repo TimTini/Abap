@@ -9,6 +9,12 @@
   const constants = runtime.constants || {};
   const { DEFAULT_SETTINGS } = constants;
   const getFirstValueFromValues = runtime.requireServiceMethod("runtimeState", "getFirstValueFromValues");
+  const listDescriptionPrograms = runtime.requireServiceMethod("runtimeState", "listDescriptionPrograms");
+  const loadDescriptionOverridesForProgram = runtime.requireServiceMethod("runtimeState", "loadDescriptionOverridesForProgram");
+  const saveDescriptionOverridesForProgram = runtime.requireServiceMethod("runtimeState", "saveDescriptionOverridesForProgram");
+  const deleteDescriptionOverridesForProgram = runtime.requireServiceMethod("runtimeState", "deleteDescriptionOverridesForProgram");
+  const canonicalizeDescriptionOverrides = runtime.requireServiceMethod("template", "canonicalizeDescriptionOverridesForViewerConfig");
+  const refreshRightPanelAfterStateChange = runtime.requireServiceMethod("uiNavigation", "refreshRightPanelAfterStateChange");
   const stripDeclTemplateAffixes = runtime.requireServiceMethod("descriptions", "stripDeclTemplateAffixes");
   const getEffectiveDeclDesc = runtime.requireServiceMethod("descriptions", "getEffectiveDeclDesc");
   const closeEditModal = runtime.requireServiceMethod("descriptions", "closeEditModal");
@@ -28,6 +34,8 @@
   const scheduleTemplateVirtualScroll = runtime.requireServiceMethod("template", "scheduleTemplateVirtualScroll");
   const navigateInputRange = runtime.requireServiceMethod("uiNavigation", "navigateInputRange");
   const start = runtime.requireServiceMethod("bootstrap", "start");
+  const descriptionJsonDrafts = new Map();
+  let descriptionJsonSelectedName = "";
 function isValueLikeEntryObject(value) {
     if (!isPlainObjectRecord(value)) {
       return false;
@@ -559,10 +567,25 @@ function isValueLikeEntryObject(value) {
     openTextModal("Object JSON", safeJson(value, true));
   }
 
+  function setJsonModalMode(editable) {
+    els.jsonPre.hidden = editable;
+    els.jsonText.hidden = !editable;
+    els.jsonProgramControls.hidden = !editable;
+    els.jsonSaveBtn.hidden = !editable;
+    els.jsonDeleteBtn.hidden = true;
+    els.jsonError.textContent = "";
+    if (!editable) {
+      descriptionJsonDrafts.clear();
+      els.jsonText.value = "";
+    }
+  }
+
   function openTextModal(title, text) {
     if (!els.editModal.hidden) {
       closeEditModal();
     }
+
+    setJsonModalMode(false);
 
     if (els.jsonTitle) {
       els.jsonTitle.textContent = title ? String(title) : "";
@@ -572,16 +595,100 @@ function isValueLikeEntryObject(value) {
     els.jsonModal.hidden = false;
   }
 
+  function refreshDescriptionJsonBucketOptions() {
+    const options = listDescriptionPrograms().map(name => {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name || "Unnamed / legacy";
+      return option;
+    });
+    els.jsonProgramSelect.replaceChildren(...options);
+  }
+
+  function displayDescriptionJsonBucket(name) {
+    descriptionJsonSelectedName = name;
+    els.jsonProgramSelect.value = name;
+    els.jsonDeleteBtn.hidden = !name || name === state.activeProgramName;
+    els.jsonText.value = descriptionJsonDrafts.get(name)
+      ?? safeJson(name === state.activeProgramName ? state.descOverrides : loadDescriptionOverridesForProgram(name), true);
+    els.jsonError.textContent = "";
+  }
+
+  function switchDescriptionJsonBucket(name) {
+    descriptionJsonDrafts.set(descriptionJsonSelectedName, els.jsonText.value);
+    displayDescriptionJsonBucket(name);
+  }
+
+  function setDescriptionJsonMessage(message, failed = false) {
+    els.jsonError.className = failed ? "error" : "muted";
+    els.jsonError.textContent = message;
+  }
+
+  function saveDescriptionJsonBucket() {
+    const program = descriptionJsonSelectedName;
+    let parsed;
+    try {
+      parsed = canonicalizeDescriptionOverrides(JSON.parse(els.jsonText.value), { strict: true });
+    } catch (err) {
+      setDescriptionJsonMessage(`Save failed: ${err.message}`, true);
+      return;
+    }
+
+    if (!saveDescriptionOverridesForProgram(program, parsed)) {
+      setDescriptionJsonMessage("Save failed: browser storage is unavailable or full. Draft kept.", true);
+      return;
+    }
+    if (program === state.activeProgramName) {
+      state.descOverrides = parsed;
+      refreshRightPanelAfterStateChange();
+    }
+    descriptionJsonDrafts.delete(program);
+    setDescriptionJsonMessage("Saved.");
+  }
+
+  function deleteSelectedDescriptionJsonBucket() {
+    const program = descriptionJsonSelectedName;
+    if (!program || program === state.activeProgramName || !window.confirm(`Delete saved overrides for ${program}?`)) {
+      return;
+    }
+    if (!deleteDescriptionOverridesForProgram(program)) {
+      setDescriptionJsonMessage("Delete failed: browser storage is unavailable.", true);
+      return;
+    }
+    descriptionJsonDrafts.delete(program);
+    refreshDescriptionJsonBucketOptions();
+    displayDescriptionJsonBucket(state.activeProgramName);
+    setDescriptionJsonMessage(`Deleted saved overrides for ${program}.`);
+  }
+
+  function openDescriptionOverridesJsonModal() {
+    if (!els.editModal.hidden) {
+      closeEditModal();
+    }
+    setJsonModalMode(true);
+    descriptionJsonDrafts.clear();
+    refreshDescriptionJsonBucketOptions();
+    displayDescriptionJsonBucket(state.activeProgramName);
+    els.jsonTitle.textContent = "Object JSON";
+    els.jsonModal.hidden = false;
+    els.jsonText.focus();
+  }
+
   function closeJsonModal() {
+    const wasEditing = !els.jsonText.hidden;
     els.jsonModal.hidden = true;
+    setJsonModalMode(false);
     if (els.jsonTitle) {
       els.jsonTitle.textContent = "Object JSON";
     }
     els.jsonPre.textContent = "";
+    if (wasEditing) {
+      els.declDescJsonBtn.focus({ preventScroll: true });
+    }
   }
 
   async function copyJsonToClipboard() {
-    const text = els.jsonPre.textContent || "";
+    const text = els.jsonText && !els.jsonText.hidden ? els.jsonText.value : (els.jsonPre.textContent || "");
     if (!text) {
       return;
     }
@@ -592,6 +699,12 @@ function isValueLikeEntryObject(value) {
     }
 
     const selection = window.getSelection();
+    if (els.jsonText && !els.jsonText.hidden) {
+      els.jsonText.focus();
+      els.jsonText.select();
+      document.execCommand("copy");
+      return;
+    }
     if (!selection) {
       return;
     }
@@ -1209,6 +1322,10 @@ function isValueLikeEntryObject(value) {
     refreshInputGutterTargets,
     onInputGutterClick,
     openJsonModal,
+    openDescriptionOverridesJsonModal,
+    switchDescriptionJsonBucket,
+    saveDescriptionJsonBucket,
+    deleteSelectedDescriptionJsonBucket,
     openTextModal,
     closeJsonModal,
     copyJsonToClipboard,
