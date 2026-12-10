@@ -4,9 +4,13 @@ const { test } = require("node:test");
 const { defineFocusedTest } = require("./helpers/test-focus");
 const {
   assert,
+  findDataDeclGroup,
+  findDataDeclRow,
   findVisibleTemplateEditModal,
   getTemplateTableRows,
+  openTemplateCellDescriptionTab,
   renderFixture,
+  saveTemplateCellDescription,
   waitForViewerUi
 } = require("./helpers/viewer-contract-test-helpers");
 
@@ -163,6 +167,110 @@ defineFocusedTest(test, "Viewer traces compound named CALL METHOD/FUNCTION argum
   }
 });
 
+
+defineFocusedTest(test, "table-body arguments share descriptions across local calls", ["call-method-template"], async (t) => {
+  const source = [
+    "REPORT z_table_body.",
+    "TYPES ty_range TYPE RANGE OF sy-uname.",
+    "DATA gv_user TYPE sy-uname.",
+    'SELECT-OPTIONS s_a FOR gv_user. "Original selection',
+    "DATA gt_other TYPE ty_range.",
+    "CLASS lcl DEFINITION.",
+    "  PUBLIC SECTION.",
+    "    CLASS-METHODS use IMPORTING it_m TYPE ty_range.",
+    "ENDCLASS.",
+    "CLASS lcl IMPLEMENTATION.",
+    "  METHOD use.",
+    "    DATA target_m TYPE ty_range.",
+    "    target_m = it_m.",
+    "  ENDMETHOD.",
+    "ENDCLASS.",
+    "START-OF-SELECTION.",
+    "PERFORM a USING s_a[].",
+    "FORM a USING it_a TYPE ty_range.",
+    "  PERFORM b USING it_a.",
+    "  PERFORM c USING it_a[ ].",
+    "  CALL METHOD lcl=>use EXPORTING it_m = it_a[].",
+    "  CALL FUNCTION 'Z_USE' EXPORTING it_f = it_a[].",
+    "  PERFORM other USING gt_other[].",
+    "ENDFORM.",
+    "FORM b USING it_b TYPE ty_range.",
+    "  DATA target_b TYPE ty_range.",
+    "  target_b = it_b.",
+    "ENDFORM.",
+    "FORM c USING it_c TYPE ty_range.",
+    "  DATA target_c TYPE ty_range.",
+    "  target_c = it_c.",
+    "ENDFORM.",
+    "FORM other USING it_other TYPE ty_range.",
+    "  DATA target_other TYPE ty_range.",
+    "  target_other = it_other.",
+    "ENDFORM.",
+    "FUNCTION z_use.",
+    '*"*"Local Interface:',
+    '*"  IMPORTING',
+    '*"     VALUE(IT_F) TYPE TY_RANGE',
+    '*"------',
+    "  DATA target_f TYPE ty_range.",
+    "  target_f = it_f.",
+    "ENDFUNCTION."
+  ].join("\n");
+
+  for (const editor of ["Data", "Template"]) {
+    await t.test(editor, async () => {
+      const dom = await renderFixture(source);
+      const { window } = dom;
+      const { els, state, api } = window.AbapViewerRuntime;
+      const updated = "Shared selection from B";
+      Object.defineProperty(els.templatePreviewOutput, "clientHeight", { value: 10000 });
+      const show = async (tab) => {
+        tab.click();
+        await waitForViewerUi(window);
+      };
+      const row = (scope, name) => findDataDeclRow(findDataDeclGroup(els, scope), name);
+      const text = (scope, name) => row(scope, name).querySelector('[data-column="effective-description"]').textContent.trim();
+      const assignment = (target) => [...els.templatePreviewOutput.querySelectorAll('table[data-object-type="ASSIGNMENT"]')]
+        .find((table) => getTemplateTableRows(table).at(-1)?.[0] === target);
+      try {
+        if (editor === "Data") {
+          await show(els.rightTabDescBtn);
+          row("FORM:B", "it_b").querySelector('[data-action="edit-description"]').click();
+          await waitForViewerUi(window);
+          els.editDesc.value = updated;
+          els.editSaveBtn.click();
+        } else {
+          await show(els.rightTabTemplateBtn);
+          api.renderTemplatePreview();
+          const cell = [...assignment("target_b").querySelectorAll("td")].find((item) =>
+            item.__templateCellMeta?.declCandidates?.some((decl) => /^(?:it_b|s_a)$/i.test(decl.name)));
+          const modal = await openTemplateCellDescriptionTab(window, cell);
+          await saveTemplateCellDescription(window, modal, updated);
+        }
+        await waitForViewerUi(window);
+
+        assert.equal(state.descOverrides["GLOBAL:S_A"], updated);
+        await show(els.rightTabDescBtn);
+        for (const [scope, name] of [
+          ["GLOBAL", "s_a"], ["FORM:A", "it_a"], ["FORM:B", "it_b"], ["FORM:C", "it_c"],
+          ["METHODSIG:LCL=>USE", "it_m"], ["FUNCTION:Z_USE", "it_f"]
+        ]) {
+          assert.equal(row(scope, name).dataset.declKey, "GLOBAL:S_A", scope);
+          assert.equal(text(scope, name), updated, scope);
+        }
+        assert.equal(text("FORM:OTHER", "it_other"), "gt_other");
+
+        await show(els.rightTabTemplateBtn);
+        api.renderTemplatePreview();
+        for (const target of ["target_b", "target_c", "target_m", "target_f"]) {
+          assert.equal(getTemplateTableRows(assignment(target)).at(-1)[1], updated);
+        }
+        assert.equal(getTemplateTableRows(assignment("target_other")).at(-1)[1], "gt_other");
+      } finally {
+        dom.window.close();
+      }
+    });
+  }
+});
 defineFocusedTest(test, "Viewer keeps legacy C CALL pairs and same-line SQL/macro nodes", ["call-method-template"], async () => {
   const dom = await renderFixture([
     "CALL 'C_SAPGPARAM' ID 'NAME' FIELD name ID 'VALUE' FIELD out.",

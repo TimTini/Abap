@@ -12,6 +12,43 @@ function parse(source) {
   return parseAbapTextDetailed(source, configs, "functions.abap");
 }
 
+test("static call origins follow a table body and exclude a table row expression", () => {
+  const result = parse([
+    "TYPES ty_rows TYPE STANDARD TABLE OF i WITH EMPTY KEY.",
+    "DATA gt_rows TYPE ty_rows.",
+    "CLASS lcl DEFINITION.",
+    "PUBLIC SECTION.",
+    "CLASS-METHODS use IMPORTING it_m TYPE ty_rows iv_row TYPE i.",
+    "ENDCLASS.",
+    "CLASS lcl IMPLEMENTATION.",
+    "METHOD use. ENDMETHOD.",
+    "ENDCLASS.",
+    "PERFORM a USING gt_rows[].",
+    "FORM a USING it_a TYPE ty_rows.",
+    "CALL METHOD lcl=>use EXPORTING it_m = it_a[ ] iv_row = it_a[ 1 ].",
+    "CALL FUNCTION 'Z_USE' EXPORTING it_f = it_a[].",
+    "ENDFORM.",
+    "FUNCTION z_use.",
+    '*"*"Local Interface:',
+    '*"  IMPORTING',
+    '*"     VALUE(IT_F) TYPE TY_ROWS',
+    '*"------',
+    "ENDFUNCTION."
+  ].join("\n"));
+  const roots = (type, name) => {
+    const decl = result.decls.find((item) => item.objectType === type && item.name.toUpperCase() === name);
+    assert(decl, name);
+    return decl.originDecls.map((root) => root.name);
+  };
+  assert.deepEqual(roots("METHOD_PARAM", "IT_M"), ["gt_rows"]);
+  assert.deepEqual(roots("FUNCTION_PARAM", "IT_F"), ["gt_rows"]);
+  assert.deepEqual(roots("METHOD_PARAM", "IV_ROW"), []);
+
+  const form = result.objects.find((object) => object.objectType === "FORM");
+  const method = form.children.find((object) => object.objectType === "CALL_METHOD");
+  assert.equal(method.extras.callMethod.exporting[0].value, "it_a[ ]");
+});
+
 test("a FORM forwards a component into a function and a local method", () => {
   const result = parse([
     "DATA: BEGIN OF row,", "  zip TYPE i,", "END OF row.",

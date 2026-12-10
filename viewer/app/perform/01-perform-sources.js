@@ -307,7 +307,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       }
 
       const actual = String(actualEntry.value || actualEntry.name || "").trim();
-      if (!/^(?:@?(?:<[a-z_]\w*>|[a-z_]\w*)(?:-[a-z_]\w*)*|(?:DATA|FINAL)\(\w+\))$/i.test(actual)) {
+      if (!/^(?:@?(?:<[a-z_]\w*>|[a-z_]\w*)(?:-[a-z_]\w*)*(?:\s*\[\s*\])?|(?:DATA|FINAL)\(\w+\))$/i.test(actual)) {
         return [];
       }
 

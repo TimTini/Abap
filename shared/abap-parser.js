@@ -4913,8 +4913,10 @@
         for (const { param, actual } of bindings) {
           const state = states.get(param);
           if (!state) continue;
-          const simple = actual && (normalizeIdentifierCandidate(actual.value) ||
-            /^(?:DATA|FINAL)\(\w+\)$/i.test(actual.value));
+          const actualValue = String(actual && actual.value || "").trim();
+          const actualBase = actualValue.replace(/\s*\[\s*\]\s*$/, "");
+          const simple = actual && (normalizeIdentifierCandidate(actualBase) ||
+            /^(?:DATA|FINAL)\(\w+\)$/i.test(actualValue));
           const complete = simple && visitOrigins(actual.valueDecl, origin => {
             const key = declIdentityKey(origin);
             if (!state.roots.has(key)) {

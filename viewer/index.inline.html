@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.07-r125">
-  <meta name="abap-viewer-updated-at" content="2026-12-07T18:39:46+07:00">
-  <meta name="abap-viewer-updated-note" content="Navigate preview cells to JSON, insert placeholders and open draft errors. Fix editing cells in wrapped ranges.">
+  <meta name="abap-viewer-version" content="v2026.12.10-r126">
+  <meta name="abap-viewer-updated-at" content="2026-12-10T18:49:03+07:00">
+  <meta name="abap-viewer-updated-note" content="Share descriptions for table-body arguments across FORM, METHOD, and FUNCTION calls.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -7799,8 +7799,10 @@
         for (const { param, actual } of bindings) {
           const state = states.get(param);
           if (!state) continue;
-          const simple = actual && (normalizeIdentifierCandidate(actual.value) ||
-            /^(?:DATA|FINAL)\(\w+\)$/i.test(actual.value));
+          const actualValue = String(actual && actual.value || "").trim();
+          const actualBase = actualValue.replace(/\s*\[\s*\]\s*$/, "");
+          const simple = actual && (normalizeIdentifierCandidate(actualBase) ||
+            /^(?:DATA|FINAL)\(\w+\)$/i.test(actualValue));
           const complete = simple && visitOrigins(actual.valueDecl, origin => {
             const key = declIdentityKey(origin);
             if (!state.roots.has(key)) {
@@ -21687,7 +21689,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       }
 
       const actual = String(actualEntry.value || actualEntry.name || "").trim();
-      if (!/^(?:@?(?:<[a-z_]\w*>|[a-z_]\w*)(?:-[a-z_]\w*)*|(?:DATA|FINAL)\(\w+\))$/i.test(actual)) {
+      if (!/^(?:@?(?:<[a-z_]\w*>|[a-z_]\w*)(?:-[a-z_]\w*)*(?:\s*\[\s*\])?|(?:DATA|FINAL)\(\w+\))$/i.test(actual)) {
         return [];
       }
 
