@@ -407,6 +407,19 @@
       color: var(--text);
     }
 
+    .modal .description-input {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      margin: 4px 0 8px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+    }
+
     .error {
       color: var(--danger);
       font-size: 13px;

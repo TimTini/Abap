@@ -70,6 +70,12 @@
   font: 13px/1.5 var(--fc-mono);
 }
 #declarationPreview strong { overflow-wrap: anywhere; }
+#declarationPreview .preview-description {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+#declarationPreview button { font-size: 12px; }
 #declarationPreview .preview-snippet {
   margin-top: 5px;
   overflow-x: auto;

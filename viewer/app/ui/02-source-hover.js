@@ -14,6 +14,7 @@
   const scheduleHideDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "scheduleHideDeclarationPreview");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
   const computeLineOffsets = runtime.requireServiceMethod("output", "computeLineOffsets");
+  const preview = document.getElementById("declarationPreview");
 
   let tokenCacheSource = null;
   let tokenCache = [];
@@ -421,9 +422,9 @@
     const match = best[0];
     const trace = buildTraceModel(match.decl);
     if (trace && trace.editDecl && typeof trace.editDecl === "object") {
-      return { decl: trace.editDecl, trace };
+      return { decl: trace.editDecl, trace, context: match.decl };
     }
-    return { decl: match.decl, trace: null };
+    return { decl: match.decl, trace: null, context: match.decl };
   }
 
   function resolveDeclaration(hit) {
@@ -440,11 +441,11 @@
       const decl = trace && trace.editDecl && typeof trace.editDecl === "object"
         ? trace.editDecl
         : candidate;
-      return { decl, trace };
+      return { decl, trace, context: candidate };
     }
     const sourceRangeMatch = findDeclarationBySourceRange(hit);
     if (sourceRangeMatch) {
-      if (Number.isFinite(cacheKey)) previewResolutionByOffset.set(cacheKey, sourceRangeMatch.decl);
+      if (Number.isFinite(cacheKey)) previewResolutionByOffset.set(cacheKey, sourceRangeMatch.context);
       return sourceRangeMatch;
     }
     const statementMatch = getStatementAt(hit.offset, hit.line);
@@ -458,7 +459,7 @@
         ? trace.editDecl
         : candidate;
       if (decl && typeof decl.name === "string") {
-        return { decl, trace };
+        return { decl, trace, context: candidate };
       }
     }
     if (Number.isFinite(cacheKey)) previewResolutionByOffset.set(cacheKey, null);
@@ -512,7 +513,7 @@
       return;
     }
     const key = `${hit.line}:${hit.token.offsetStart}`;
-    if (key === lastHoverKey && state.renderObjects === lastRenderObjects) {
+    if (key === lastHoverKey && state.renderObjects === lastRenderObjects && !preview.hidden) {
       return;
     }
     lastHoverKey = key;
@@ -527,7 +528,7 @@
     const label = traceText && traceText !== "No root binding"
       ? traceText
       : String(decl.name || hit.token.raw || "");
-    showDeclarationPreview(getAnchorRect(hit), decl, label);
+    showDeclarationPreview(getAnchorRect(hit), decl, label, resolved.context);
   }
 
   function init() {
@@ -537,7 +538,9 @@
     els.inputText.addEventListener("pointermove", handlePointerMove, { passive: true });
     els.inputText.addEventListener("pointerleave", scheduleClearHover, { passive: true });
     els.inputText.addEventListener("input", clearHover);
-    els.inputText.addEventListener("blur", clearHover, { passive: true });
+    els.inputText.addEventListener("blur", (event) => {
+      if (!preview.contains(event.relatedTarget)) clearHover();
+    });
     els.inputText.addEventListener("scroll", clearHover, { passive: true });
   }
 

@@ -74,6 +74,8 @@
   const getEffectiveDeclAtomicDescNormalized = runtime.requireServiceMethod("descriptions", "getEffectiveDeclAtomicDescNormalized");
   const buildStructDeclFromFieldDecl = runtime.requireServiceMethod("descriptions", "buildStructDeclFromFieldDecl");
   const getEffectiveDeclDesc = runtime.requireServiceMethod("descriptions", "getEffectiveDeclDesc");
+  const formatDescriptionInput = runtime.requireServiceMethod("descriptions", "formatDescriptionInput");
+  const readDescriptionInput = runtime.requireServiceMethod("descriptions", "readDescriptionInput");
   const getFinalDeclDesc = runtime.requireServiceMethod("descriptions", "getFinalDeclDesc");
   const safeJson = runtime.requireServiceMethod("descriptions", "safeJson");
   const getArrayItemTagName = runtime.requireServiceMethod("descriptions", "getArrayItemTagName");
@@ -5431,7 +5433,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const preferredIndex = Number(preferred && preferred.templateIndex);
     const preferredRow = Number(preferred && preferred.gridRow);
     const preferredCol = Number(preferred && preferred.gridCol);
-    if (Number.isFinite(preferredIndex) && Number.isFinite(preferredRow) && Number.isFinite(preferredCol)) {
+    if (preferred && Number.isFinite(preferredIndex) && Number.isFinite(preferredRow) && Number.isFinite(preferredCol)) {
       const anchor = {
         ...base,
         kind: "cell",
@@ -5559,7 +5561,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     });
   }
 
-  function renderTemplatePreview() {
+  function renderTemplatePreview({ descriptionChanged = false } = {}) {
     if (!els.templatePreviewOutput) {
       return;
     }
@@ -5607,7 +5609,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const scrollTop = Number(els.templatePreviewOutput.scrollTop || 0) || 0;
     const virtual = getTemplateVirtualState();
     if (
-      preferredAnchor?.kind === "cell"
+      (descriptionChanged || preferredAnchor?.kind === "cell")
       && virtual.isInitialized
       && virtual.sourceRenderObjects === state.renderObjects
       && virtual.config === config
@@ -7376,9 +7378,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
     let activeTab = "desc";
     let textValue = currentText;
-    let activeTextarea = null;
-    let activeStructTextarea = null;
-    let activeItemTextarea = null;
+    let activeEditor = null;
+    let activeStructInput = null;
+    let activeItemInput = null;
     let activeSkipCheckbox = null;
     const descDraftByKey = new Map();
     for (const candidate of declCandidates) {
@@ -7470,8 +7472,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     };
 
     const syncActiveInputState = () => {
-      if (activeTab === "text" && activeTextarea) {
-        textValue = String(activeTextarea.value || "");
+      if (activeTab === "text" && activeEditor) {
+        textValue = activeEditor.value;
       }
       if (activeTab !== "desc") {
         return;
@@ -7479,28 +7481,40 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       const draft = getDescDraft();
       if (draft.mode === "structField") {
         setDescDraft({
-          structText: activeStructTextarea ? String(activeStructTextarea.value || "") : String(draft.structText || ""),
-          itemText: activeItemTextarea ? String(activeItemTextarea.value || "") : String(draft.itemText || ""),
+          structText: readDescriptionInput(activeStructInput, draft.structText),
+          itemText: readDescriptionInput(activeItemInput, draft.itemText),
           skipNormalize: activeSkipCheckbox ? Boolean(activeSkipCheckbox.checked) : Boolean(draft.skipNormalize)
         });
         return;
       }
-      if (activeTextarea) {
-        setDescDraft({ text: String(activeTextarea.value || "") });
+      if (activeEditor) {
+        setDescDraft({ text: readDescriptionInput(activeEditor, draft.text) });
       }
     };
 
-    const bindEditorHotkeys = (textarea, onEscape) => {
-      textarea.addEventListener("keydown", (ev) => {
-        if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+    const bindEditorHotkeys = (editor) => {
+      editor.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" && !ev.isComposing && (editor.type === "text" || ev.ctrlKey || ev.metaKey)) {
           ev.preventDefault();
           submit();
         }
         if (ev.key === "Escape") {
           ev.preventDefault();
-          onEscape();
+          closeTemplateDynamicModal();
         }
       });
+    };
+
+    const createDescriptionInput = (label, value) => {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "description-input";
+      input.spellcheck = false;
+      input.setAttribute("aria-label", label);
+      input.value = formatDescriptionInput(value);
+      tabContent.appendChild(input);
+      bindEditorHotkeys(input);
+      return input;
     };
 
     const setActiveTabStyles = () => {
@@ -7511,9 +7525,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const renderActiveTab = () => {
       tabContent.replaceChildren();
       setActiveTabStyles();
-      activeTextarea = null;
-      activeStructTextarea = null;
-      activeItemTextarea = null;
+      activeEditor = null;
+      activeStructInput = null;
+      activeItemInput = null;
       activeSkipCheckbox = null;
 
       if (activeTab === "text") {
@@ -7529,8 +7543,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         textArea.placeholder = "Cell text...";
         textArea.value = textValue;
         tabContent.appendChild(textArea);
-        activeTextarea = textArea;
-        bindEditorHotkeys(textArea, closeTemplateDynamicModal);
+        activeEditor = textArea;
+        bindEditorHotkeys(textArea);
         setTimeout(() => {
           textArea.focus();
           textArea.setSelectionRange(0, textArea.value.length);
@@ -7589,19 +7603,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         if (descSourcePath) {
           descInfo.title = `Source path: ${descSourcePath}`;
         }
-        const descArea = document.createElement("textarea");
-        descArea.className = "template-config-json";
-        descArea.spellcheck = false;
-        descArea.placeholder = "Description override...";
-        descArea.disabled = true;
-        descArea.value = "";
-        tabContent.appendChild(descArea);
-        activeTextarea = descArea;
-        bindEditorHotkeys(descArea, closeTemplateDynamicModal);
-        setTimeout(() => {
-          descArea.focus();
-          descArea.setSelectionRange(0, descArea.value.length);
-        }, 0);
+        createDescriptionInput("Description", "").disabled = true;
         return;
       }
 
@@ -7617,15 +7619,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         structLabel.textContent = "Struct";
         tabContent.appendChild(structLabel);
 
-        const structArea = document.createElement("textarea");
-        structArea.className = "template-config-json";
-        structArea.spellcheck = false;
-        structArea.placeholder = "Struct description override...";
-        structArea.value = String(draft.structText || "");
-        structArea.addEventListener("input", () => {
-          setDescDraft({ structText: String(structArea.value || "") });
-        });
-        tabContent.appendChild(structArea);
+        const structInput = createDescriptionInput("Struct description", draft.structText);
 
         const itemLabel = document.createElement("div");
         itemLabel.className = "muted";
@@ -7634,15 +7628,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         itemLabel.textContent = "Item";
         tabContent.appendChild(itemLabel);
 
-        const itemArea = document.createElement("textarea");
-        itemArea.className = "template-config-json";
-        itemArea.spellcheck = false;
-        itemArea.placeholder = "Item description override...";
-        itemArea.value = String(draft.itemText || "");
-        itemArea.addEventListener("input", () => {
-          setDescDraft({ itemText: String(itemArea.value || "") });
-        });
-        tabContent.appendChild(itemArea);
+        activeItemInput = createDescriptionInput("Item description", draft.itemText);
 
         const skipWrap = document.createElement("label");
         skipWrap.className = "toggle";
@@ -7656,27 +7642,17 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         skipWrap.appendChild(document.createTextNode("Skip normalize (Item)"));
         tabContent.appendChild(skipWrap);
 
-        activeStructTextarea = structArea;
-        activeItemTextarea = itemArea;
+        activeStructInput = structInput;
         activeSkipCheckbox = skipInput;
-        bindEditorHotkeys(structArea, closeTemplateDynamicModal);
-        bindEditorHotkeys(itemArea, closeTemplateDynamicModal);
         setTimeout(() => {
-          structArea.focus();
-          structArea.setSelectionRange(0, structArea.value.length);
+          structInput.focus();
+          structInput.select();
         }, 0);
         return;
       }
 
       descInfo.textContent = selected ? `Decl: ${selected.label}` : "Decl: (unknown)";
-      const descArea = document.createElement("textarea");
-      descArea.className = "template-config-json";
-      descArea.spellcheck = false;
-      descArea.placeholder = "Description override...";
-      descArea.value = String(draft.text || "");
-      descArea.addEventListener("input", () => {
-        setDescDraft({ text: String(descArea.value || "") });
-      });
+      const descInput = createDescriptionInput("Description", draft.text);
 
       const skipWrap = document.createElement("label");
       skipWrap.className = "toggle";
@@ -7689,14 +7665,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       skipWrap.appendChild(skipInput);
       skipWrap.appendChild(document.createTextNode("Skip normalize"));
 
-      tabContent.appendChild(descArea);
       tabContent.appendChild(skipWrap);
-      activeTextarea = descArea;
+      activeEditor = descInput;
       activeSkipCheckbox = skipInput;
-      bindEditorHotkeys(descArea, closeTemplateDynamicModal);
       setTimeout(() => {
-        descArea.focus();
-        descArea.setSelectionRange(0, descArea.value.length);
+        descInput.focus();
+        descInput.select();
       }, 0);
     };
 

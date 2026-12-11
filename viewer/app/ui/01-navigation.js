@@ -40,7 +40,7 @@
     cancelScheduledPreviewHide();
     previewHideTimer = global.setTimeout(() => {
       previewHideTimer = null;
-      hideDeclarationPreview();
+      if (!preview.contains(document.activeElement)) hideDeclarationPreview();
     }, 180);
   }
 
@@ -50,7 +50,7 @@
     runtime.services.sourceUnderlines.refresh();
   }
 
-  function showDeclarationPreview(anchor, decl, label) {
+  function showDeclarationPreview(anchor, decl, label, context = decl) {
     cancelScheduledPreviewHide();
     const source = state.parsedAbapSource;
     const line = runtime.services.descriptions.getDataCatalogJumpLine(decl);
@@ -89,7 +89,22 @@
       }
       listing.append(row);
     }
-    preview.replaceChildren(heading, snippet);
+    const descriptions = runtime.services.descriptions;
+    const description = document.createElement("p");
+    description.className = "preview-description";
+    description.textContent = descriptions.getEffectiveDeclDesc(decl) || "No description";
+    preview.replaceChildren(heading, snippet, description);
+    if (descriptions.getDeclOverrideStorageKey(decl)) {
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.className = "secondary";
+      editButton.textContent = "Edit description";
+      editButton.addEventListener("click", () => {
+        hideDeclarationPreview();
+        descriptions.editDeclDesc(decl, context);
+      });
+      preview.append(editButton);
+    }
     preview.hidden = false;
     const highlighted = snippet.querySelector("mark");
     if (highlighted && highlighted.getBoundingClientRect().right > snippet.getBoundingClientRect().right) {
@@ -117,10 +132,14 @@
   preview.addEventListener("mouseenter", cancelScheduledPreviewHide);
   preview.addEventListener("pointerleave", scheduleHideDeclarationPreview);
   preview.addEventListener("mouseleave", scheduleHideDeclarationPreview);
+  preview.addEventListener("focusin", cancelScheduledPreviewHide);
+  preview.addEventListener("focusout", (event) => {
+    if (!preview.contains(event.relatedTarget)) scheduleHideDeclarationPreview();
+  });
   els.inputText.addEventListener("input", refreshDeclarationCues);
   global.addEventListener("resize", hideDeclarationPreview);
 
-  function renderActiveRightPanel() {
+  function renderActiveRightPanel(options) {
     hideDeclarationPreview();
     refreshDeclarationCues();
     if (state.rightTab === "descriptions") {
@@ -128,13 +147,13 @@
       return;
     }
     if (typeof renderTemplatePreview === "function") {
-      renderTemplatePreview();
+      renderTemplatePreview(options);
     }
   }
 
-  function refreshRightPanelAfterStateChange() {
+  function refreshRightPanelAfterStateChange(options) {
     state.templatePreviewCache = null;
-    renderActiveRightPanel();
+    renderActiveRightPanel(options);
   }
 
 

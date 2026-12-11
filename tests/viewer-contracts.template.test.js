@@ -896,8 +896,8 @@ async function assertTemplateRowDescriptionKeepsNestedPerformTrace() {
   assert.strictEqual(literalCell && literalCell.__templateCellMeta && literalCell.__templateCellMeta.reasonCode, "LITERAL_NO_DECL");
   modal = await openTemplateCellDescriptionTab(window, literalCell);
   assert(!String(modal.textContent || "").includes("Khong tim thay decl cho o nay."), "Expected the generic missing-declaration message to be replaced.");
-  const literalTextarea = modal.querySelector("textarea.template-config-json");
-  assert(literalTextarea && literalTextarea.disabled, "Expected the literal Description textarea to stay disabled.");
+  const literalTextarea = modal.querySelector("input.description-input[type=text]");
+  assert(literalTextarea && literalTextarea.disabled, "Expected the literal Description input to stay disabled.");
 
   dom.window.close();
 }
@@ -1196,7 +1196,7 @@ async function assertCompoundConditionDescriptionsRoundTripBetweenDataAndTemplat
   selector.value = "1";
   selector.dispatchEvent(new window.Event("change", { bubbles: true }));
   await waitForViewerUi(window);
-  const thirdDescription = modal.querySelector("textarea.template-config-json");
+  const thirdDescription = modal.querySelector("input.description-input[type=text]");
   assert(thirdDescription && thirdDescription.value === "Third code", "Expected selecting the second condition candidate to load gv_third.");
   thirdDescription.value = "Third via Template";
   thirdDescription.dispatchEvent(new window.Event("input", { bubbles: true }));
@@ -1214,7 +1214,7 @@ async function assertCompoundConditionDescriptionsRoundTripBetweenDataAndTemplat
   clearSelector.value = "1";
   clearSelector.dispatchEvent(new window.Event("change", { bubbles: true }));
   await waitForViewerUi(window);
-  const clearDescription = modal.querySelector("textarea.template-config-json");
+  const clearDescription = modal.querySelector("input.description-input[type=text]");
   clearDescription.value = "";
   clearDescription.dispatchEvent(new window.Event("input", { bubbles: true }));
   modal.querySelector("button").click();
@@ -1293,7 +1293,7 @@ async function assertExpressionStructCandidatesKeepDistinctKeysAndCopy() {
   selector.value = "1";
   selector.dispatchEvent(new window.Event("change", { bubbles: true }));
   await waitForViewerUi(window);
-  const itemArea = modal.querySelectorAll("textarea.template-config-json")[1];
+  const itemArea = modal.querySelectorAll("input.description-input[type=text]")[1];
   assert(itemArea && itemArea.value === "Beta edited", "Expected selecting beta to load only beta's struct-field item description.");
   itemArea.value = "Beta selected";
   itemArea.dispatchEvent(new window.Event("input", { bubbles: true }));
@@ -1315,7 +1315,7 @@ async function assertExpressionStructCandidatesKeepDistinctKeysAndCopy() {
   clearSelector.value = "1";
   clearSelector.dispatchEvent(new window.Event("change", { bubbles: true }));
   await waitForViewerUi(window);
-  const clearItemArea = clearModal.querySelectorAll("textarea.template-config-json")[1];
+  const clearItemArea = clearModal.querySelectorAll("input.description-input[type=text]")[1];
   clearItemArea.value = "";
   clearItemArea.dispatchEvent(new window.Event("input", { bubbles: true }));
   clearModal.querySelector('button').click();
@@ -1489,7 +1489,7 @@ async function assertTemplateAppendLiteralKeepsOnlyTargetEditable() {
   assert(literalCell, "Expected the literal APPEND source cell.");
   assert.strictEqual(literalCell.__templateCellMeta && literalCell.__templateCellMeta.reasonCode, "LITERAL_NO_DECL");
   const literalModal = await openTemplateCellDescriptionTab(window, literalCell);
-  const literalTextarea = literalModal.querySelector("textarea.template-config-json");
+  const literalTextarea = literalModal.querySelector("input.description-input[type=text]");
   assert(literalTextarea && literalTextarea.disabled, "Expected the literal APPEND source to stay locked.");
 
   const targetCell = findTemplateCellByText(appendTable, "b");
@@ -1498,7 +1498,7 @@ async function assertTemplateAppendLiteralKeepsOnlyTargetEditable() {
   assert.strictEqual(targetCell.__templateCellMeta && targetCell.__templateCellMeta.reasonCode, "");
   assert.strictEqual(targetCell.__templateCellMeta && targetCell.__templateCellMeta.sourcePath, "operands.to.finalDesc");
   const targetModal = await openTemplateCellDescriptionTab(window, targetCell);
-  const targetTextarea = targetModal.querySelector("textarea.template-config-json");
+  const targetTextarea = targetModal.querySelector("input.description-input[type=text]");
   assert(targetTextarea && !targetTextarea.disabled, "Expected b to remain editable when APPEND source is a literal.");
 
   dom.window.close();
@@ -1611,14 +1611,14 @@ async function assertTemplateIndexedAndCompositePlaceholdersKeepProvenance() {
   assert.strictEqual(staticCell.__templateCellMeta && staticCell.__templateCellMeta.reasonCode, "STATIC_TEXT");
   const staticModal = await openTemplateCellDescriptionTab(window, staticCell);
   assert(String(staticModal.textContent || "").includes("static text"), "Expected a clear static-text Description reason.");
-  assert(staticModal.querySelector("textarea.template-config-json").disabled, "Expected static text to stay non-editable.");
+  assert(staticModal.querySelector("input.description-input[type=text]").disabled, "Expected static text to stay non-editable.");
   const missingPathCell = appendTable.querySelector('td[data-template-range-key="BI1"]');
   assert(missingPathCell, "Expected the unresolved custom template cell.");
   assert.strictEqual(missingPathCell.__templateCellMeta && missingPathCell.__templateCellMeta.reasonCode, "UNRESOLVED_TEMPLATE_PATH");
   assert.strictEqual(missingPathCell.__templateCellMeta && missingPathCell.__templateCellMeta.sourcePath, "values.missing.value");
   const missingPathModal = await openTemplateCellDescriptionTab(window, missingPathCell);
   assert(String(missingPathModal.textContent || "").includes("Template path"), "Expected a clear unresolved-path Description reason.");
-  assert(missingPathModal.querySelector("textarea.template-config-json").disabled, "Expected an unresolved path to stay non-editable.");
+  assert(missingPathModal.querySelector("input.description-input[type=text]").disabled, "Expected an unresolved path to stay non-editable.");
 
   dom.window.close();
 }
@@ -1716,7 +1716,7 @@ async function assertTemplateDirectSchemaPathsStayLocked() {
   assert.deepStrictEqual(Array.from(fieldsCell.__templateCellMeta.declCandidates || []), [], "Expected raw SELECT fields not to create PATH_DECL targets.");
   const fieldsModal = await openTemplateCellDescriptionTab(window, fieldsCell);
   assert(String(fieldsModal.textContent || "").includes("không phải data operand"), "Expected a clear schema-value Description reason.");
-  assert(fieldsModal.querySelector("textarea.template-config-json").disabled, "Expected raw SELECT fields to stay non-editable.");
+  assert(fieldsModal.querySelector("input.description-input[type=text]").disabled, "Expected raw SELECT fields to stay non-editable.");
 
   const dbCell = findTemplateCellByText(selectTable, "dbtab");
   assert.strictEqual(dbCell && dbCell.__templateCellMeta && dbCell.__templateCellMeta.reasonCode, "NON_DECL_SCHEMA_VALUE");
@@ -1910,7 +1910,7 @@ async function assertTemplateResolverWarnsOnceWithCellMetadata() {
     assert.strictEqual(cell.__templateCellMeta && cell.__templateCellMeta.reasonCode, "RESOLUTION_ERROR");
     const modal = await openTemplateCellDescriptionTab(window, cell);
     assert(String(modal.textContent || "").includes("Resolver phát sinh lỗi"), "Expected a clear resolver-error Description reason.");
-    assert(modal.querySelector("textarea.template-config-json").disabled, "Expected a resolver-error cell to stay non-editable.");
+    assert(modal.querySelector("input.description-input[type=text]").disabled, "Expected a resolver-error cell to stay non-editable.");
   } finally {
     outputService.normalizeEntryObjectForPath = originalNormalize;
     window.console.warn = originalWarn;
@@ -2383,19 +2383,19 @@ async function assertMessageAndWriteViewerContracts() {
   const literalMessageCell = findTemplateCellByText(messageTables[1], "'literal message'");
   assert.strictEqual(literalMessageCell && literalMessageCell.__templateCellMeta && literalMessageCell.__templateCellMeta.reasonCode, "LITERAL_NO_DECL");
   modal = await openTemplateCellDescriptionTab(window, literalMessageCell);
-  assert(modal.querySelector("textarea.template-config-json").disabled, "Literal MESSAGE must stay locked.");
+  assert(modal.querySelector("input.description-input[type=text]").disabled, "Literal MESSAGE must stay locked.");
 
   const literalWriteCell = findTemplateCellByText(writeTables[2], "'literal output'");
   assert.strictEqual(literalWriteCell && literalWriteCell.__templateCellMeta && literalWriteCell.__templateCellMeta.reasonCode, "LITERAL_NO_DECL");
   modal = await openTemplateCellDescriptionTab(window, literalWriteCell);
-  assert(modal.querySelector("textarea.template-config-json").disabled, "Literal WRITE output must stay locked.");
+  assert(modal.querySelector("input.description-input[type=text]").disabled, "Literal WRITE output must stay locked.");
 
   const staticReferenceCell = findTemplateCellByText(messageTables[2], "e001");
   assert(staticReferenceCell, "Expected the short MESSAGE reference cell.");
   assert.strictEqual(staticReferenceCell.__templateCellMeta && staticReferenceCell.__templateCellMeta.reasonCode, "NON_DECL_SCHEMA_VALUE");
   assert.deepStrictEqual(Array.from(staticReferenceCell.__templateCellMeta && staticReferenceCell.__templateCellMeta.declCandidates || []), []);
   modal = await openTemplateCellDescriptionTab(window, staticReferenceCell);
-  assert(modal.querySelector("textarea.template-config-json").disabled, "Short static MESSAGE reference must not create PATH_DECL.");
+  assert(modal.querySelector("input.description-input[type=text]").disabled, "Short static MESSAGE reference must not create PATH_DECL.");
 
   const literalWithCell = findTemplateCellByText(messageTables[0], "'fixed'");
   assert.strictEqual(literalWithCell && literalWithCell.__templateCellMeta && literalWithCell.__templateCellMeta.reasonCode, "LITERAL_NO_DECL");
@@ -2736,7 +2736,7 @@ assertViewerFixtureDirectoriesStayInSync();
       const cell = findTemplateCellByText(table(), "First + First");
       const modal = await openTemplateCellDescriptionTab(window, cell);
       assert.strictEqual(modal.querySelector("select"), null, "Expected one shared root target in the description picker.");
-      const area = modal.querySelector("textarea.template-config-json");
+      const area = modal.querySelector("input.description-input[type=text]");
       area.value = "Shared binding";
       area.dispatchEvent(new window.Event("input", { bubbles: true }));
       modal.querySelector("button").click();

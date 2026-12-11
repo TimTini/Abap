@@ -115,10 +115,10 @@ async function openTemplateCellDescriptionTab(window, cell) {
 }
 
 async function saveTemplateCellDescription(window, modal, nextDescription) {
-  const textarea = modal.querySelector("textarea.template-config-json");
-  assert(textarea && !textarea.disabled, "Expected an editable Description textarea.");
-  textarea.value = String(nextDescription || "");
-  textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+  const input = modal.querySelector("input.description-input[type=text]");
+  assert(input && !input.disabled, "Expected an editable single-line Description.");
+  input.value = String(nextDescription || "");
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
 
   const saveButton = Array.from(modal.querySelectorAll("button"))
     .find((button) => String(button.textContent || "").trim() === "Save");

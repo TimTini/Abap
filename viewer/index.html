@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.11-r127">
-  <meta name="abap-viewer-updated-at" content="2026-12-11T09:59:44+07:00">
-  <meta name="abap-viewer-updated-note" content="Keep the Template Preview scroll position when saving or clearing a description.">
+  <meta name="abap-viewer-version" content="v2026.12.11-r128">
+  <meta name="abap-viewer-updated-at" content="2026-12-11T11:06:26+07:00">
+  <meta name="abap-viewer-updated-note" content="Use single-line description fields and edit declarations from the code preview.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -129,18 +129,18 @@
         <div class="muted" id="editLabel" style="margin-bottom:8px"></div>
         <div class="muted" id="editHint" style="margin-bottom:8px"></div>
         <div id="editSingleWrap">
-          <textarea id="editDesc" placeholder="Enter description…"></textarea>
+          <input type="text" id="editDesc" class="description-input" aria-label="Description" placeholder="Enter description…">
         </div>
         <div id="editStructWrap" hidden>
-          <div class="muted" style="margin-bottom:6px">Struct description</div>
-          <textarea id="editStructDesc" placeholder="Enter struct description…"></textarea>
-          <div class="muted" style="margin:8px 0 6px">Item description</div>
-          <textarea id="editItemDesc" placeholder="Enter item description…"></textarea>
+          <label class="muted" for="editStructDesc">Struct description</label>
+          <input type="text" id="editStructDesc" class="description-input" placeholder="Enter struct description…">
+          <label class="muted" for="editItemDesc">Item description</label>
+          <input type="text" id="editItemDesc" class="description-input" placeholder="Enter item description…">
         </div>
         <div style="margin-top:8px">
           <label class="toggle"><input type="checkbox" id="editSkipNormalize">Skip normalization for this user description</label>
         </div>
-        <div class="muted" style="margin-top:8px">Tip: Ctrl+Enter to save, Esc to close.</div>
+        <div class="muted" style="margin-top:8px">Enter saves. Esc closes.</div>
         <div id="editError" class="error" role="alert" aria-live="polite"></div>
       </div>
     </div>
@@ -292,7 +292,7 @@
     </details>
   </template>
 
-  <aside id="declarationPreview" role="tooltip" hidden></aside>
+  <aside id="declarationPreview" role="group" aria-label="Declaration preview" hidden></aside>
 
   <script src="../shared/abap-parser.js" defer></script>
   <!-- abap-parser-configs:start -->

@@ -171,7 +171,7 @@ defineFocusedTest(test, "branch-scoped declaration collision warning from Templa
     const returnedModal = Array.from(window.document.querySelectorAll(".modal"))
       .find((candidate) => !candidate.hidden && String(candidate.textContent || "").includes("Edit Template Cell"));
     assert(returnedModal, "Expected collision Back to return to the Template editor.");
-    const area = returnedModal.querySelector("textarea.template-config-json");
+    const area = returnedModal.querySelector("input.description-input[type=text]");
     assert(area && area.value === "Duplicate branch description", "Expected the pending Template edit to remain intact.");
     const confirmSave = Array.from(returnedModal.querySelectorAll("button"))
       .find((button) => String(button.textContent || "").trim() === "Save");

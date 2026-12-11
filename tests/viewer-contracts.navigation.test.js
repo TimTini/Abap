@@ -493,9 +493,9 @@ async function assertDescriptionSaveAndClearPreserveTemplateCellAnchor() {
   }
 }
 
-async function assertDeclarationPreviewUsesSharedTooltipAcrossSourceAndData() {
+async function assertDeclarationPreviewUsesSharedPopupAcrossSourceAndData() {
   const source = [
-    "DATA first TYPE string. DATA pd_zip TYPE string.",
+    'DATA first TYPE string. DATA pd_zip TYPE string. "Postal code',
     "WRITE pd_zip."
   ].join("\n");
   const dom = await renderFixture(source);
@@ -503,8 +503,7 @@ async function assertDeclarationPreviewUsesSharedTooltipAcrossSourceAndData() {
   const { els, state, services } = window.AbapViewerRuntime;
   const popup = window.document.getElementById("declarationPreview");
   assert(popup, "Expected the shared declaration preview element.");
-  assert.strictEqual(popup.getAttribute("role"), "tooltip", "Expected the declaration preview to be a tooltip.");
-  assert.strictEqual(popup.id, "declarationPreview", "Expected the tooltip id to remain on the tooltip itself.");
+  assert.strictEqual(popup.getAttribute("role"), "group", "The preview contains an interactive Edit button.");
   assert(popup.hidden, "Expected the declaration preview to start hidden.");
 
   const decl = state.data && state.data.decls
@@ -519,8 +518,19 @@ async function assertDeclarationPreviewUsesSharedTooltipAcrossSourceAndData() {
     decl,
     "PD_ZIP"
   );
-  assert.strictEqual(popup.hidden, false, "Expected showDeclarationPreview to reveal the shared tooltip.");
+  assert.strictEqual(popup.hidden, false, "Expected showDeclarationPreview to reveal the shared popup.");
   assert(String(popup.textContent || "").toUpperCase().includes("PD_ZIP"), "Expected the preview to include the technical ID.");
+  assert(popup.querySelector(".preview-description").textContent.includes("Postal code"));
+  popup.querySelector("button").click();
+  assert.strictEqual(els.editDesc.type, "text");
+  assert.strictEqual(els.editModal.hidden, false);
+  assert(els.editDesc.value.includes("Postal code"));
+  els.editDesc.value = "Delivery zip";
+  els.editDesc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+  assert.strictEqual(els.editModal.hidden, false, "Enter during composition keeps the editor open.");
+  els.editDesc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  assert.strictEqual(els.editModal.hidden, true);
+  assert(els.templatePreviewOutput.textContent.includes("Delivery zip"));
 
   els.rightTabDescBtn.click();
   await settleViewerUi(window);
@@ -531,14 +541,26 @@ async function assertDeclarationPreviewUsesSharedTooltipAcrossSourceAndData() {
   assert(idLine, "Expected a focusable/hoverable Data technical-ID line.");
 
   idLine.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: true, clientX: 100, clientY: 20 }));
-  assert.strictEqual(popup.hidden, false, "Expected hovering the Data technical ID to keep the shared tooltip visible.");
+  assert.strictEqual(popup.hidden, false, "Expected hovering the Data technical ID to open the same popup.");
   assert(String(popup.textContent || "").toUpperCase().includes("PD_ZIP"), "Expected Data hover to show PD_ZIP, not stale text.");
+  assert(popup.querySelector(".preview-description").textContent.includes("Delivery zip"));
 
-  const snippet = popup.querySelector(".preview-snippet");
-  snippet.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
-  snippet.dispatchEvent(new window.Event("scroll"));
+  const overrideKey = services.descriptions.getDeclOverrideStorageKey(decl);
+  state.descOverrides[overrideKey] = { text: "Legacy\r\n description", noNormalize: true };
+  idLine.dispatchEvent(new window.MouseEvent("mouseenter"));
+  popup.querySelector("button").click();
+  assert.strictEqual(els.editDesc.value, "Legacy description");
+  els.editSaveBtn.click();
+  assert.strictEqual(state.descOverrides[overrideKey].text, "Legacy\r\n description");
+
+  const currentRow = findDataDeclRow(findDataDeclGroup(els, "GLOBAL"), "PD_ZIP");
+  const currentIdLine = findDataDeclTechnicalIdLine(currentRow);
+  currentIdLine.dispatchEvent(new window.MouseEvent("mouseenter"));
+  const currentSnippet = popup.querySelector(".preview-snippet");
+  currentSnippet.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+  currentSnippet.dispatchEvent(new window.Event("scroll"));
   assert.strictEqual(popup.hidden, false, "Scrolling or dragging inside the snippet keeps the preview open.");
-  idLine.dispatchEvent(new window.FocusEvent("blur", { bubbles: true }));
+  currentIdLine.dispatchEvent(new window.FocusEvent("blur", { bubbles: true }));
   assert(popup.hidden, "Expected leaving the Data technical ID to hide the preview.");
 
   services.uiNavigation.showDeclarationPreview(
@@ -647,6 +669,21 @@ async function assertSourceHoverFollowsSelectedPerformSource() {
   const highlightedCode = popup.querySelector("mark").closest("code");
   assert.strictEqual(highlightedCode.previousElementSibling.textContent, "2");
   assert.strictEqual(highlightedCode.textContent, source.split("\n")[1]);
+  popup.querySelector("button").click();
+  assert.strictEqual(els.editModal.hidden, false);
+  assert.match(els.editLabel.textContent, /ls_customer-zip/i);
+  const { state } = window.AbapViewerRuntime;
+  const selectedKey = state.activeEdit.key;
+  els.editDesc.value = "Customer postal code";
+  els.editSaveBtn.click();
+  assert.strictEqual(state.descOverrides[selectedKey], "Customer postal code");
+  hoverToken(5, 9);
+  assert(popup.querySelector(".preview-description").textContent.includes("Customer postal code"));
+  const switchedSelect = els.declDescTable.querySelector("select.data-perform-source-select");
+  switchedSelect.value = switchedSelect.options[0].value;
+  switchedSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
+  hoverToken(5, 9);
+  assert(!popup.querySelector(".preview-description").textContent.includes("Customer postal code"));
   hoverToken(8, 19);
   assert.strictEqual(popup.querySelector("strong").textContent, "zip");
   input.value = source.replace("WRITE pd_zip.", "WRITE stale.");
@@ -765,8 +802,8 @@ assertViewerFixtureDirectoriesStayInSync();
     await assertDescriptionSaveAndClearPreserveTemplateCellAnchor();
   });
 
-  await t.test("declaration preview uses one shared tooltip across source and Data", async () => {
-    await assertDeclarationPreviewUsesSharedTooltipAcrossSourceAndData();
+  await t.test("declaration preview shares display and editing across source and Data", async () => {
+    await assertDeclarationPreviewUsesSharedPopupAcrossSourceAndData();
   });
   await t.test("source hover follows the selected caller and same-line range", async () => {
     await assertSourceHoverFollowsSelectedPerformSource();
@@ -814,8 +851,8 @@ if (getRequestedFocus() === "declaration-preview-hover") {
   defineFocusedTest(test, "declaration preview hover contract", ["declaration-preview-hover"], async (t) => {
     assertViewerFixtureDirectoriesStayInSync();
 
-    await t.test("declaration preview uses one shared tooltip across source and Data", async () => {
-      await assertDeclarationPreviewUsesSharedTooltipAcrossSourceAndData();
+    await t.test("declaration preview shares display and editing across source and Data", async () => {
+      await assertDeclarationPreviewUsesSharedPopupAcrossSourceAndData();
     });
     await t.test("source hover follows the selected caller and same-line range", async () => {
       await assertSourceHoverFollowsSelectedPerformSource();

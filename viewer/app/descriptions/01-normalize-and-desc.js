@@ -559,14 +559,18 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
           idLine.tabIndex = 0;
           const showPreview = () => {
             runtime.services.uiNavigation.showDeclarationPreview(
-              idLine.getBoundingClientRect(), row.editDecl, row.traceText.includes("←") ? row.traceText : row.techName
+              idLine.getBoundingClientRect(), row.editDecl, row.traceText.includes("←") ? row.traceText : row.techName, row.decl
             );
           };
           const scheduleHidePreview = () => runtime.services.uiNavigation.scheduleHideDeclarationPreview();
           idLine.addEventListener("mouseenter", showPreview);
           idLine.addEventListener("focus", showPreview);
           idLine.addEventListener("mouseleave", scheduleHidePreview);
-          idLine.addEventListener("blur", () => runtime.services.uiNavigation.hideDeclarationPreview());
+          idLine.addEventListener("blur", (event) => {
+            if (!document.getElementById("declarationPreview").contains(event.relatedTarget)) {
+              runtime.services.uiNavigation.hideDeclarationPreview();
+            }
+          });
           idLine.setAttribute("aria-describedby", "declarationPreview");
           idLine.addEventListener("keydown", ev => {
             if (ev.key === "Enter") idLine.click();
@@ -1652,6 +1656,14 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return [...conflicts];
   }
 
+  function formatDescriptionInput(text) {
+    return String(text ?? "").replace(/[ \t]*(?:[\r\n]+[ \t]*)+/g, " ");
+  }
+
+  function readDescriptionInput(input, original) {
+    return !input || input.value === formatDescriptionInput(original) ? original : input.value;
+  }
+
   function openEditModal({ decl, context, structDecl, mode, key, structKey, itemKey, label, hint, initialValue, structValue, itemValue, skipNormalize }) {
     const editMode = mode === "structField" ? "structField" : "single";
 
@@ -1698,13 +1710,13 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
 
     if (editMode === "single") {
-      els.editDesc.value = initialValue ? String(initialValue) : "";
+      els.editDesc.value = formatDescriptionInput(initialValue);
     } else {
       if (els.editStructDesc) {
-        els.editStructDesc.value = structValue ? String(structValue) : "";
+        els.editStructDesc.value = formatDescriptionInput(structValue);
       }
       if (els.editItemDesc) {
-        els.editItemDesc.value = itemValue ? String(itemValue) : "";
+        els.editItemDesc.value = formatDescriptionInput(itemValue);
       }
     }
 
@@ -1781,8 +1793,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       const changes = [];
       const skipNormalize = els.editSkipNormalize.checked;
       const add = (decl, input, initial, skip, initialSkip) => {
-        if (input.value !== initial || skip !== Boolean(initialSkip)) {
-          changes.push({ decl, text: input.value, skipNormalize: skip });
+        const text = readDescriptionInput(input, initial);
+        if (text !== initial || skip !== Boolean(initialSkip)) {
+          changes.push({ decl, text, skipNormalize: skip });
         }
       };
       if (edit.mode === "structField") {
@@ -1810,7 +1823,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         return false;
       }
 
-      const value = action === "clear" ? "" : String(els.editDesc.value || "");
+      const value = action === "clear" ? "" : readDescriptionInput(els.editDesc, state.activeEdit.initialValue);
       const trimmed = value.trim();
       const stored = skipNormalize ? trimmed : stripDeclCategoryPrefix(trimmed);
 
@@ -1827,8 +1840,8 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         return false;
       }
 
-      const structValue = action === "clear" ? "" : String((els.editStructDesc && els.editStructDesc.value) || "");
-      const itemValue = action === "clear" ? "" : String((els.editItemDesc && els.editItemDesc.value) || "");
+      const structValue = action === "clear" ? "" : readDescriptionInput(els.editStructDesc, state.activeEdit.structValue);
+      const itemValue = action === "clear" ? "" : readDescriptionInput(els.editItemDesc, state.activeEdit.itemValue);
       const structTrimmed = structValue.trim();
       const itemTrimmed = itemValue.trim();
       const structStored = stripDeclCategoryPrefix(structTrimmed);
@@ -1855,7 +1868,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     if (els.editError) {
       els.editError.textContent = "";
     }
-    refreshRightPanelAfterStateChange();
+    refreshRightPanelAfterStateChange({ descriptionChanged: true });
     return true;
   }
 
@@ -2658,6 +2671,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     rebuildConstantInitializerIndex,
     buildStructDeclFromFieldDecl,
     getEffectiveDeclDesc,
+    editDeclDesc,
+    formatDescriptionInput,
+    readDescriptionInput,
     getFinalDeclDesc,
     getBranchDescriptionConflicts,
     closeEditModal,

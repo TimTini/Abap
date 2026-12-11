@@ -404,7 +404,7 @@ function start() {
     });
 
     const onEditKeydown = (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+      if (ev.key === "Enter" && !ev.isComposing) {
         ev.preventDefault();
         submitEditModal("save");
       }
