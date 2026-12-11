@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.10-r126">
-  <meta name="abap-viewer-updated-at" content="2026-12-10T18:49:03+07:00">
-  <meta name="abap-viewer-updated-note" content="Share descriptions for table-body arguments across FORM, METHOD, and FUNCTION calls.">
+  <meta name="abap-viewer-version" content="v2026.12.11-r127">
+  <meta name="abap-viewer-updated-at" content="2026-12-11T09:59:44+07:00">
+  <meta name="abap-viewer-updated-note" content="Keep the Template Preview scroll position when saving or clearing a description.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -29288,7 +29288,18 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
 
     const scrollTop = Number(els.templatePreviewOutput.scrollTop || 0) || 0;
-    initTemplateVirtualWindow(items, config, { preserveScroll: true, scrollTop });
+    const virtual = getTemplateVirtualState();
+    if (
+      preferredAnchor?.kind === "cell"
+      && virtual.isInitialized
+      && virtual.sourceRenderObjects === state.renderObjects
+      && virtual.config === config
+    ) {
+      // Description edits remeasure the current blocks without rebasing the offscreen ones.
+      renderTemplateVirtualRangeReplace({ preserveScroll: true, scrollTop });
+    } else {
+      initTemplateVirtualWindow(items, config, { preserveScroll: true, scrollTop });
+    }
     restoreTemplateViewportAnchor(viewportAnchor);
     state.templatePreviewCache = { count: items.length };
 

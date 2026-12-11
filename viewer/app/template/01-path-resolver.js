@@ -5605,7 +5605,18 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
 
     const scrollTop = Number(els.templatePreviewOutput.scrollTop || 0) || 0;
-    initTemplateVirtualWindow(items, config, { preserveScroll: true, scrollTop });
+    const virtual = getTemplateVirtualState();
+    if (
+      preferredAnchor?.kind === "cell"
+      && virtual.isInitialized
+      && virtual.sourceRenderObjects === state.renderObjects
+      && virtual.config === config
+    ) {
+      // Description edits remeasure the current blocks without rebasing the offscreen ones.
+      renderTemplateVirtualRangeReplace({ preserveScroll: true, scrollTop });
+    } else {
+      initTemplateVirtualWindow(items, config, { preserveScroll: true, scrollTop });
+    }
     restoreTemplateViewportAnchor(viewportAnchor);
     state.templatePreviewCache = { count: items.length };
 

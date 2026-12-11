@@ -412,11 +412,14 @@ async function assertDescriptionSaveAndClearPreserveTemplateCellAnchor() {
     els.templatePreviewOutput,
     "template",
     clearCount + 1,
-    (index) => 72 + ((index % 3) * 18) + (Object.keys(state.descOverrides || {}).length ? 54 : 0),
+    (index) => (index < 500 ? 72 : 126) + (Object.keys(state.descOverrides || {}).length ? 54 : 0),
     { visualScale: 1.25 }
   );
 
   try {
+    // Calibrate near the top, where blocks are shorter than at the edit target.
+    window.AbapViewerRuntime.api.renderTemplatePreview();
+    await settleViewerUi(window);
     els.inputText.scrollTop = (targetLine - 1) * 18;
     els.inputText.dispatchEvent(new window.Event("scroll"));
     await settleViewerUi(window);
@@ -432,7 +435,9 @@ async function assertDescriptionSaveAndClearPreserveTemplateCellAnchor() {
     let cell = getSelectedCell();
     assert(cell, "Expected the selected deep Template block to expose the shared Description cell.");
 
-    const containerTop = els.templatePreviewOutput.getBoundingClientRect().top;
+    const container = els.templatePreviewOutput;
+    const containerTop = container.getBoundingClientRect().top;
+    const beforeSaveTop = container.scrollTop;
     const beforeSaveOffset = cell.getBoundingClientRect().top - containerTop;
     els.inputText.setSelectionRange(3, 11);
     els.inputText.scrollTop = 123;
@@ -446,6 +451,8 @@ async function assertDescriptionSaveAndClearPreserveTemplateCellAnchor() {
     cell = getSelectedCell();
     assert(cell, "Expected the edited Template cell to be restored after Save.");
     const afterSaveOffset = cell.getBoundingClientRect().top - containerTop;
+    const saveScrollChange = container.scrollTop - beforeSaveTop;
+    assert(Math.abs(saveScrollChange) < container.clientHeight, `Description Save rebased the viewport by ${saveScrollChange}px.`);
     assert(
       Math.abs(afterSaveOffset - beforeSaveOffset) <= 1,
       `Expected Description Save to preserve the edited cell anchor, moved ${afterSaveOffset - beforeSaveOffset}px.`
@@ -459,6 +466,7 @@ async function assertDescriptionSaveAndClearPreserveTemplateCellAnchor() {
     assert(String(els.templatePreviewOutput.textContent || "").includes("Shared override"), "Expected Template to update after Description Save.");
 
     const beforeClearOffset = cell.getBoundingClientRect().top - containerTop;
+    const beforeClearTop = container.scrollTop;
     modal = await openTemplateCellDescriptionTab(window, cell);
     await saveTemplateCellDescription(window, modal, "");
     await settleViewerUi(window, 10);
@@ -466,6 +474,8 @@ async function assertDescriptionSaveAndClearPreserveTemplateCellAnchor() {
     cell = getSelectedCell();
     assert(cell, "Expected the cleared Template cell to be restored.");
     const afterClearOffset = cell.getBoundingClientRect().top - containerTop;
+    const clearScrollChange = container.scrollTop - beforeClearTop;
+    assert(Math.abs(clearScrollChange) < container.clientHeight, `Description Clear rebased the viewport by ${clearScrollChange}px.`);
     assert(
       Math.abs(afterClearOffset - beforeClearOffset) <= 1,
       `Expected Description Clear to preserve the edited cell anchor, moved ${afterClearOffset - beforeClearOffset}px.`
