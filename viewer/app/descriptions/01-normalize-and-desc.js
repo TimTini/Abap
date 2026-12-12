@@ -1804,6 +1804,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       } else {
         add(edit.decl, els.editDesc, edit.initialValue, skipNormalize, edit.skipNormalize);
       }
+      if (!changes.length) return closeEditModal();
       if (warnAboutDescriptionConflicts(edit.context, changes, save)) return;
     }
     save();

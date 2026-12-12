@@ -23,25 +23,29 @@
   const start = runtime.requireServiceMethod("bootstrap", "start");
 
   const preview = document.getElementById("declarationPreview");
-  let previewHideTimer = null;
-  function cancelScheduledPreviewHide() {
-    if (previewHideTimer !== null) {
-      global.clearTimeout(previewHideTimer);
-      previewHideTimer = null;
+  let previewTimer = null;
+  function cancelPreviewChange() {
+    if (previewTimer !== null) {
+      global.clearTimeout(previewTimer);
+      previewTimer = null;
     }
   }
 
   function hideDeclarationPreview() {
-    cancelScheduledPreviewHide();
+    cancelPreviewChange();
     preview.hidden = true;
   }
 
-  function scheduleHideDeclarationPreview() {
-    cancelScheduledPreviewHide();
-    previewHideTimer = global.setTimeout(() => {
-      previewHideTimer = null;
-      if (!preview.contains(document.activeElement)) hideDeclarationPreview();
+  function schedulePreviewChange(change) {
+    cancelPreviewChange();
+    previewTimer = global.setTimeout(() => {
+      previewTimer = null;
+      if (!preview.contains(document.activeElement)) change();
     }, 180);
+  }
+
+  function scheduleHideDeclarationPreview() {
+    schedulePreviewChange(hideDeclarationPreview);
   }
 
   function refreshDeclarationCues() {
@@ -51,7 +55,7 @@
   }
 
   function showDeclarationPreview(anchor, decl, label, context = decl) {
-    cancelScheduledPreviewHide();
+    cancelPreviewChange();
     const source = state.parsedAbapSource;
     const line = runtime.services.descriptions.getDataCatalogJumpLine(decl);
     const offsets = state.inputLineOffsets;
@@ -128,11 +132,11 @@
     if (preview.contains(event.target)) return;
     hideDeclarationPreview();
   }, true);
-  preview.addEventListener("pointerenter", cancelScheduledPreviewHide);
-  preview.addEventListener("mouseenter", cancelScheduledPreviewHide);
+  preview.addEventListener("pointerenter", cancelPreviewChange);
+  preview.addEventListener("mouseenter", cancelPreviewChange);
   preview.addEventListener("pointerleave", scheduleHideDeclarationPreview);
   preview.addEventListener("mouseleave", scheduleHideDeclarationPreview);
-  preview.addEventListener("focusin", cancelScheduledPreviewHide);
+  preview.addEventListener("focusin", cancelPreviewChange);
   preview.addEventListener("focusout", (event) => {
     if (!preview.contains(event.relatedTarget)) scheduleHideDeclarationPreview();
   });
@@ -526,6 +530,8 @@
     showDeclarationPreview,
     hideDeclarationPreview,
     scheduleHideDeclarationPreview,
+    cancelPreviewChange,
+    schedulePreviewChange,
     renderActiveRightPanel,
     refreshRightPanelAfterStateChange,
     setRightTab,

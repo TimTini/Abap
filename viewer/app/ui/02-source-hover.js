@@ -23,6 +23,7 @@
   let statementCache = [];
   let statementsByLine = new Map();
   let lastHoverKey = "";
+  let dismissedKey = "";
   let lastRenderObjects = null;
   const textMetricCache = new Map();
   let declRangeCacheData = null;
@@ -34,11 +35,13 @@
   let previewResolutionByOffset = new Map();
 
   function clearHover() {
+    dismissedKey = "";
     lastHoverKey = "";
     hideDeclarationPreview();
   }
 
   function scheduleClearHover() {
+    dismissedKey = "";
     lastHoverKey = "";
     scheduleHideDeclarationPreview();
   }
@@ -508,12 +511,21 @@
 
   function handlePointerMove(event) {
     const hit = getTokenAtPointer(event);
-    if (!hit) {
-      clearHover();
+    const key = hit ? `${hit.line}:${hit.token.offsetStart}` : "";
+    if (dismissedKey && key === dismissedKey && state.renderObjects === lastRenderObjects) return;
+    dismissedKey = "";
+    if (!preview.hidden && lastHoverKey && state.renderObjects === lastRenderObjects) {
+      // Keep the edit target stable while crossing text on the way to the popup.
+      if (key === lastHoverKey) runtime.services.uiNavigation.cancelPreviewChange();
+      else runtime.services.uiNavigation.schedulePreviewChange(() => showHover(hit, key));
       return;
     }
-    const key = `${hit.line}:${hit.token.offsetStart}`;
-    if (key === lastHoverKey && state.renderObjects === lastRenderObjects && !preview.hidden) {
+    showHover(hit, key);
+  }
+
+  function showHover(hit, key) {
+    if (!hit) {
+      clearHover();
       return;
     }
     lastHoverKey = key;
@@ -535,6 +547,9 @@
     if (!els.inputText) {
       return;
     }
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !preview.hidden) dismissedKey = lastHoverKey;
+    }, true);
     els.inputText.addEventListener("pointermove", handlePointerMove, { passive: true });
     els.inputText.addEventListener("pointerleave", scheduleClearHover, { passive: true });
     els.inputText.addEventListener("input", clearHover);

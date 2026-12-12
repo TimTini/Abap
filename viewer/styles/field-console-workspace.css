@@ -61,7 +61,8 @@
   box-sizing: border-box;
   padding: 8px 12px;
   pointer-events: auto;
-  overflow: hidden;
+  max-height: calc(100vh - 8px);
+  overflow: hidden auto;
   color: var(--text);
   background: var(--fc-surface);
   border: 1px solid var(--fc-border);

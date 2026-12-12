@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.11-r128">
-  <meta name="abap-viewer-updated-at" content="2026-12-11T11:06:26+07:00">
-  <meta name="abap-viewer-updated-note" content="Use single-line description fields and edit declarations from the code preview.">
+  <meta name="abap-viewer-version" content="v2026.12.12-r129">
+  <meta name="abap-viewer-updated-at" content="2026-12-12T17:52:15+07:00">
+  <meta name="abap-viewer-updated-note" content="Keep preview edits on the intended declaration, respect Escape, scroll long previews and skip unchanged saves.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -2551,7 +2551,8 @@
   box-sizing: border-box;
   padding: 8px 12px;
   pointer-events: auto;
-  overflow: hidden;
+  max-height: calc(100vh - 8px);
+  overflow: hidden auto;
   color: var(--text);
   background: var(--fc-surface);
   border: 1px solid var(--fc-border);
@@ -20519,6 +20520,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       } else {
         add(edit.decl, els.editDesc, edit.initialValue, skipNormalize, edit.skipNormalize);
       }
+      if (!changes.length) return closeEditModal();
       if (warnAboutDescriptionConflicts(edit.context, changes, save)) return;
     }
     save();
@@ -32697,25 +32699,29 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const start = runtime.requireServiceMethod("bootstrap", "start");
 
   const preview = document.getElementById("declarationPreview");
-  let previewHideTimer = null;
-  function cancelScheduledPreviewHide() {
-    if (previewHideTimer !== null) {
-      global.clearTimeout(previewHideTimer);
-      previewHideTimer = null;
+  let previewTimer = null;
+  function cancelPreviewChange() {
+    if (previewTimer !== null) {
+      global.clearTimeout(previewTimer);
+      previewTimer = null;
     }
   }
 
   function hideDeclarationPreview() {
-    cancelScheduledPreviewHide();
+    cancelPreviewChange();
     preview.hidden = true;
   }
 
-  function scheduleHideDeclarationPreview() {
-    cancelScheduledPreviewHide();
-    previewHideTimer = global.setTimeout(() => {
-      previewHideTimer = null;
-      if (!preview.contains(document.activeElement)) hideDeclarationPreview();
+  function schedulePreviewChange(change) {
+    cancelPreviewChange();
+    previewTimer = global.setTimeout(() => {
+      previewTimer = null;
+      if (!preview.contains(document.activeElement)) change();
     }, 180);
+  }
+
+  function scheduleHideDeclarationPreview() {
+    schedulePreviewChange(hideDeclarationPreview);
   }
 
   function refreshDeclarationCues() {
@@ -32725,7 +32731,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   }
 
   function showDeclarationPreview(anchor, decl, label, context = decl) {
-    cancelScheduledPreviewHide();
+    cancelPreviewChange();
     const source = state.parsedAbapSource;
     const line = runtime.services.descriptions.getDataCatalogJumpLine(decl);
     const offsets = state.inputLineOffsets;
@@ -32802,11 +32808,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (preview.contains(event.target)) return;
     hideDeclarationPreview();
   }, true);
-  preview.addEventListener("pointerenter", cancelScheduledPreviewHide);
-  preview.addEventListener("mouseenter", cancelScheduledPreviewHide);
+  preview.addEventListener("pointerenter", cancelPreviewChange);
+  preview.addEventListener("mouseenter", cancelPreviewChange);
   preview.addEventListener("pointerleave", scheduleHideDeclarationPreview);
   preview.addEventListener("mouseleave", scheduleHideDeclarationPreview);
-  preview.addEventListener("focusin", cancelScheduledPreviewHide);
+  preview.addEventListener("focusin", cancelPreviewChange);
   preview.addEventListener("focusout", (event) => {
     if (!preview.contains(event.relatedTarget)) scheduleHideDeclarationPreview();
   });
@@ -33200,6 +33206,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     showDeclarationPreview,
     hideDeclarationPreview,
     scheduleHideDeclarationPreview,
+    cancelPreviewChange,
+    schedulePreviewChange,
     renderActiveRightPanel,
     refreshRightPanelAfterStateChange,
     setRightTab,
@@ -33241,6 +33249,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   let statementCache = [];
   let statementsByLine = new Map();
   let lastHoverKey = "";
+  let dismissedKey = "";
   let lastRenderObjects = null;
   const textMetricCache = new Map();
   let declRangeCacheData = null;
@@ -33252,11 +33261,13 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   let previewResolutionByOffset = new Map();
 
   function clearHover() {
+    dismissedKey = "";
     lastHoverKey = "";
     hideDeclarationPreview();
   }
 
   function scheduleClearHover() {
+    dismissedKey = "";
     lastHoverKey = "";
     scheduleHideDeclarationPreview();
   }
@@ -33726,12 +33737,21 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function handlePointerMove(event) {
     const hit = getTokenAtPointer(event);
-    if (!hit) {
-      clearHover();
+    const key = hit ? `${hit.line}:${hit.token.offsetStart}` : "";
+    if (dismissedKey && key === dismissedKey && state.renderObjects === lastRenderObjects) return;
+    dismissedKey = "";
+    if (!preview.hidden && lastHoverKey && state.renderObjects === lastRenderObjects) {
+      // Keep the edit target stable while crossing text on the way to the popup.
+      if (key === lastHoverKey) runtime.services.uiNavigation.cancelPreviewChange();
+      else runtime.services.uiNavigation.schedulePreviewChange(() => showHover(hit, key));
       return;
     }
-    const key = `${hit.line}:${hit.token.offsetStart}`;
-    if (key === lastHoverKey && state.renderObjects === lastRenderObjects && !preview.hidden) {
+    showHover(hit, key);
+  }
+
+  function showHover(hit, key) {
+    if (!hit) {
+      clearHover();
       return;
     }
     lastHoverKey = key;
@@ -33753,6 +33773,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (!els.inputText) {
       return;
     }
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !preview.hidden) dismissedKey = lastHoverKey;
+    }, true);
     els.inputText.addEventListener("pointermove", handlePointerMove, { passive: true });
     els.inputText.addEventListener("pointerleave", scheduleClearHover, { passive: true });
     els.inputText.addEventListener("input", clearHover);
