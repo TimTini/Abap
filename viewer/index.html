@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.12-r129">
-  <meta name="abap-viewer-updated-at" content="2026-12-12T17:52:15+07:00">
-  <meta name="abap-viewer-updated-note" content="Keep preview edits on the intended declaration, respect Escape, scroll long previews and skip unchanged saves.">
+  <meta name="abap-viewer-version" content="v2026.12.13-r130">
+  <meta name="abap-viewer-updated-at" content="2026-12-13T21:08:49+07:00">
+  <meta name="abap-viewer-updated-note" content="Compare Excel paste modes, check placeholders, optimize JSON and undo template edits from the live preview.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -207,10 +207,12 @@
     <details class="template-text-guide" lang="vi">
       <summary>Cú pháp và thuộc tính template</summary>
       <div class="template-text-guide-body">
-        <p>Chọn <strong>Template Key</strong> rồi sửa đối tượng JSON của key đó. Đặt tên thuộc tính trong dấu ngoặc kép và ngăn các mục bằng dấu phẩy. <strong>Apply</strong> lưu cấu hình vào Viewer. <strong>Back</strong> bỏ thay đổi trong lần mở này.</p>
+        <p>Chọn <strong>Template Key</strong> rồi sửa đối tượng JSON của key đó. Đặt tên thuộc tính trong dấu ngoặc kép và ngăn các mục bằng dấu phẩy. <strong>Apply</strong> lưu tất cả key đã sửa. <strong>Back</strong> hỏi trước khi bỏ thay đổi chưa lưu.</p>
         <p>Dùng <strong>Add Key</strong> hoặc <strong>Clone Key</strong> để tạo mẫu cho một loại lệnh. Nhập tên <code>objectType</code> của lệnh để Viewer chọn đúng mẫu. <strong>Delete Key</strong> xóa được các key tự thêm.</p>
         <p><strong>Live preview</strong> hiển thị các object ABAP đang khớp với key đã chọn. Hãy Render source có loại lệnh tương ứng, ví dụ <code>lv_total = lv_total + 1.</code> cho key <code>ASSIGNMENT</code>.</p>
         <p>Chọn một ô trong <strong>Live preview</strong> để tới nội dung gốc trong JSON. Đặt con trỏ trong giá trị <code>text</code> và bấm <strong>Insert placeholder</strong> để tìm và chèn trường. Dùng <strong>Format JSON</strong> để căn lề. Nếu <strong>Apply</strong> báo lỗi, chọn thông báo để mở đúng template.</p>
+        <p>Nhấp đúp ô hoặc nhấn <kbd>F2</kbd> để sửa nội dung. <strong>Save cell</strong> cập nhật bản nháp của vùng ghi trên tiêu đề. <strong>Optimize JSON</strong> dọn các ô rỗng dư thừa. Dùng <kbd>Ctrl+Z</kbd> để hoàn tác và <kbd>Ctrl+Y</kbd> để làm lại trước khi lưu.</p>
+        <p>Trong <strong>Paste from Excel</strong>, chọn dán toàn bộ, chỉ định dạng hoặc chỉ nội dung. So sánh <strong>Before</strong> và <strong>After</strong>, kiểm tra cảnh báo rồi bấm <strong>Replace selected key</strong> để thay bản nháp.</p>
 
         <h3>Ví dụ cho key ASSIGNMENT</h3>
         <pre><code>{

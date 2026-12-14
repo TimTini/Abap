@@ -29,6 +29,7 @@
   const buildContext = requireMethod("template", "buildTemplateContextObject");
   const collectPaths = requireMethod("template", "collectTemplateDumpPaths");
   const resolveText = requireMethod("template", "resolveTemplateText");
+  const parseRange = requireMethod("runtimeState", "parseRangeKey");
 
   function jsonTokens(source, start = 0) {
     const tokens = /"(?:\\[\s\S]|[^"\\])*"|[{}\[\]:,]|[^\s{}\[\]:,"]+/g;
@@ -115,7 +116,12 @@
   }
 
   function openTemplateConfigModal() {
-    const modal = openPage("Template Editor", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
+    let applied = false;
+    const modal = openPage("Template Editor", {
+      contentClass: "template-runtime-modal-content template-runtime-modal-wide",
+      beforeClose: () => applied || !isDirty() || confirm("Discard unsaved template changes?")
+    });
+    if (!modal) return;
     modal.body.classList.add("template-config-modal-body");
     const previousJson = els.templateConfigJson;
     const previousError = els.templateConfigError;
@@ -242,6 +248,7 @@
     const guide = document.getElementById("templateTextGuide")?.content.firstElementChild?.cloneNode(true);
     let pasteOpen = false;
     let pendingPaste = null;
+    let pasteMode = "all";
     let previewTimer = 0;
     els.templateConfigError = error;
     els.templateConfigJson = null;
@@ -261,7 +268,35 @@
       const value = clone(definition);
       return value && typeof value === "object" && !Array.isArray(value) ? value : {};
     };
+    const snapshot = () => ({ key: selectedKey, templates: { ...draft.templates }, buffers: new Map(buffers), invalid: new Map(invalid) });
+    const initial = JSON.stringify(draft.templates);
+    const isDirty = () => invalid.size > 0 || JSON.stringify(draft.templates) !== initial;
+    const undo = [];
+    const redo = [];
+    let lastTyping = 0;
+    const remember = (typing = false) => {
+      const now = Date.now();
+      if (!typing || now - lastTyping > 600) {
+        undo.push(snapshot());
+        if (undo.length > 60) undo.shift();
+      }
+      lastTyping = typing ? now : 0;
+      redo.length = 0;
+    };
+    const restore = (from, to) => {
+      if (!from.length) return;
+      to.push(snapshot());
+      const saved = from.pop();
+      draft.templates = saved.templates;
+      buffers.clear();
+      invalid.clear();
+      saved.buffers.forEach((value, key) => buffers.set(key, value));
+      saved.invalid.forEach((value, key) => invalid.set(key, value));
+      selectDraftKey(saved.key);
+      jsonInput().focus();
+    };
     const setDefinition = (key, definition) => {
+      remember();
       draft.templates[key] = cloneDefinition(definition);
       invalid.delete(key);
       buffers.delete(key);
@@ -535,11 +570,12 @@
       previewTitle.textContent = "Live preview";
       previewMeta.textContent = "Key: " + selectedKey + " • showing " + count + "/" + matches.length + " matching objects";
       previewNote.textContent = fragment.querySelector("[data-template-range-key]")
-        ? "Select a cell to edit its source in JSON."
-        : "";
+        ? "Click to locate JSON. Double-click or press F2 to edit."
+        : "Double-click or press F2 to edit a cell.";
       previewNote.classList.remove("is-warning");
       previewBody.classList.remove("muted");
       previewBody.replaceChildren(fragment);
+      highlightSelection();
     }
 
     const button = (label, handler, extraClass) => {
@@ -565,7 +601,104 @@
       input.scrollTop = Math.max(0, (lines.length - 2) * (parseFloat(style.lineHeight) || 20));
       input.scrollLeft = Math.max(0, (lines.at(-1).length - 10) * (parseFloat(style.fontSize) || 13) * 0.6);
     };
-    function locateCellInJson(cell) {
+    function highlightSelection() {
+      const input = jsonInput();
+      if (!input || invalid.has(selectedKey)) return;
+      const depthWanted = Object.hasOwn(draft.templates[selectedKey], "ranges") ? 2 : 1;
+      let depth = 0;
+      let key = "";
+      for (const token of jsonTokens(input.value)) {
+        if (token.index > input.selectionStart) break;
+        const part = token[0];
+        if (depth === depthWanted && part.startsWith('"')) key = JSON.parse(part);
+        if (part === "{") depth++;
+        if (part === "}") {
+          depth--;
+          if (depth < depthWanted) key = "";
+        }
+      }
+      const definition = draft.templates[selectedKey];
+      const ranges = definition.ranges || definition;
+      const selection = key && !isOptionConfigKey(key) && ranges && Object.hasOwn(ranges, key) && !errorsForKey(selectedKey).length
+        ? parseRange(key) : null;
+      for (const td of previewBody.querySelectorAll("[data-source-cell]")) {
+        const { r1, c1 } = parseRange(td.dataset.sourceCell);
+        td.classList.toggle("template-range-selected", Boolean(selection && r1 >= selection.r1 && r1 <= selection.r2 &&
+          c1 >= selection.c1 && c1 <= selection.c2));
+      }
+    }
+
+    function editCell(td) {
+      const definition = currentDefinition();
+      if (!definition || !td) return;
+      const address = td.dataset.sourceCell;
+      const ranges = definition.ranges || definition;
+      const source = td.dataset.templateRangeKey;
+      const merge = Object.keys(ranges).find((key) => {
+        if (isOptionConfigKey(key) || !ranges[key].merge) return false;
+        const range = parseRange(key);
+        const cell = parseRange(address);
+        return range.r1 === cell.r1 && range.c1 === cell.c1;
+      });
+      const key = source || merge || address;
+      const original = String(ranges[key]?.text ?? "");
+      const dialog = document.createElement("dialog");
+      dialog.className = "template-cell-draft";
+      dialog.setAttribute("aria-label", "Edit " + key);
+      const title = document.createElement("strong");
+      title.textContent = "Edit " + selectedKey + " · " + key;
+      const input = document.createElement("textarea");
+      input.setAttribute("aria-label", "Cell text");
+      input.value = original;
+      input.rows = 4;
+      const picker = document.createElement("select");
+      picker.className = "template-config-select";
+      picker.setAttribute("aria-label", "Cell placeholder");
+      picker.add(new Option("Insert placeholder…", ""));
+      for (const path of getSuggestions()) picker.add(new Option("{" + path + "}", "{" + path + "}"));
+      picker.disabled = picker.length === 1;
+      picker.addEventListener("change", () => {
+        if (picker.value) input.setRangeText(picker.value, input.selectionStart, input.selectionEnd, "end");
+        picker.value = "";
+        input.focus();
+      });
+      const cancel = () => { dialog.remove(); td.focus(); };
+      const save = () => {
+        if (input.value === original) { cancel(); return; }
+        const updated = { ...ranges, [key]: { ...ranges[key], text: input.value } };
+        dialog.remove();
+        setDefinition(selectedKey, replaceRanges(definition, updated));
+        selectDraftKey(selectedKey);
+        locateCellInJson({ rangeKey: key });
+      };
+      dialog.append(title, input, picker, button("Save cell", save), button("Cancel", cancel));
+      dialog.addEventListener("keydown", (event) => {
+        event.stopPropagation();
+        if (event.key === "Escape") { event.preventDefault(); cancel(); }
+        if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); save(); }
+      });
+      dialog.addEventListener("cancel", cancel);
+      modal.root.appendChild(dialog);
+      if (dialog.showModal) dialog.showModal();
+      else dialog.open = true;
+      input.focus();
+    }
+    previewBody.addEventListener("dblclick", (event) => editCell(event.target.closest("[data-source-cell]")));
+    previewBody.addEventListener("keydown", (event) => {
+      if (event.key === "F2") { event.preventDefault(); editCell(event.target.closest("[data-source-cell]")); }
+    });
+    function locateCellInJson(cell, td) {
+      if (!cell.rangeKey && td) {
+        const address = parseRange(td.dataset.sourceCell);
+        const def = draft.templates[selectedKey];
+        const key = Object.keys(def.ranges || def).find((name) => {
+          if (isOptionConfigKey(name)) return false;
+          const range = parseRange(name);
+          return address.r1 >= range.r1 && address.r1 <= range.r2 && address.c1 >= range.c1 && address.c1 <= range.c2;
+        });
+        if (!key) return;
+        cell = { rangeKey: key };
+      }
       const input = jsonInput();
       if (!input || invalid.has(selectedKey)) return;
       const path = rangePath(selectedKey, cell.rangeKey);
@@ -573,10 +706,12 @@
       if (text && input.value[text.valueStart] === '"') {
         const literal = jsonTokens(input.value, text.valueStart).next().value[0];
         focusJson(input, text.valueStart + 1, text.valueStart + literal.length - 1);
+        highlightSelection();
         return;
       }
       const range = findJsonProperty(input.value, path);
       if (range) focusJson(input, range.keyStart, range.keyEnd);
+      highlightSelection();
     }
     const draftErrors = () => Object.keys(draft.templates).flatMap((key) => {
       const raw = buffers.get(key) ?? JSON.stringify(draft.templates[key], null, 2);
@@ -626,6 +761,7 @@
       }
     };
     const selectDraftKey = (key) => {
+      lastTyping = 0;
       selectedKey = key;
       pendingPaste = null;
       pasteOpen = false;
@@ -646,7 +782,10 @@
       const next = cloneDefinition(definition);
       const nextRanges = clone(ranges) || {};
       const wrapped = Object.prototype.hasOwnProperty.call(next, "ranges") && next.ranges && typeof next.ranges === "object" && !Array.isArray(next.ranges);
-      if (wrapped) next.ranges = nextRanges;
+      if (wrapped) {
+        const options = Object.entries(next.ranges).filter(([key]) => isOptionConfigKey(key));
+        next.ranges = { ...Object.fromEntries(options), ...nextRanges };
+      }
       else {
         const options = {};
         Object.keys(next).forEach((key) => { if (isOptionConfigKey(key)) options[key] = next[key]; });
@@ -655,6 +794,122 @@
       }
       return next;
     };
+
+    function describeRanges(ranges) {
+      const entries = Object.entries(ranges).filter(([key]) => !isOptionConfigKey(key));
+      const tokens = [];
+      let merges = 0;
+      let borders = 0;
+      for (const [key, cell] of entries) {
+        if (cell.merge) merges++;
+        if (cell.border) borders++;
+        for (const match of String(cell.text ?? "").matchAll(/\{([^{}]+)\}/g)) {
+          tokens.push({ key, path: match[1].trim(), raw: match[0] });
+        }
+      }
+      return { tokens, label: `${entries.length} ranges · ${tokens.length} placeholders · ${merges} merges · ${borders} borders` };
+    }
+
+    function showCandidate(panel) {
+      const excel = runtime.services.templateExcel;
+      const definition = draft.templates[selectedKey];
+      const candidate = document.createElement("div");
+      candidate.className = "template-excel-candidate";
+      panel.appendChild(candidate);
+      let ranges;
+      let tables;
+      try {
+        ranges = excel.pasteRanges(definition, pendingPaste, pasteMode);
+        tables = excel.compareTables(selectedKey, definition, { ranges });
+      } catch (reason) {
+        candidate.setAttribute("role", "alert");
+        candidate.textContent = reason.message;
+        return;
+      }
+      const before = describeRanges(definition.ranges || definition);
+      const after = describeRanges(ranges);
+      const summary = document.createElement("div");
+      summary.className = "template-excel-import-summary";
+      const { source, stats } = pendingPaste;
+      summary.textContent = `${source.toUpperCase()} · ${stats.rows} × ${stats.cols} · Outlined cells changed`;
+      const warnings = document.createElement("ul");
+      warnings.className = "template-excel-import-warnings";
+      const warn = (message, action) => {
+        const item = document.createElement("li");
+        item.textContent = message;
+        if (action) item.append(" ", action);
+        warnings.appendChild(item);
+      };
+      for (const message of pendingPaste.warnings) warn(message);
+      const counts = new Map();
+      for (const { path } of after.tokens) counts.set(path, (counts.get(path) || 0) + 1);
+      for (const { key, path } of before.tokens) {
+        if (counts.get(path)) counts.set(path, counts.get(path) - 1);
+        else warn(`${key} · Removed {${path}}`);
+      }
+      const paths = getSuggestions();
+      const known = new Set([...paths, "__DUMP__", "__DUMP_VALUES__", "__DUMP_WITH_VALUES__"]);
+      const contexts = Array.from(new Set(pathContexts.values()));
+      const anchor = (key) => {
+        const { r1, c1 } = parseRange(key);
+        return r1 + ":" + c1;
+      };
+      const pastedText = new Map();
+      if (pasteMode === "text") {
+        for (const [key, cell] of Object.entries(pendingPaste.ranges)) {
+          if (cell.text) pastedText.set(anchor(key), cell);
+        }
+      }
+      for (const { key, path, raw } of after.tokens) {
+        if (warnings.children.length >= 100) {
+          warn("Additional paths not checked. Review the pasted content.");
+          break;
+        }
+        if (known.has(path)) continue;
+        const invalidPath = !path || /(^\.|\.$|\.\.)/.test(path) || !runtime.services.template.parseTemplatePathSegments(path);
+        if (!invalidPath && contexts.some((context) => runtime.services.template.resolveTemplatePathValue(context, path) !== undefined)) {
+          known.add(path);
+          continue;
+        }
+        const suggestion = paths.find((option) => {
+          if (Math.abs(path.length - option.length) > 1) return false;
+          let i = 0;
+          while (i < path.length && path[i] === option[i]) i++;
+          return path.slice(i + 1) === option.slice(i + 1) || path.slice(i + 1) === option.slice(i) || path.slice(i) === option.slice(i + 1);
+        });
+        const note = invalidPath ? "Invalid path" : suggestion ? "Possible typo" : "Not found in sample";
+        const cell = pasteMode === "text" ? pastedText.get(anchor(key)) : pendingPaste.ranges[key];
+        const fix = suggestion && pasteMode !== "format" && cell?.text?.includes(raw)
+          ? button("Use {" + suggestion + "}", () => {
+            cell.text = cell.text.replace(raw, "{" + suggestion + "}");
+            renderForm();
+          }) : null;
+        warn(`${key} · ${note} ${raw}`, fix);
+      }
+      reportExcel(warnings.children.length ? "Excel preview created with warnings." : "Excel preview created successfully.", warnings.children.length ? "warning" : "success");
+      candidate.appendChild(summary);
+      if (warnings.children.length) candidate.appendChild(warnings);
+      const comparison = document.createElement("div");
+      comparison.className = "template-excel-compare";
+      tables.forEach((table, index) => {
+        const label = document.createElement("strong");
+        label.textContent = index ? "After · " + after.label : "Before · " + before.label;
+        const preview = document.createElement("div");
+        preview.className = index ? "template-excel-import-preview" : "template-excel-import-preview template-excel-before";
+        preview.appendChild(table);
+        const section = document.createElement("div");
+        section.append(label, preview);
+        comparison.appendChild(section);
+      });
+      const replace = button("Replace selected key", () => {
+        if (!candidate.isConnected || !currentDefinition() || pendingPaste?.targetKey !== selectedKey) return;
+        setDefinition(selectedKey, replaceRanges(definition, ranges));
+        selectDraftKey(selectedKey);
+        reportExcel(`Replaced draft template "${selectedKey}". Click Apply to save.`, "success");
+      }, "primary");
+      candidate.append(comparison, replace);
+    }
+
 
     function renderForm() {
       const root = document.createElement("div");
@@ -684,9 +939,11 @@
       });
       keyField.append(keyLabel, select);
       topbar.appendChild(keyField);
+      const excelActions = document.createElement("div");
+      excelActions.className = "template-builder-key-actions";
       const actions = document.createElement("div");
       actions.className = "template-builder-key-actions";
-      actions.appendChild(button("Copy to Excel", async () => {
+      excelActions.appendChild(button("Copy to Excel", async () => {
         const definition = currentDefinition();
         const excel = runtime.services.templateExcel;
         if (!definition) return;
@@ -701,8 +958,9 @@
           report(reason && reason.message ? reason.message : "Copy to Excel failed.");
         }
       }));
-      actions.appendChild(button("Paste from Excel", () => {
+      excelActions.appendChild(button("Paste from Excel", () => {
         if (!currentDefinition()) return;
+        pasteMode = "all";
         pendingPaste = null;
         pasteOpen = true;
         reportExcel("");
@@ -728,6 +986,7 @@
         const keys = Object.keys(draft.templates);
         if (keys.length <= 1) { report("At least one template key is required."); return; }
         if (!confirm("Delete template key \"" + selectedKey + "\"?")) return;
+        remember();
         delete draft.templates[selectedKey];
         buffers.delete(selectedKey);
         invalid.delete(selectedKey);
@@ -740,7 +999,17 @@
       }
       actions.appendChild(deleteKeyButton);
       topbar.appendChild(actions);
-      root.appendChild(topbar);
+      const undoButton = button("Undo", () => restore(undo, redo));
+      const redoButton = button("Redo", () => restore(redo, undo));
+      const refreshHistory = () => {
+        undoButton.disabled = !undo.length;
+        redoButton.disabled = !redo.length;
+      };
+      undoButton.title = "Undo (Ctrl+Z)";
+      redoButton.title = "Redo (Ctrl+Y)";
+      refreshHistory();
+      excelActions.append(undoButton, redoButton);
+      root.append(topbar, excelActions);
 
       const field = document.createElement("label");
       field.className = "template-builder-field template-builder-json-field";
@@ -759,12 +1028,21 @@
       const popup = document.createElement("div");
       popup.className = "template-config-token-suggest";
       popup.hidden = true;
-      textArea.addEventListener("input", () => {
+      textArea.addEventListener("input", (event) => {
+        if (textArea.value === (buffers.get(selectedKey) ?? JSON.stringify(draft.templates[selectedKey], null, 2))) return;
+        remember(["insertText", "deleteContentBackward", "deleteContentForward"].includes(event.inputType));
+        refreshHistory();
+        if (pendingPaste) {
+          pendingPaste = null;
+          root.querySelector(".template-excel-candidate")?.remove();
+          reportExcel("Draft changed. Paste again to compare.", "warning");
+        }
         updateDraft(selectedKey, textArea.value);
         showSelectedErrors();
         schedulePreview(80);
       });
       bindSuggestions(textArea, popup);
+      for (const event of ["click", "keyup", "select"]) textArea.addEventListener(event, highlightSelection);
       wrap.append(textArea, popup);
       field.append(fieldLabel, wrap);
 
@@ -850,6 +1128,13 @@
         textArea.value = JSON.stringify(draft.templates[selectedKey], null, 2);
         textArea.dispatchEvent(new Event("input", { bubbles: true }));
       }));
+      tools.appendChild(button("Optimize JSON", () => {
+        const definition = currentDefinition();
+        if (!definition) return;
+        const ranges = runtime.services.templateExcel.optimizeRanges(definition.ranges || definition);
+        textArea.value = JSON.stringify(replaceRanges(definition, ranges), null, 2);
+        textArea.dispatchEvent(new Event("input", { bubbles: true }));
+      }));
       root.append(tools, picker);
       root.appendChild(field);
       if (guide) root.appendChild(guide);
@@ -885,7 +1170,6 @@
               currentOptions: definition._options || definition.options || {}
             });
             pendingPaste.targetKey = selectedKey;
-            reportExcel(pendingPaste.warnings.length ? "Excel preview created with warnings." : "Excel preview created successfully.", pendingPaste.warnings.length ? "warning" : "success");
             report("");
             renderActive();
           } catch (reason) {
@@ -895,40 +1179,22 @@
             report(reason && reason.message ? reason.message : "Paste from Excel failed.");
           }
         });
-        panel.appendChild(zone);
-        if (pendingPaste && pendingPaste.targetKey === selectedKey) {
-          const summary = document.createElement("div");
-          summary.className = "template-excel-import-summary";
-          summary.textContent = String(pendingPaste.source || "").toUpperCase() + " • " + pendingPaste.stats.rows + " × " + pendingPaste.stats.cols + " • " + pendingPaste.stats.ranges + " ranges • " + pendingPaste.stats.merged + " merges";
-          panel.appendChild(summary);
-          if (pendingPaste.warnings.length) {
-            const warnings = document.createElement("ul");
-            warnings.className = "template-excel-import-warnings";
-            pendingPaste.warnings.forEach((message) => {
-              const item = document.createElement("li");
-              item.textContent = message;
-              warnings.appendChild(item);
-            });
-            panel.appendChild(warnings);
-          }
-          const importPreview = document.createElement("div");
-          importPreview.className = "template-excel-import-preview";
-          importPreview.innerHTML = runtime.services.templateExcel.buildClipboardPayload(selectedKey, { ranges: pendingPaste.ranges }).html;
-          panel.appendChild(importPreview);
-          const replace = button("Replace selected key", () => {
-            const definition = currentDefinition();
-            if (!definition || !pendingPaste || pendingPaste.targetKey !== selectedKey) return;
-            setDefinition(selectedKey, replaceRanges(definition, pendingPaste.ranges));
-            pendingPaste = null;
-            pasteOpen = false;
-            reportExcel("Replaced draft template \"" + selectedKey + "\". Click Apply to save.", "success");
-            report("");
-            renderActive();
-          });
-          replace.classList.add("primary");
-          panel.appendChild(replace);
-        }
-        root.appendChild(panel);
+        const mode = document.createElement("select");
+        mode.className = "template-config-select";
+        mode.setAttribute("aria-label", "Paste mode");
+        mode.add(new Option("Paste All", "all"));
+        mode.add(new Option("Paste Format Only", "format"));
+        mode.add(new Option("Paste Text Only", "text"));
+        mode.value = pasteMode;
+        mode.addEventListener("change", () => {
+          pasteMode = mode.value;
+          panel.querySelector(".template-excel-candidate")?.remove();
+          if (pendingPaste) showCandidate(panel);
+          else zone.focus();
+        });
+        panel.append(mode, zone);
+        if (pendingPaste?.targetKey === selectedKey) showCandidate(panel);
+        excelActions.after(panel);
       }
       host.replaceChildren(root);
     }
@@ -951,17 +1217,30 @@
       }
       report("");
       setError("");
+      applied = true;
       closeModal();
     }
     applyButton.addEventListener("click", applyDraft);
     modal.root.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing &&
+          !event.target.matches('input, [contenteditable="true"]') && /^[zy]$/i.test(event.key)) {
+        event.preventDefault();
+        if (event.key.toLowerCase() === "y" || event.shiftKey) restore(redo, undo);
+        else restore(undo, redo);
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
         event.preventDefault();
         applyDraft();
       }
     });
+    const beforeUnload = (event) => {
+      if (isDirty()) { event.preventDefault(); event.returnValue = ""; }
+    };
+    window.addEventListener("beforeunload", beforeUnload);
     renderActive();
     modal.setCleanup(() => {
+      window.removeEventListener("beforeunload", beforeUnload);
       activeSplitController = null;
       if (previewTimer) clearTimeout(previewTimer);
       hideSuggestions();

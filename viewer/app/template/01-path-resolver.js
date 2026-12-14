@@ -3536,6 +3536,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
     return {
       text: String(cell.text || ""),
+      sourceRow: cell.sourceRow,
       style: { ...(cell.style && typeof cell.style === "object" ? cell.style : {}) },
       hidden: Boolean(cell.hidden),
       rowspan: Number(cell.rowspan) || 1,
@@ -3826,6 +3827,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
     }
 
+    if (modelMeta.trackSource) {
+      matrix.forEach((row, index) => row.forEach((cell) => { cell.sourceRow = index; }));
+    }
     const compactedMatrix = applyTemplatePreviewOptions(matrix, options);
     return {
       matrix: compactedMatrix,
@@ -3999,7 +4003,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         if (cellMeta && cellMeta.rangeKey) {
           td.setAttribute("data-template-range-key", String(cellMeta.rangeKey));
         }
-        if (handleCellEdit && (!locateCell || cellMeta?.rangeKey)) {
+        if (locateCell) {
+          const address = getTemplateCellCoordinate(cell.sourceRow ?? rowIndex, colIndex);
+          td.dataset.sourceCell = address;
+          td.title = address + " · Double-click or press F2 to edit";
+        }
+        if (handleCellEdit) {
           const fallbackMeta = cellMeta || {
             rangeKey: String(td.getAttribute("data-template-range-key") || ""),
             templateKey: String(table.getAttribute("data-template-key") || ""),
@@ -4014,8 +4023,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           hasEditableTabStop = true;
           td.setAttribute("role", "button");
           td.setAttribute("data-template-grid-row", String(rowIndex));
-          td.setAttribute("title", locateCell ? "Edit in JSON" : "Double-click to edit this template cell");
-          const coordinate = getTemplateCellCoordinate(rowIndex, colIndex);
+          if (!locateCell) td.title = "Double-click to edit this template cell";
+          const coordinate = td.dataset.sourceCell || getTemplateCellCoordinate(rowIndex, colIndex);
           const accessibleText = cellText.trim();
           const action = locateCell ? "Edit in JSON" : "Edit template cell";
           td.setAttribute(
@@ -4593,6 +4602,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
 
     const model = buildTemplateGridModel(templateContextObj, resolved.map, resolved.options, {
+      trackSource: Boolean(onLocateCell),
       templateKey: resolved.key || "",
       objectType: String(obj.objectType || "")
     });
@@ -5647,6 +5657,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return;
     }
     const current = activeTemplateDynamicModal;
+    if (current.beforeClose && !current.beforeClose()) return false;
     activeTemplateDynamicModal = null;
 
     if (typeof current.cleanup === "function") {
@@ -5672,7 +5683,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
 
   function openTemplateDynamicModal(titleText, options) {
-    closeTemplateDynamicModal();
+    if (closeTemplateDynamicModal() === false) return null;
     const opts = options && typeof options === "object" ? options : {};
 
     const root = document.createElement("div");
@@ -5761,7 +5772,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
 
   function openTemplateDynamicPage(titleText, options) {
-    closeTemplateDynamicModal();
+    if (closeTemplateDynamicModal() === false) return null;
     const opts = options && typeof options === "object" ? options : {};
 
     const root = document.createElement("section");
@@ -5810,6 +5821,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     activeTemplateDynamicModal = {
       root,
       cleanup: null,
+      beforeClose: opts.beforeClose,
       restoreMainLayout: true,
       restoreMainChrome: true
     };
@@ -6085,6 +6097,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function openTemplateFilterModal() {
     const modal = openTemplateDynamicModal("Template Object Filter", { contentClass: "template-runtime-modal-content" });
+    if (!modal) return;
     const panel = buildTemplateFilterPanelElement();
     modal.body.appendChild(panel);
     modal.setCleanup(() => {
@@ -6094,6 +6107,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function openDataFilterModal() {
     const modal = openTemplateDynamicModal("Data Filter", { contentClass: "template-runtime-modal-content" });
+    if (!modal) return;
     modal.content.setAttribute("role", "dialog");
     modal.content.setAttribute("aria-label", "Data Filter");
     modal.body.appendChild(buildDataFilterPanelElement());
@@ -6289,6 +6303,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function openViewerConfigExportModal() {
     const modal = openTemplateDynamicModal("Export Viewer Config", { contentClass: "template-runtime-modal-content" });
+    if (!modal) return;
     const error = document.createElement("div");
     error.className = "template-error";
     modal.body.appendChild(error);
@@ -6692,6 +6707,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
     closeSettingsModal();
     const modal = openTemplateDynamicModal("Import Viewer Config", { contentClass: "template-runtime-modal-content" });
+    if (!modal) return;
     const error = document.createElement("div");
     error.className = "template-error";
     modal.body.appendChild(error);
@@ -7331,6 +7347,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const hasDecl = Boolean(declCandidates.length && onSaveDesc);
     const showDeclTargetSelect = hasDecl && declCandidates.length > 1;
     const modal = openTemplateDynamicModal("Edit Template Cell", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
+    if (!modal) return;
 
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
@@ -7953,6 +7970,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     isTemplateValueEntryLikeObject,
     buildTemplateContextObject,
     collectTemplateDumpPaths,
+    parseTemplatePathSegments,
+    resolveTemplatePathValue,
     resolveTemplateText,
     resolveTemplateMapForObject,
     normalizeTemplateColorValue,

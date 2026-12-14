@@ -30,12 +30,30 @@ Nếu Viewer đã mở từ trước khi cập nhật, nhấn `Ctrl+F5` để n�
 5. Sửa text, placeholder hoặc định dạng được hỗ trợ.
 6. Chọn đúng toàn bộ vùng vừa paste và nhấn `Ctrl+C`.
 7. Quay lại Viewer, bấm **Paste from Excel**.
-8. Click vùng có nội dung **Click here, then press Ctrl+V**, sau đó nhấn `Ctrl+V`.
-9. Kiểm tra kích thước bảng, số range, số merge và các cảnh báo trong preview.
+8. Chọn chế độ dán rồi nhấn `Ctrl+V` trong vùng **Click here, then press Ctrl+V**. Có thể đổi chế độ sau khi dán.
+9. So sánh **Before** và **After**. Viền đứt đánh dấu ô thay đổi. Kiểm tra số vùng, placeholder, ô gộp và khung viền trước khi thay.
 10. Bấm **Replace selected key** để thay ranges trong bản nháp của modal.
 11. Bấm **Apply** để lưu các template đã sửa.
 
-Bấm **Back** trước bước 11 sẽ bỏ bản nháp vừa nhập.
+**Back** và `Esc` hỏi trước khi bỏ thay đổi chưa lưu. **Apply** lưu tất cả key đã sửa. Nội dung chỉ đang xem ở **After** chưa thuộc bản nháp.
+
+### Chọn chế độ dán
+
+| Chế độ | Thay đổi trong key đã chọn |
+|---|---|
+| Paste All | Thay cả nội dung lẫn định dạng bằng vùng đã sao chép. |
+| Paste Format Only | Giữ chữ và placeholder theo tọa độ. Thay định dạng, viền và vùng gộp. Cần clipboard HTML. |
+| Paste Text Only | Giữ định dạng và vùng gộp. Thay toàn bộ nội dung bằng chữ và placeholder vừa dán. |
+
+Hai chế độ dán một phần vẫn áp dụng cho cả key. Hãy sao chép đủ vùng từ A1. Nếu vùng gộp che nội dung cần giữ, Viewer báo tọa độ và chặn thay thế. Sửa vùng gộp hoặc chọn chế độ phù hợp rồi kiểm tra lại.
+
+**Removed** báo placeholder bị mất. **Invalid path** báo lỗi cú pháp. **Possible typo** gợi ý một path gần giống, chỉ sửa khi bấm **Use**. **Not found in sample** nghĩa là chưa thấy path trong tối đa 16 object khớp key. Hãy thử ABAP có biến thể cần dùng. Viewer không tự sửa path.
+
+### Chỉnh bản nháp
+
+- Dán từ Excel tự dọn JSON. Với mẫu cũ, dùng **Optimize JSON**. Viewer bỏ chuỗi rỗng dư thừa, giữ khoảng trắng, định dạng, ô gộp và giá trị rỗng dùng để xóa chữ của lớp dưới. Một ô `{}` ở góc cuối có thể cần để giữ kích thước bảng.
+- Chọn ô để đến JSON hoặc đặt con trỏ trong JSON để đánh dấu vùng trên Live preview. Nhấp đúp ô hoặc nhấn `F2`, sửa chữ hoặc chèn placeholder rồi chọn **Save cell**. Nếu tiêu đề là một vùng, thay đổi áp dụng cho cả vùng.
+- **Undo** (`Ctrl+Z`) và **Redo** (`Ctrl+Y`) hoạt động trên các key trong lần mở Editor hiện tại, tối đa 60 bước. Sau khi sửa JSON, hãy dán lại nếu cần so sánh với bản nháp mới.
 
 ## Format được hỗ trợ
 

@@ -72,18 +72,20 @@
       if (isOption(key)) return;
       const range = parseRange(key);
       const config = raw && typeof raw === "object" ? raw : { text: String(raw || "") };
+      const hasText = Object.hasOwn(config, "text");
       for (let row = range.r1; row <= range.r2; row += 1) {
         for (let col = range.c1; col <= range.c2; col += 1) {
           const cell = matrix[row - 1][col - 1];
+          const isMergeAnchor = config.merge === true && row === range.r1 && col === range.c1;
+          if (hasText && (config.merge !== true || isMergeAnchor)) cell.text = String(config.text ?? "");
           Object.assign(cell.style, buildTemplateCellStyle(config, {
             isTop: row === range.r1, isBottom: row === range.r2,
             isLeft: col === range.c1, isRight: col === range.c2,
-            isMergeAnchor: config.merge === true && row === range.r1 && col === range.c1
+            isMergeAnchor
           }));
         }
       }
       const anchor = matrix[range.r1 - 1][range.c1 - 1];
-      if (Object.prototype.hasOwnProperty.call(config, "text")) anchor.text = String(config.text ?? "");
       if (config.merge === true && (range.r2 > range.r1 || range.c2 > range.c1)) {
         anchor.rowspan = range.r2 - range.r1 + 1;
         anchor.colspan = range.c2 - range.c1 + 1;
@@ -97,18 +99,27 @@
     return { matrix, rows, columns };
   }
 
-  function buildClipboardPayload(templateKey, definition) {
-    const model = buildGrid(definition);
+  function gridTable(templateKey, model, compare) {
     const table = document.createElement("table");
     table.setAttribute("data-template-key", String(templateKey || ""));
     table.style.borderCollapse = "collapse";
     const body = document.createElement("tbody");
-    model.matrix.forEach((row) => {
+    model.matrix.forEach((row, r) => {
       const tr = document.createElement("tr");
-      row.forEach((cell) => {
+      row.forEach((cell, c) => {
         if (cell.hidden) return;
         const td = document.createElement("td");
         td.textContent = cell.text;
+        if (compare) {
+          td.title = makeRange(r + 1, c + 1, r + 1, c + 1);
+          const other = compare.matrix[r]?.[c];
+          if (!other || cell.text !== other.text || cell.rowspan !== other.rowspan || cell.colspan !== other.colspan ||
+              other.hidden || Object.keys(cell.style).length !== Object.keys(other.style).length ||
+              Object.keys(cell.style).some((key) => cell.style[key] !== other.style[key])) {
+            td.className = "template-excel-changed";
+            td.title += " · Changed";
+          }
+        }
         if (cell.rowspan > 1) td.rowSpan = cell.rowspan;
         if (cell.colspan > 1) td.colSpan = cell.colspan;
         td.style.border = "none";
@@ -119,6 +130,18 @@
       body.appendChild(tr);
     });
     table.appendChild(body);
+    return table;
+  }
+
+  function compareTables(key, before, after) {
+    const a = buildGrid(before);
+    const b = buildGrid(after);
+    return [gridTable(key, a, b), gridTable(key, b, a)];
+  }
+
+  function buildClipboardPayload(templateKey, definition) {
+    const model = buildGrid(definition);
+    const table = gridTable(templateKey, model);
     const quote = (value) => /[\t\r\n"]/.test(value) ? `"${value.replace(/"/g, "\"\"")}"` : value;
     const text = model.matrix.map((row) => row.map((cell) => quote(cell.hidden ? "" : cell.text)).join("\t")).join("\r\n");
     return { html: table.outerHTML, text, stats: { rows: model.rows, cols: model.columns } };
@@ -404,6 +427,122 @@
     return ranges;
   }
 
+  function optimizeRanges(ranges, rows = 0, cols = 0) {
+    const entries = [];
+    const result = {};
+    for (const [key, value] of Object.entries(ranges)) {
+      if (isOption(key)) { result[key] = value; continue; }
+      const range = parseRange(key);
+      rows = Math.max(rows, range.r2);
+      cols = Math.max(cols, range.c2);
+      entries.push({ key, range, config: { ...value } });
+    }
+    checkTemplateGridSize(rows, cols);
+    const owners = new Map();
+    const written = new Set();
+    const singles = [];
+    const kept = [];
+    let maxRow = 0;
+    let maxCol = 0;
+    for (const entry of entries) {
+      const { range, config } = entry;
+      for (const flag of ["merge", "bold", "italic", "underline"]) {
+        if (config[flag] === false) delete config[flag];
+      }
+      const cells = [];
+      let clearsText = false;
+      let overMerge = false;
+      for (let r = range.r1; r <= range.r2; r++) {
+        for (let c = range.c1; c <= range.c2; c++) {
+          const index = (r - 1) * cols + c;
+          cells.push(index);
+          clearsText ||= written.has(index);
+          overMerge ||= owners.get(index)?.config.merge === true;
+        }
+      }
+      if (config.text === "" && !clearsText) delete config.text;
+      if (!Object.keys(config).length && !overMerge) continue;
+      for (const index of cells) {
+        const prior = owners.get(index);
+        if (prior) prior.overlap = entry.overlap = true;
+        owners.set(index, entry);
+        if (Object.hasOwn(config, "text")) written.add(index);
+      }
+      kept.push(entry);
+    }
+    const layers = [];
+    for (const entry of kept) {
+      const { range, config } = entry;
+      maxRow = Math.max(maxRow, range.r2);
+      maxCol = Math.max(maxCol, range.c2);
+      if (!entry.overlap && range.r1 === range.r2 && range.c1 === range.c2 &&
+          !Object.hasOwn(config, "text") && Object.keys(config).every((key) =>
+            ["background", "font color", "font family", "font", "font size", "bold", "italic", "underline", "align", "valign", "wrap"].includes(key))) {
+        singles.push(entry);
+      } else layers.push(entry);
+    }
+    if (singles.length) {
+      for (const [key, config] of Object.entries(compactCellRecords(singles, rows, cols))) {
+        layers.push({ key, config, range: parseRange(key) });
+      }
+    }
+    if (maxRow < rows || maxCol < cols) {
+      layers.push({ key: makeRange(rows, cols, rows, cols), config: {}, range: { r1: rows, c1: cols } });
+    }
+    // Keep overlapping layers in their original order, including explicit text clears.
+    const sorted = layers.filter((entry) => !entry.overlap)
+      .sort((a, b) => a.range.r1 - b.range.r1 || a.range.c1 - b.range.c1);
+    let index = 0;
+    for (const original of layers) {
+      const entry = original.overlap ? original : sorted[index++];
+      result[entry.key] = entry.config;
+    }
+    return result;
+  }
+
+  function pasteRanges(definition, paste, mode) {
+    if (mode === "all") return paste.ranges;
+    if (mode === "format" && paste.source === "tsv") throw new Error("Copy formatted cells from Excel to paste formatting.");
+    const current = definition.ranges || definition;
+    const formatting = mode === "format" ? paste.ranges : current;
+    const content = mode === "text" ? paste.ranges : current;
+    const result = {};
+    const merged = new Map();
+    for (const [key, value] of Object.entries(formatting)) {
+      if (isOption(key)) continue;
+      const { text, ...style } = value;
+      result[key] = style;
+      if (!style.merge) continue;
+      const { r1, r2, c1, c2 } = parseRange(key);
+      for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) merged.set(makeRange(r, c, r, c), key);
+      }
+    }
+    for (const [key, value] of Object.entries(content)) {
+      if (isOption(key) || !Object.hasOwn(value, "text")) continue;
+      const { r1, r2, c1, c2 } = parseRange(key);
+      const endRow = value.merge ? r1 : r2;
+      const endCol = value.merge ? c1 : c2;
+      checkTemplateGridSize(endRow, endCol);
+      for (let r = r1; r <= endRow; r++) {
+        for (let c = c1; c <= endCol; c++) {
+          const cell = makeRange(r, c, r, c);
+          const target = merged.get(cell) || cell;
+          if (target !== cell) {
+            const anchor = parseRange(target);
+            if (anchor.r1 !== r || anchor.c1 !== c) {
+              if (!value.text) continue;
+              throw new Error(`Cannot preserve ${cell} inside merged range ${target}. Adjust the merge in Excel.`);
+            }
+          }
+          result[target] = { ...result[target], text: value.text };
+        }
+      }
+    }
+    return optimizeRanges(result, paste.stats.rows, paste.stats.cols);
+  }
+
+
   function parseHtml(html, options) {
     if (html.length > LIMITS.htmlChars) throw new Error("Excel clipboard HTML exceeds the 2 MB safe limit.");
     const doc = new DOMParser().parseFromString(html, "text/html");
@@ -464,6 +603,7 @@
       );
     }
     if (unsupported.size) warnings.push(`Unsupported Excel CSS was ignored: ${Array.from(unsupported).sort().join(", ")}.`);
+    ranges = optimizeRanges(ranges, rows, cols);
     return {
       source: "html", ranges, options: clone(options || {}), warnings,
       stats: { rows, cols, ranges: Object.keys(ranges).length, merged: Object.values(ranges).filter((value) => value.merge === true).length }
@@ -474,7 +614,7 @@
     if (!text) throw new Error("Clipboard has no HTML or text.");
     const input = text.replace(/\r\n?/g, "\n");
     const field = /"((?:[^"]|"")*)"(?=\t|\n|$)|([^\t\n]*)/y;
-    const ranges = {};
+    let ranges = {};
     let row = 1;
     let col = 1;
     let cols = 1;
@@ -484,7 +624,7 @@
       if (row > LIMITS.rows || cols > LIMITS.columns) throw new Error("TSV exceeds the safe table size.");
       checkTemplateGridSize(row, cols);
       const value = match[1] === undefined ? match[2] : match[1].replace(/""/g, '"');
-      ranges[makeRange(row, col, row, col)] = { text: value };
+      if (value !== "") ranges[makeRange(row, col, row, col)] = { text: value };
       if (field.lastIndex === input.length) break;
       if (input[field.lastIndex++] === "\n") {
         row += 1;
@@ -493,6 +633,7 @@
         col += 1;
       }
     }
+    ranges = optimizeRanges(ranges, row, cols);
     return {
       source: "tsv", ranges, options: clone(options || {}),
       warnings: ["Clipboard only contains TSV: text was imported, but format, merge, and border were lost."],
@@ -524,6 +665,9 @@
 
   runtime.registerService("templateExcel", {
     LIMITS,
+    optimizeRanges,
+    pasteRanges,
+    compareTables,
     buildClipboardPayload,
     writeClipboard,
     parseClipboardPayload

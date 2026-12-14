@@ -35,7 +35,6 @@ Chưa có ma trận chứng minh đủ **mọi** biến thể và tổ hợp opt
 Chạy từ thư mục gốc repo. Lệnh cuối xuất toàn bộ input, AST, objects, decls và diagnostics cho một ví dụ SAP theo số thứ tự, dùng cache nguồn của đợt review.
 
 ```powershell
-Set-Location -LiteralPath 'H:\MyGitProject\Abap'
 node work/audit-abap-loop-variants.js
 node work/abap-variant-probes.cjs
 node work/abap-config-parse-audit.cjs

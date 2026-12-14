@@ -2836,6 +2836,27 @@ assertViewerFixtureDirectoriesStayInSync();
 });
 
 defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template-excel-roundtrip"], async (t) => {
+  await t.test("blank cells preserve extent, explicit clears, whitespace and merge styles", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    try {
+      const excel = dom.window.AbapViewerRuntime.services.templateExcel;
+      const plain = (value) => JSON.parse(JSON.stringify(value));
+      const tsv = excel.parseClipboardPayload({ text: "0\t\t \t\r\n" });
+      assert.deepStrictEqual(plain(tsv.ranges), { A1: { text: "0" }, C1: { text: " " }, D2: {} });
+      assert.strictEqual(excel.buildClipboardPayload("WRITE", tsv).text, "0\t\t \t\r\n\t\t\t");
+      const html = excel.parseClipboardPayload({ html: '<table><tr><td colspan="2"></td><td style="background-color:#112233"></td></tr></table>' });
+      assert.deepStrictEqual(plain(html.ranges), { "A1:B1": { merge: true }, C1: { background: "#112233" } });
+      const ranges = { "A1:C1": { text: "repeat" }, B1: { text: "" }, A2: { bold: true }, B2: { bold: true }, C2: { wrap: false, italic: false } };
+      const compact = excel.optimizeRanges(ranges);
+      assert.deepStrictEqual(plain(compact), { "A1:C1": { text: "repeat" }, B1: { text: "" }, "A2:B2": { bold: true }, C2: { wrap: false } });
+      assert.deepStrictEqual(plain(excel.optimizeRanges(compact)), plain(compact));
+      const repeated = excel.buildClipboardPayload("WRITE", compact);
+      assert.strictEqual(repeated.text.split("\r\n")[0], "repeat\t\trepeat");
+      const copied = excel.parseClipboardPayload(repeated);
+      assert.strictEqual(copied.ranges.C1.text, "repeat");
+      assert.strictEqual(copied.ranges.B1?.text, undefined);
+    } finally { dom.window.close(); }
+  });
   await t.test("raw placeholders and supported formatting survive HTML round-trip", async () => {
     const dom = await renderFixture("DATA lv_target TYPE string.\nlv_target = 'X'.");
     const { window } = dom;
@@ -3194,6 +3215,132 @@ defineFocusedTest(test, "viewer template Excel round-trip contracts", ["template
     } finally {
       dom.window.close();
     }
+  });
+
+  await t.test("optimization keeps clipboard geometry, styles and values across sparse inputs", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    try {
+      const excel = dom.window.AbapViewerRuntime.services.templateExcel;
+      let seed = 20261213;
+      const choose = (items) => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return items[seed % items.length];
+      };
+      for (let sample = 0; sample < 32; sample++) {
+        const ranges = { "B2:C2": { merge: true, text: choose(["", "x"]) } };
+        for (const column of "DCBA") {
+          for (const row of [3, 1]) {
+            ranges[column + row] = choose([{}, { text: " " }, { text: "" }, { text: "0" }, { bold: true }, { italic: true }, { wrap: false }]);
+          }
+        }
+        const compact = excel.optimizeRanges(ranges);
+        assert.deepStrictEqual(excel.buildClipboardPayload("WRITE", compact), excel.buildClipboardPayload("WRITE", ranges), "sample " + sample);
+        assert.strictEqual(JSON.stringify(excel.optimizeRanges(compact)), JSON.stringify(compact), "sample " + sample);
+      }
+    } finally { dom.window.close(); }
+  });
+
+  await t.test("partial paste preserves the other layer and rejects hidden text", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    try {
+      const excel = dom.window.AbapViewerRuntime.services.templateExcel;
+      const old = { ranges: { "A1:B1": { merge: true, bold: true, text: "{objectType}" }, A2: { text: "keep" } } };
+      const fresh = excel.parseClipboardPayload({ html: '<table><tr><td style="color:#123456">New</td><td></td></tr></table>' });
+      const format = excel.pasteRanges(old, fresh, "format");
+      assert.strictEqual(format.A1.text, "{objectType}");
+      assert.strictEqual(format.A1["font color"], "#123456");
+      assert.strictEqual(format.A2.text, "keep");
+      const text = excel.pasteRanges(old, fresh, "text");
+      assert.deepStrictEqual({ ...text["A1:B1"] }, { merge: true, bold: true, text: "New" });
+      const tsv = excel.parseClipboardPayload({ text: "one\ttwo" });
+      assert.throws(() => excel.pasteRanges(old, tsv, "format"), /formatted/);
+      assert.throws(() => excel.pasteRanges(old, tsv, "text"), /B1 inside merged/);
+      assert.strictEqual(old.ranges["A1:B1"].text, "{objectType}");
+    } finally { dom.window.close(); }
+  });
+
+  await t.test("paste comparison, explicit path correction, undo and cell editing stay in the draft", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    try {
+      const { window } = dom;
+      const runtime = window.AbapViewerRuntime;
+      const original = { ranges: { A1: { text: "{objectType}", bold: true }, B1: { text: "keep" } } };
+      runtime.state.templateConfig.templates.WRITE = original;
+      runtime.services.template.openTemplateConfigModal();
+      const page = window.document.querySelector(".template-dynamic-page");
+      const find = (selector) => page.querySelector(selector);
+      const click = (name) => Array.from(page.querySelectorAll("button")).find((item) => item.textContent === name).click();
+      const editor = () => find(".template-builder-textarea");
+      const key = find(".template-builder-key-field select");
+      key.value = "WRITE";
+      key.dispatchEvent(new window.Event("change"));
+      click("Paste from Excel");
+      const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, "clipboardData", { value: { getData: (type) => type === "text/html"
+        ? '<table><tr><td style="font-style:italic">{objectTypo}</td><td>{missingInSample}</td></tr></table>' : "" } });
+      find(".template-excel-paste-zone").dispatchEvent(paste);
+      assert.match(find(".template-excel-import-warnings").textContent, /Removed \{objectType\}/);
+      assert.match(find(".template-excel-import-warnings").textContent, /Not found in sample/);
+      assert.strictEqual(page.querySelectorAll(".template-excel-compare table").length, 2);
+      assert(find(".template-excel-changed"));
+      assert.deepStrictEqual(JSON.parse(editor().value), original);
+      click("Use {objectType}");
+      const mode = find('[aria-label="Paste mode"]');
+      mode.value = "format";
+      mode.dispatchEvent(new window.Event("change"));
+      assert(!find(".template-excel-import-warnings"));
+      click("Replace selected key");
+      assert.deepStrictEqual(JSON.parse(editor().value).ranges.A1, { italic: true, text: "{objectType}" });
+      click("Undo");
+      assert.deepStrictEqual(JSON.parse(editor().value), original);
+      click("Redo");
+      const cell = find('.template-config-live-preview td[data-source-cell="A1"]');
+      cell.click();
+      assert(cell.classList.contains("template-range-selected"));
+      cell.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+      find(".template-cell-draft textarea").value = "After";
+      click("Save cell");
+      assert.strictEqual(JSON.parse(editor().value).ranges.A1.text, "After");
+      editor().value = "{";
+      editor().dispatchEvent(new window.Event("input"));
+      click("Undo");
+      assert.strictEqual(JSON.parse(editor().value).ranges.A1.text, "After");
+      click("Redo");
+      assert.strictEqual(editor().value, "{");
+      window.confirm = () => false;
+      click("Back");
+      assert(page.isConnected);
+      assert.strictEqual(runtime.state.templateConfig.templates.WRITE, original);
+    } finally { dom.window.close(); }
+  });
+
+  await t.test("Text Only fixes the correct source when several merged cells have the same typo", async () => {
+    const dom = await renderFixture("WRITE 'X'.");
+    try {
+      const { window } = dom;
+      const runtime = window.AbapViewerRuntime;
+      runtime.state.templateConfig.templates.WRITE = { "A1:B1": { merge: true }, "C1:D1": { merge: true } };
+      runtime.services.template.openTemplateConfigModal();
+      const page = window.document.querySelector(".template-dynamic-page");
+      const click = (name) => Array.from(page.querySelectorAll("button")).find((item) => item.textContent === name).click();
+      const key = page.querySelector(".template-builder-key-field select");
+      key.value = "WRITE";
+      key.dispatchEvent(new window.Event("change"));
+      click("Paste from Excel");
+      const mode = page.querySelector('[aria-label="Paste mode"]');
+      mode.value = "text";
+      mode.dispatchEvent(new window.Event("change"));
+      const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, "clipboardData", { value: { getData: (type) => type === "text/plain" ? "{objectTypo}\t\t{objectTypo}" : "" } });
+      page.querySelector(".template-excel-paste-zone").dispatchEvent(paste);
+      const fixes = page.querySelectorAll(".template-excel-import-warnings button");
+      assert.strictEqual(fixes.length, 2);
+      fixes[1].click();
+      click("Replace selected key");
+      const result = JSON.parse(page.querySelector(".template-builder-textarea").value);
+      assert.deepStrictEqual(result["A1:B1"], { merge: true, text: "{objectTypo}" });
+      assert.deepStrictEqual(result["C1:D1"], { merge: true, text: "{objectType}" });
+    } finally { dom.window.close(); }
   });
 
   await t.test("Template Editor exposes staged Excel actions", async () => {

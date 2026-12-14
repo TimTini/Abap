@@ -8,7 +8,6 @@ Nguồn chính là [chỉ mục SAP 7.58](https://help.sap.com/doc/abapdocu_758_
 Tái hiện bằng PowerShell từ thư mục repo, với Playwright và Chromium đã có trên máy kiểm:
 
 ```powershell
-Set-Location -LiteralPath 'H:\MyGitProject\Abap'
 uv run python work/read-sap-variants.py work/abap-audit.tmp/doc758
 $env:CHROMIUM_PATH = Join-Path $env:LOCALAPPDATA 'ms-playwright/chromium-1248/chrome-win64/chrome.exe'
 node work/check-sap-template.cjs work/abap-audit.tmp/doc758/inputs.json viewer/index.inline.html work/abap-audit.tmp/replay.json

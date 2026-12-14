@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.12-r129">
-  <meta name="abap-viewer-updated-at" content="2026-12-12T17:52:15+07:00">
-  <meta name="abap-viewer-updated-note" content="Keep preview edits on the intended declaration, respect Escape, scroll long previews and skip unchanged saves.">
+  <meta name="abap-viewer-version" content="v2026.12.13-r130">
+  <meta name="abap-viewer-updated-at" content="2026-12-13T21:08:49+07:00">
+  <meta name="abap-viewer-updated-note" content="Compare Excel paste modes, check placeholders, optimize JSON and undo template edits from the live preview.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -1290,6 +1290,7 @@
 
     .template-excel-import-panel {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 8px;
       padding: 10px;
       border: 1px solid var(--border);
@@ -1359,7 +1360,57 @@
     .template-excel-import-warnings {
       margin: 0;
       padding-left: 20px;
-      color: #a65b00;
+      color: var(--danger);
+      max-height: 128px;
+      overflow: auto;
+    }
+
+    .template-excel-candidate,
+    .template-excel-compare {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    .template-excel-compare {
+      grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    }
+
+    .template-excel-changed {
+      outline: 2px dashed #16704a;
+      outline-offset: -2px;
+    }
+
+    .template-excel-before .template-excel-changed {
+      outline-color: #b94d19;
+    }
+
+    .template-config-live-preview td.template-range-selected {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    .template-cell-draft {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      width: min(440px, 85vw);
+    }
+
+    .template-cell-draft::backdrop {
+      background: rgb(0 0 0 / 35%);
+    }
+
+    .template-cell-draft textarea,
+    .template-cell-draft select {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+      margin: 10px 0;
     }
 
     .template-excel-import-preview {
@@ -1381,6 +1432,7 @@
     .template-excel-import-preview td {
       min-width: 48px;
       padding: 4px 6px;
+      white-space: pre-wrap;
     }
 
     .template-builder-field {
@@ -2815,10 +2867,12 @@
     <details class="template-text-guide" lang="vi">
       <summary>Cú pháp và thuộc tính template</summary>
       <div class="template-text-guide-body">
-        <p>Chọn <strong>Template Key</strong> rồi sửa đối tượng JSON của key đó. Đặt tên thuộc tính trong dấu ngoặc kép và ngăn các mục bằng dấu phẩy. <strong>Apply</strong> lưu cấu hình vào Viewer. <strong>Back</strong> bỏ thay đổi trong lần mở này.</p>
+        <p>Chọn <strong>Template Key</strong> rồi sửa đối tượng JSON của key đó. Đặt tên thuộc tính trong dấu ngoặc kép và ngăn các mục bằng dấu phẩy. <strong>Apply</strong> lưu tất cả key đã sửa. <strong>Back</strong> hỏi trước khi bỏ thay đổi chưa lưu.</p>
         <p>Dùng <strong>Add Key</strong> hoặc <strong>Clone Key</strong> để tạo mẫu cho một loại lệnh. Nhập tên <code>objectType</code> của lệnh để Viewer chọn đúng mẫu. <strong>Delete Key</strong> xóa được các key tự thêm.</p>
         <p><strong>Live preview</strong> hiển thị các object ABAP đang khớp với key đã chọn. Hãy Render source có loại lệnh tương ứng, ví dụ <code>lv_total = lv_total + 1.</code> cho key <code>ASSIGNMENT</code>.</p>
         <p>Chọn một ô trong <strong>Live preview</strong> để tới nội dung gốc trong JSON. Đặt con trỏ trong giá trị <code>text</code> và bấm <strong>Insert placeholder</strong> để tìm và chèn trường. Dùng <strong>Format JSON</strong> để căn lề. Nếu <strong>Apply</strong> báo lỗi, chọn thông báo để mở đúng template.</p>
+        <p>Nhấp đúp ô hoặc nhấn <kbd>F2</kbd> để sửa nội dung. <strong>Save cell</strong> cập nhật bản nháp của vùng ghi trên tiêu đề. <strong>Optimize JSON</strong> dọn các ô rỗng dư thừa. Dùng <kbd>Ctrl+Z</kbd> để hoàn tác và <kbd>Ctrl+Y</kbd> để làm lại trước khi lưu.</p>
+        <p>Trong <strong>Paste from Excel</strong>, chọn dán toàn bộ, chỉ định dạng hoặc chỉ nội dung. So sánh <strong>Before</strong> và <strong>After</strong>, kiểm tra cảnh báo rồi bấm <strong>Replace selected key</strong> để thay bản nháp.</p>
 
         <h3>Ví dụ cho key ASSIGNMENT</h3>
         <pre><code>{
@@ -23258,18 +23312,20 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       if (isOption(key)) return;
       const range = parseRange(key);
       const config = raw && typeof raw === "object" ? raw : { text: String(raw || "") };
+      const hasText = Object.hasOwn(config, "text");
       for (let row = range.r1; row <= range.r2; row += 1) {
         for (let col = range.c1; col <= range.c2; col += 1) {
           const cell = matrix[row - 1][col - 1];
+          const isMergeAnchor = config.merge === true && row === range.r1 && col === range.c1;
+          if (hasText && (config.merge !== true || isMergeAnchor)) cell.text = String(config.text ?? "");
           Object.assign(cell.style, buildTemplateCellStyle(config, {
             isTop: row === range.r1, isBottom: row === range.r2,
             isLeft: col === range.c1, isRight: col === range.c2,
-            isMergeAnchor: config.merge === true && row === range.r1 && col === range.c1
+            isMergeAnchor
           }));
         }
       }
       const anchor = matrix[range.r1 - 1][range.c1 - 1];
-      if (Object.prototype.hasOwnProperty.call(config, "text")) anchor.text = String(config.text ?? "");
       if (config.merge === true && (range.r2 > range.r1 || range.c2 > range.c1)) {
         anchor.rowspan = range.r2 - range.r1 + 1;
         anchor.colspan = range.c2 - range.c1 + 1;
@@ -23283,18 +23339,27 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     return { matrix, rows, columns };
   }
 
-  function buildClipboardPayload(templateKey, definition) {
-    const model = buildGrid(definition);
+  function gridTable(templateKey, model, compare) {
     const table = document.createElement("table");
     table.setAttribute("data-template-key", String(templateKey || ""));
     table.style.borderCollapse = "collapse";
     const body = document.createElement("tbody");
-    model.matrix.forEach((row) => {
+    model.matrix.forEach((row, r) => {
       const tr = document.createElement("tr");
-      row.forEach((cell) => {
+      row.forEach((cell, c) => {
         if (cell.hidden) return;
         const td = document.createElement("td");
         td.textContent = cell.text;
+        if (compare) {
+          td.title = makeRange(r + 1, c + 1, r + 1, c + 1);
+          const other = compare.matrix[r]?.[c];
+          if (!other || cell.text !== other.text || cell.rowspan !== other.rowspan || cell.colspan !== other.colspan ||
+              other.hidden || Object.keys(cell.style).length !== Object.keys(other.style).length ||
+              Object.keys(cell.style).some((key) => cell.style[key] !== other.style[key])) {
+            td.className = "template-excel-changed";
+            td.title += " · Changed";
+          }
+        }
         if (cell.rowspan > 1) td.rowSpan = cell.rowspan;
         if (cell.colspan > 1) td.colSpan = cell.colspan;
         td.style.border = "none";
@@ -23305,6 +23370,18 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       body.appendChild(tr);
     });
     table.appendChild(body);
+    return table;
+  }
+
+  function compareTables(key, before, after) {
+    const a = buildGrid(before);
+    const b = buildGrid(after);
+    return [gridTable(key, a, b), gridTable(key, b, a)];
+  }
+
+  function buildClipboardPayload(templateKey, definition) {
+    const model = buildGrid(definition);
+    const table = gridTable(templateKey, model);
     const quote = (value) => /[\t\r\n"]/.test(value) ? `"${value.replace(/"/g, "\"\"")}"` : value;
     const text = model.matrix.map((row) => row.map((cell) => quote(cell.hidden ? "" : cell.text)).join("\t")).join("\r\n");
     return { html: table.outerHTML, text, stats: { rows: model.rows, cols: model.columns } };
@@ -23590,6 +23667,122 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     return ranges;
   }
 
+  function optimizeRanges(ranges, rows = 0, cols = 0) {
+    const entries = [];
+    const result = {};
+    for (const [key, value] of Object.entries(ranges)) {
+      if (isOption(key)) { result[key] = value; continue; }
+      const range = parseRange(key);
+      rows = Math.max(rows, range.r2);
+      cols = Math.max(cols, range.c2);
+      entries.push({ key, range, config: { ...value } });
+    }
+    checkTemplateGridSize(rows, cols);
+    const owners = new Map();
+    const written = new Set();
+    const singles = [];
+    const kept = [];
+    let maxRow = 0;
+    let maxCol = 0;
+    for (const entry of entries) {
+      const { range, config } = entry;
+      for (const flag of ["merge", "bold", "italic", "underline"]) {
+        if (config[flag] === false) delete config[flag];
+      }
+      const cells = [];
+      let clearsText = false;
+      let overMerge = false;
+      for (let r = range.r1; r <= range.r2; r++) {
+        for (let c = range.c1; c <= range.c2; c++) {
+          const index = (r - 1) * cols + c;
+          cells.push(index);
+          clearsText ||= written.has(index);
+          overMerge ||= owners.get(index)?.config.merge === true;
+        }
+      }
+      if (config.text === "" && !clearsText) delete config.text;
+      if (!Object.keys(config).length && !overMerge) continue;
+      for (const index of cells) {
+        const prior = owners.get(index);
+        if (prior) prior.overlap = entry.overlap = true;
+        owners.set(index, entry);
+        if (Object.hasOwn(config, "text")) written.add(index);
+      }
+      kept.push(entry);
+    }
+    const layers = [];
+    for (const entry of kept) {
+      const { range, config } = entry;
+      maxRow = Math.max(maxRow, range.r2);
+      maxCol = Math.max(maxCol, range.c2);
+      if (!entry.overlap && range.r1 === range.r2 && range.c1 === range.c2 &&
+          !Object.hasOwn(config, "text") && Object.keys(config).every((key) =>
+            ["background", "font color", "font family", "font", "font size", "bold", "italic", "underline", "align", "valign", "wrap"].includes(key))) {
+        singles.push(entry);
+      } else layers.push(entry);
+    }
+    if (singles.length) {
+      for (const [key, config] of Object.entries(compactCellRecords(singles, rows, cols))) {
+        layers.push({ key, config, range: parseRange(key) });
+      }
+    }
+    if (maxRow < rows || maxCol < cols) {
+      layers.push({ key: makeRange(rows, cols, rows, cols), config: {}, range: { r1: rows, c1: cols } });
+    }
+    // Keep overlapping layers in their original order, including explicit text clears.
+    const sorted = layers.filter((entry) => !entry.overlap)
+      .sort((a, b) => a.range.r1 - b.range.r1 || a.range.c1 - b.range.c1);
+    let index = 0;
+    for (const original of layers) {
+      const entry = original.overlap ? original : sorted[index++];
+      result[entry.key] = entry.config;
+    }
+    return result;
+  }
+
+  function pasteRanges(definition, paste, mode) {
+    if (mode === "all") return paste.ranges;
+    if (mode === "format" && paste.source === "tsv") throw new Error("Copy formatted cells from Excel to paste formatting.");
+    const current = definition.ranges || definition;
+    const formatting = mode === "format" ? paste.ranges : current;
+    const content = mode === "text" ? paste.ranges : current;
+    const result = {};
+    const merged = new Map();
+    for (const [key, value] of Object.entries(formatting)) {
+      if (isOption(key)) continue;
+      const { text, ...style } = value;
+      result[key] = style;
+      if (!style.merge) continue;
+      const { r1, r2, c1, c2 } = parseRange(key);
+      for (let r = r1; r <= r2; r++) {
+        for (let c = c1; c <= c2; c++) merged.set(makeRange(r, c, r, c), key);
+      }
+    }
+    for (const [key, value] of Object.entries(content)) {
+      if (isOption(key) || !Object.hasOwn(value, "text")) continue;
+      const { r1, r2, c1, c2 } = parseRange(key);
+      const endRow = value.merge ? r1 : r2;
+      const endCol = value.merge ? c1 : c2;
+      checkTemplateGridSize(endRow, endCol);
+      for (let r = r1; r <= endRow; r++) {
+        for (let c = c1; c <= endCol; c++) {
+          const cell = makeRange(r, c, r, c);
+          const target = merged.get(cell) || cell;
+          if (target !== cell) {
+            const anchor = parseRange(target);
+            if (anchor.r1 !== r || anchor.c1 !== c) {
+              if (!value.text) continue;
+              throw new Error(`Cannot preserve ${cell} inside merged range ${target}. Adjust the merge in Excel.`);
+            }
+          }
+          result[target] = { ...result[target], text: value.text };
+        }
+      }
+    }
+    return optimizeRanges(result, paste.stats.rows, paste.stats.cols);
+  }
+
+
   function parseHtml(html, options) {
     if (html.length > LIMITS.htmlChars) throw new Error("Excel clipboard HTML exceeds the 2 MB safe limit.");
     const doc = new DOMParser().parseFromString(html, "text/html");
@@ -23650,6 +23843,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       );
     }
     if (unsupported.size) warnings.push(`Unsupported Excel CSS was ignored: ${Array.from(unsupported).sort().join(", ")}.`);
+    ranges = optimizeRanges(ranges, rows, cols);
     return {
       source: "html", ranges, options: clone(options || {}), warnings,
       stats: { rows, cols, ranges: Object.keys(ranges).length, merged: Object.values(ranges).filter((value) => value.merge === true).length }
@@ -23660,7 +23854,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
     if (!text) throw new Error("Clipboard has no HTML or text.");
     const input = text.replace(/\r\n?/g, "\n");
     const field = /"((?:[^"]|"")*)"(?=\t|\n|$)|([^\t\n]*)/y;
-    const ranges = {};
+    let ranges = {};
     let row = 1;
     let col = 1;
     let cols = 1;
@@ -23670,7 +23864,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
       if (row > LIMITS.rows || cols > LIMITS.columns) throw new Error("TSV exceeds the safe table size.");
       checkTemplateGridSize(row, cols);
       const value = match[1] === undefined ? match[2] : match[1].replace(/""/g, '"');
-      ranges[makeRange(row, col, row, col)] = { text: value };
+      if (value !== "") ranges[makeRange(row, col, row, col)] = { text: value };
       if (field.lastIndex === input.length) break;
       if (input[field.lastIndex++] === "\n") {
         row += 1;
@@ -23679,6 +23873,7 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
         col += 1;
       }
     }
+    ranges = optimizeRanges(ranges, row, cols);
     return {
       source: "tsv", ranges, options: clone(options || {}),
       warnings: ["Clipboard only contains TSV: text was imported, but format, merge, and border were lost."],
@@ -23710,6 +23905,9 @@ var PERFORM_SOURCE_FORM_META_KEY_DESC = "__abapPerformSourceFormUpper";
 
   runtime.registerService("templateExcel", {
     LIMITS,
+    optimizeRanges,
+    pasteRanges,
+    compareTables,
     buildClipboardPayload,
     writeClipboard,
     parseClipboardPayload
@@ -27256,6 +27454,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
     return {
       text: String(cell.text || ""),
+      sourceRow: cell.sourceRow,
       style: { ...(cell.style && typeof cell.style === "object" ? cell.style : {}) },
       hidden: Boolean(cell.hidden),
       rowspan: Number(cell.rowspan) || 1,
@@ -27546,6 +27745,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
     }
 
+    if (modelMeta.trackSource) {
+      matrix.forEach((row, index) => row.forEach((cell) => { cell.sourceRow = index; }));
+    }
     const compactedMatrix = applyTemplatePreviewOptions(matrix, options);
     return {
       matrix: compactedMatrix,
@@ -27719,7 +27921,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         if (cellMeta && cellMeta.rangeKey) {
           td.setAttribute("data-template-range-key", String(cellMeta.rangeKey));
         }
-        if (handleCellEdit && (!locateCell || cellMeta?.rangeKey)) {
+        if (locateCell) {
+          const address = getTemplateCellCoordinate(cell.sourceRow ?? rowIndex, colIndex);
+          td.dataset.sourceCell = address;
+          td.title = address + " · Double-click or press F2 to edit";
+        }
+        if (handleCellEdit) {
           const fallbackMeta = cellMeta || {
             rangeKey: String(td.getAttribute("data-template-range-key") || ""),
             templateKey: String(table.getAttribute("data-template-key") || ""),
@@ -27734,8 +27941,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           hasEditableTabStop = true;
           td.setAttribute("role", "button");
           td.setAttribute("data-template-grid-row", String(rowIndex));
-          td.setAttribute("title", locateCell ? "Edit in JSON" : "Double-click to edit this template cell");
-          const coordinate = getTemplateCellCoordinate(rowIndex, colIndex);
+          if (!locateCell) td.title = "Double-click to edit this template cell";
+          const coordinate = td.dataset.sourceCell || getTemplateCellCoordinate(rowIndex, colIndex);
           const accessibleText = cellText.trim();
           const action = locateCell ? "Edit in JSON" : "Edit template cell";
           td.setAttribute(
@@ -28313,6 +28520,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     }
 
     const model = buildTemplateGridModel(templateContextObj, resolved.map, resolved.options, {
+      trackSource: Boolean(onLocateCell),
       templateKey: resolved.key || "",
       objectType: String(obj.objectType || "")
     });
@@ -29367,6 +29575,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       return;
     }
     const current = activeTemplateDynamicModal;
+    if (current.beforeClose && !current.beforeClose()) return false;
     activeTemplateDynamicModal = null;
 
     if (typeof current.cleanup === "function") {
@@ -29392,7 +29601,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
 
   function openTemplateDynamicModal(titleText, options) {
-    closeTemplateDynamicModal();
+    if (closeTemplateDynamicModal() === false) return null;
     const opts = options && typeof options === "object" ? options : {};
 
     const root = document.createElement("div");
@@ -29481,7 +29690,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
 
   function openTemplateDynamicPage(titleText, options) {
-    closeTemplateDynamicModal();
+    if (closeTemplateDynamicModal() === false) return null;
     const opts = options && typeof options === "object" ? options : {};
 
     const root = document.createElement("section");
@@ -29530,6 +29739,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     activeTemplateDynamicModal = {
       root,
       cleanup: null,
+      beforeClose: opts.beforeClose,
       restoreMainLayout: true,
       restoreMainChrome: true
     };
@@ -29805,6 +30015,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function openTemplateFilterModal() {
     const modal = openTemplateDynamicModal("Template Object Filter", { contentClass: "template-runtime-modal-content" });
+    if (!modal) return;
     const panel = buildTemplateFilterPanelElement();
     modal.body.appendChild(panel);
     modal.setCleanup(() => {
@@ -29814,6 +30025,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function openDataFilterModal() {
     const modal = openTemplateDynamicModal("Data Filter", { contentClass: "template-runtime-modal-content" });
+    if (!modal) return;
     modal.content.setAttribute("role", "dialog");
     modal.content.setAttribute("aria-label", "Data Filter");
     modal.body.appendChild(buildDataFilterPanelElement());
@@ -30009,6 +30221,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function openViewerConfigExportModal() {
     const modal = openTemplateDynamicModal("Export Viewer Config", { contentClass: "template-runtime-modal-content" });
+    if (!modal) return;
     const error = document.createElement("div");
     error.className = "template-error";
     modal.body.appendChild(error);
@@ -30412,6 +30625,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
     closeSettingsModal();
     const modal = openTemplateDynamicModal("Import Viewer Config", { contentClass: "template-runtime-modal-content" });
+    if (!modal) return;
     const error = document.createElement("div");
     error.className = "template-error";
     modal.body.appendChild(error);
@@ -31051,6 +31265,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const hasDecl = Boolean(declCandidates.length && onSaveDesc);
     const showDeclTargetSelect = hasDecl && declCandidates.length > 1;
     const modal = openTemplateDynamicModal("Edit Template Cell", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
+    if (!modal) return;
 
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
@@ -31673,6 +31888,8 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     isTemplateValueEntryLikeObject,
     buildTemplateContextObject,
     collectTemplateDumpPaths,
+    parseTemplatePathSegments,
+    resolveTemplatePathValue,
     resolveTemplateText,
     resolveTemplateMapForObject,
     normalizeTemplateColorValue,
@@ -31721,6 +31938,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const buildContext = requireMethod("template", "buildTemplateContextObject");
   const collectPaths = requireMethod("template", "collectTemplateDumpPaths");
   const resolveText = requireMethod("template", "resolveTemplateText");
+  const parseRange = requireMethod("runtimeState", "parseRangeKey");
 
   function jsonTokens(source, start = 0) {
     const tokens = /"(?:\\[\s\S]|[^"\\])*"|[{}\[\]:,]|[^\s{}\[\]:,"]+/g;
@@ -31807,7 +32025,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   }
 
   function openTemplateConfigModal() {
-    const modal = openPage("Template Editor", { contentClass: "template-runtime-modal-content template-runtime-modal-wide" });
+    let applied = false;
+    const modal = openPage("Template Editor", {
+      contentClass: "template-runtime-modal-content template-runtime-modal-wide",
+      beforeClose: () => applied || !isDirty() || confirm("Discard unsaved template changes?")
+    });
+    if (!modal) return;
     modal.body.classList.add("template-config-modal-body");
     const previousJson = els.templateConfigJson;
     const previousError = els.templateConfigError;
@@ -31934,6 +32157,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const guide = document.getElementById("templateTextGuide")?.content.firstElementChild?.cloneNode(true);
     let pasteOpen = false;
     let pendingPaste = null;
+    let pasteMode = "all";
     let previewTimer = 0;
     els.templateConfigError = error;
     els.templateConfigJson = null;
@@ -31953,7 +32177,35 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       const value = clone(definition);
       return value && typeof value === "object" && !Array.isArray(value) ? value : {};
     };
+    const snapshot = () => ({ key: selectedKey, templates: { ...draft.templates }, buffers: new Map(buffers), invalid: new Map(invalid) });
+    const initial = JSON.stringify(draft.templates);
+    const isDirty = () => invalid.size > 0 || JSON.stringify(draft.templates) !== initial;
+    const undo = [];
+    const redo = [];
+    let lastTyping = 0;
+    const remember = (typing = false) => {
+      const now = Date.now();
+      if (!typing || now - lastTyping > 600) {
+        undo.push(snapshot());
+        if (undo.length > 60) undo.shift();
+      }
+      lastTyping = typing ? now : 0;
+      redo.length = 0;
+    };
+    const restore = (from, to) => {
+      if (!from.length) return;
+      to.push(snapshot());
+      const saved = from.pop();
+      draft.templates = saved.templates;
+      buffers.clear();
+      invalid.clear();
+      saved.buffers.forEach((value, key) => buffers.set(key, value));
+      saved.invalid.forEach((value, key) => invalid.set(key, value));
+      selectDraftKey(saved.key);
+      jsonInput().focus();
+    };
     const setDefinition = (key, definition) => {
+      remember();
       draft.templates[key] = cloneDefinition(definition);
       invalid.delete(key);
       buffers.delete(key);
@@ -32227,11 +32479,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       previewTitle.textContent = "Live preview";
       previewMeta.textContent = "Key: " + selectedKey + " • showing " + count + "/" + matches.length + " matching objects";
       previewNote.textContent = fragment.querySelector("[data-template-range-key]")
-        ? "Select a cell to edit its source in JSON."
-        : "";
+        ? "Click to locate JSON. Double-click or press F2 to edit."
+        : "Double-click or press F2 to edit a cell.";
       previewNote.classList.remove("is-warning");
       previewBody.classList.remove("muted");
       previewBody.replaceChildren(fragment);
+      highlightSelection();
     }
 
     const button = (label, handler, extraClass) => {
@@ -32257,7 +32510,104 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       input.scrollTop = Math.max(0, (lines.length - 2) * (parseFloat(style.lineHeight) || 20));
       input.scrollLeft = Math.max(0, (lines.at(-1).length - 10) * (parseFloat(style.fontSize) || 13) * 0.6);
     };
-    function locateCellInJson(cell) {
+    function highlightSelection() {
+      const input = jsonInput();
+      if (!input || invalid.has(selectedKey)) return;
+      const depthWanted = Object.hasOwn(draft.templates[selectedKey], "ranges") ? 2 : 1;
+      let depth = 0;
+      let key = "";
+      for (const token of jsonTokens(input.value)) {
+        if (token.index > input.selectionStart) break;
+        const part = token[0];
+        if (depth === depthWanted && part.startsWith('"')) key = JSON.parse(part);
+        if (part === "{") depth++;
+        if (part === "}") {
+          depth--;
+          if (depth < depthWanted) key = "";
+        }
+      }
+      const definition = draft.templates[selectedKey];
+      const ranges = definition.ranges || definition;
+      const selection = key && !isOptionConfigKey(key) && ranges && Object.hasOwn(ranges, key) && !errorsForKey(selectedKey).length
+        ? parseRange(key) : null;
+      for (const td of previewBody.querySelectorAll("[data-source-cell]")) {
+        const { r1, c1 } = parseRange(td.dataset.sourceCell);
+        td.classList.toggle("template-range-selected", Boolean(selection && r1 >= selection.r1 && r1 <= selection.r2 &&
+          c1 >= selection.c1 && c1 <= selection.c2));
+      }
+    }
+
+    function editCell(td) {
+      const definition = currentDefinition();
+      if (!definition || !td) return;
+      const address = td.dataset.sourceCell;
+      const ranges = definition.ranges || definition;
+      const source = td.dataset.templateRangeKey;
+      const merge = Object.keys(ranges).find((key) => {
+        if (isOptionConfigKey(key) || !ranges[key].merge) return false;
+        const range = parseRange(key);
+        const cell = parseRange(address);
+        return range.r1 === cell.r1 && range.c1 === cell.c1;
+      });
+      const key = source || merge || address;
+      const original = String(ranges[key]?.text ?? "");
+      const dialog = document.createElement("dialog");
+      dialog.className = "template-cell-draft";
+      dialog.setAttribute("aria-label", "Edit " + key);
+      const title = document.createElement("strong");
+      title.textContent = "Edit " + selectedKey + " · " + key;
+      const input = document.createElement("textarea");
+      input.setAttribute("aria-label", "Cell text");
+      input.value = original;
+      input.rows = 4;
+      const picker = document.createElement("select");
+      picker.className = "template-config-select";
+      picker.setAttribute("aria-label", "Cell placeholder");
+      picker.add(new Option("Insert placeholder…", ""));
+      for (const path of getSuggestions()) picker.add(new Option("{" + path + "}", "{" + path + "}"));
+      picker.disabled = picker.length === 1;
+      picker.addEventListener("change", () => {
+        if (picker.value) input.setRangeText(picker.value, input.selectionStart, input.selectionEnd, "end");
+        picker.value = "";
+        input.focus();
+      });
+      const cancel = () => { dialog.remove(); td.focus(); };
+      const save = () => {
+        if (input.value === original) { cancel(); return; }
+        const updated = { ...ranges, [key]: { ...ranges[key], text: input.value } };
+        dialog.remove();
+        setDefinition(selectedKey, replaceRanges(definition, updated));
+        selectDraftKey(selectedKey);
+        locateCellInJson({ rangeKey: key });
+      };
+      dialog.append(title, input, picker, button("Save cell", save), button("Cancel", cancel));
+      dialog.addEventListener("keydown", (event) => {
+        event.stopPropagation();
+        if (event.key === "Escape") { event.preventDefault(); cancel(); }
+        if ((event.ctrlKey || event.metaKey) && event.key === "Enter") { event.preventDefault(); save(); }
+      });
+      dialog.addEventListener("cancel", cancel);
+      modal.root.appendChild(dialog);
+      if (dialog.showModal) dialog.showModal();
+      else dialog.open = true;
+      input.focus();
+    }
+    previewBody.addEventListener("dblclick", (event) => editCell(event.target.closest("[data-source-cell]")));
+    previewBody.addEventListener("keydown", (event) => {
+      if (event.key === "F2") { event.preventDefault(); editCell(event.target.closest("[data-source-cell]")); }
+    });
+    function locateCellInJson(cell, td) {
+      if (!cell.rangeKey && td) {
+        const address = parseRange(td.dataset.sourceCell);
+        const def = draft.templates[selectedKey];
+        const key = Object.keys(def.ranges || def).find((name) => {
+          if (isOptionConfigKey(name)) return false;
+          const range = parseRange(name);
+          return address.r1 >= range.r1 && address.r1 <= range.r2 && address.c1 >= range.c1 && address.c1 <= range.c2;
+        });
+        if (!key) return;
+        cell = { rangeKey: key };
+      }
       const input = jsonInput();
       if (!input || invalid.has(selectedKey)) return;
       const path = rangePath(selectedKey, cell.rangeKey);
@@ -32265,10 +32615,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       if (text && input.value[text.valueStart] === '"') {
         const literal = jsonTokens(input.value, text.valueStart).next().value[0];
         focusJson(input, text.valueStart + 1, text.valueStart + literal.length - 1);
+        highlightSelection();
         return;
       }
       const range = findJsonProperty(input.value, path);
       if (range) focusJson(input, range.keyStart, range.keyEnd);
+      highlightSelection();
     }
     const draftErrors = () => Object.keys(draft.templates).flatMap((key) => {
       const raw = buffers.get(key) ?? JSON.stringify(draft.templates[key], null, 2);
@@ -32318,6 +32670,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
     };
     const selectDraftKey = (key) => {
+      lastTyping = 0;
       selectedKey = key;
       pendingPaste = null;
       pasteOpen = false;
@@ -32338,7 +32691,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       const next = cloneDefinition(definition);
       const nextRanges = clone(ranges) || {};
       const wrapped = Object.prototype.hasOwnProperty.call(next, "ranges") && next.ranges && typeof next.ranges === "object" && !Array.isArray(next.ranges);
-      if (wrapped) next.ranges = nextRanges;
+      if (wrapped) {
+        const options = Object.entries(next.ranges).filter(([key]) => isOptionConfigKey(key));
+        next.ranges = { ...Object.fromEntries(options), ...nextRanges };
+      }
       else {
         const options = {};
         Object.keys(next).forEach((key) => { if (isOptionConfigKey(key)) options[key] = next[key]; });
@@ -32347,6 +32703,122 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
       return next;
     };
+
+    function describeRanges(ranges) {
+      const entries = Object.entries(ranges).filter(([key]) => !isOptionConfigKey(key));
+      const tokens = [];
+      let merges = 0;
+      let borders = 0;
+      for (const [key, cell] of entries) {
+        if (cell.merge) merges++;
+        if (cell.border) borders++;
+        for (const match of String(cell.text ?? "").matchAll(/\{([^{}]+)\}/g)) {
+          tokens.push({ key, path: match[1].trim(), raw: match[0] });
+        }
+      }
+      return { tokens, label: `${entries.length} ranges · ${tokens.length} placeholders · ${merges} merges · ${borders} borders` };
+    }
+
+    function showCandidate(panel) {
+      const excel = runtime.services.templateExcel;
+      const definition = draft.templates[selectedKey];
+      const candidate = document.createElement("div");
+      candidate.className = "template-excel-candidate";
+      panel.appendChild(candidate);
+      let ranges;
+      let tables;
+      try {
+        ranges = excel.pasteRanges(definition, pendingPaste, pasteMode);
+        tables = excel.compareTables(selectedKey, definition, { ranges });
+      } catch (reason) {
+        candidate.setAttribute("role", "alert");
+        candidate.textContent = reason.message;
+        return;
+      }
+      const before = describeRanges(definition.ranges || definition);
+      const after = describeRanges(ranges);
+      const summary = document.createElement("div");
+      summary.className = "template-excel-import-summary";
+      const { source, stats } = pendingPaste;
+      summary.textContent = `${source.toUpperCase()} · ${stats.rows} × ${stats.cols} · Outlined cells changed`;
+      const warnings = document.createElement("ul");
+      warnings.className = "template-excel-import-warnings";
+      const warn = (message, action) => {
+        const item = document.createElement("li");
+        item.textContent = message;
+        if (action) item.append(" ", action);
+        warnings.appendChild(item);
+      };
+      for (const message of pendingPaste.warnings) warn(message);
+      const counts = new Map();
+      for (const { path } of after.tokens) counts.set(path, (counts.get(path) || 0) + 1);
+      for (const { key, path } of before.tokens) {
+        if (counts.get(path)) counts.set(path, counts.get(path) - 1);
+        else warn(`${key} · Removed {${path}}`);
+      }
+      const paths = getSuggestions();
+      const known = new Set([...paths, "__DUMP__", "__DUMP_VALUES__", "__DUMP_WITH_VALUES__"]);
+      const contexts = Array.from(new Set(pathContexts.values()));
+      const anchor = (key) => {
+        const { r1, c1 } = parseRange(key);
+        return r1 + ":" + c1;
+      };
+      const pastedText = new Map();
+      if (pasteMode === "text") {
+        for (const [key, cell] of Object.entries(pendingPaste.ranges)) {
+          if (cell.text) pastedText.set(anchor(key), cell);
+        }
+      }
+      for (const { key, path, raw } of after.tokens) {
+        if (warnings.children.length >= 100) {
+          warn("Additional paths not checked. Review the pasted content.");
+          break;
+        }
+        if (known.has(path)) continue;
+        const invalidPath = !path || /(^\.|\.$|\.\.)/.test(path) || !runtime.services.template.parseTemplatePathSegments(path);
+        if (!invalidPath && contexts.some((context) => runtime.services.template.resolveTemplatePathValue(context, path) !== undefined)) {
+          known.add(path);
+          continue;
+        }
+        const suggestion = paths.find((option) => {
+          if (Math.abs(path.length - option.length) > 1) return false;
+          let i = 0;
+          while (i < path.length && path[i] === option[i]) i++;
+          return path.slice(i + 1) === option.slice(i + 1) || path.slice(i + 1) === option.slice(i) || path.slice(i) === option.slice(i + 1);
+        });
+        const note = invalidPath ? "Invalid path" : suggestion ? "Possible typo" : "Not found in sample";
+        const cell = pasteMode === "text" ? pastedText.get(anchor(key)) : pendingPaste.ranges[key];
+        const fix = suggestion && pasteMode !== "format" && cell?.text?.includes(raw)
+          ? button("Use {" + suggestion + "}", () => {
+            cell.text = cell.text.replace(raw, "{" + suggestion + "}");
+            renderForm();
+          }) : null;
+        warn(`${key} · ${note} ${raw}`, fix);
+      }
+      reportExcel(warnings.children.length ? "Excel preview created with warnings." : "Excel preview created successfully.", warnings.children.length ? "warning" : "success");
+      candidate.appendChild(summary);
+      if (warnings.children.length) candidate.appendChild(warnings);
+      const comparison = document.createElement("div");
+      comparison.className = "template-excel-compare";
+      tables.forEach((table, index) => {
+        const label = document.createElement("strong");
+        label.textContent = index ? "After · " + after.label : "Before · " + before.label;
+        const preview = document.createElement("div");
+        preview.className = index ? "template-excel-import-preview" : "template-excel-import-preview template-excel-before";
+        preview.appendChild(table);
+        const section = document.createElement("div");
+        section.append(label, preview);
+        comparison.appendChild(section);
+      });
+      const replace = button("Replace selected key", () => {
+        if (!candidate.isConnected || !currentDefinition() || pendingPaste?.targetKey !== selectedKey) return;
+        setDefinition(selectedKey, replaceRanges(definition, ranges));
+        selectDraftKey(selectedKey);
+        reportExcel(`Replaced draft template "${selectedKey}". Click Apply to save.`, "success");
+      }, "primary");
+      candidate.append(comparison, replace);
+    }
+
 
     function renderForm() {
       const root = document.createElement("div");
@@ -32376,9 +32848,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       });
       keyField.append(keyLabel, select);
       topbar.appendChild(keyField);
+      const excelActions = document.createElement("div");
+      excelActions.className = "template-builder-key-actions";
       const actions = document.createElement("div");
       actions.className = "template-builder-key-actions";
-      actions.appendChild(button("Copy to Excel", async () => {
+      excelActions.appendChild(button("Copy to Excel", async () => {
         const definition = currentDefinition();
         const excel = runtime.services.templateExcel;
         if (!definition) return;
@@ -32393,8 +32867,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
           report(reason && reason.message ? reason.message : "Copy to Excel failed.");
         }
       }));
-      actions.appendChild(button("Paste from Excel", () => {
+      excelActions.appendChild(button("Paste from Excel", () => {
         if (!currentDefinition()) return;
+        pasteMode = "all";
         pendingPaste = null;
         pasteOpen = true;
         reportExcel("");
@@ -32420,6 +32895,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         const keys = Object.keys(draft.templates);
         if (keys.length <= 1) { report("At least one template key is required."); return; }
         if (!confirm("Delete template key \"" + selectedKey + "\"?")) return;
+        remember();
         delete draft.templates[selectedKey];
         buffers.delete(selectedKey);
         invalid.delete(selectedKey);
@@ -32432,7 +32908,17 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
       actions.appendChild(deleteKeyButton);
       topbar.appendChild(actions);
-      root.appendChild(topbar);
+      const undoButton = button("Undo", () => restore(undo, redo));
+      const redoButton = button("Redo", () => restore(redo, undo));
+      const refreshHistory = () => {
+        undoButton.disabled = !undo.length;
+        redoButton.disabled = !redo.length;
+      };
+      undoButton.title = "Undo (Ctrl+Z)";
+      redoButton.title = "Redo (Ctrl+Y)";
+      refreshHistory();
+      excelActions.append(undoButton, redoButton);
+      root.append(topbar, excelActions);
 
       const field = document.createElement("label");
       field.className = "template-builder-field template-builder-json-field";
@@ -32451,12 +32937,21 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       const popup = document.createElement("div");
       popup.className = "template-config-token-suggest";
       popup.hidden = true;
-      textArea.addEventListener("input", () => {
+      textArea.addEventListener("input", (event) => {
+        if (textArea.value === (buffers.get(selectedKey) ?? JSON.stringify(draft.templates[selectedKey], null, 2))) return;
+        remember(["insertText", "deleteContentBackward", "deleteContentForward"].includes(event.inputType));
+        refreshHistory();
+        if (pendingPaste) {
+          pendingPaste = null;
+          root.querySelector(".template-excel-candidate")?.remove();
+          reportExcel("Draft changed. Paste again to compare.", "warning");
+        }
         updateDraft(selectedKey, textArea.value);
         showSelectedErrors();
         schedulePreview(80);
       });
       bindSuggestions(textArea, popup);
+      for (const event of ["click", "keyup", "select"]) textArea.addEventListener(event, highlightSelection);
       wrap.append(textArea, popup);
       field.append(fieldLabel, wrap);
 
@@ -32542,6 +33037,13 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         textArea.value = JSON.stringify(draft.templates[selectedKey], null, 2);
         textArea.dispatchEvent(new Event("input", { bubbles: true }));
       }));
+      tools.appendChild(button("Optimize JSON", () => {
+        const definition = currentDefinition();
+        if (!definition) return;
+        const ranges = runtime.services.templateExcel.optimizeRanges(definition.ranges || definition);
+        textArea.value = JSON.stringify(replaceRanges(definition, ranges), null, 2);
+        textArea.dispatchEvent(new Event("input", { bubbles: true }));
+      }));
       root.append(tools, picker);
       root.appendChild(field);
       if (guide) root.appendChild(guide);
@@ -32577,7 +33079,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
               currentOptions: definition._options || definition.options || {}
             });
             pendingPaste.targetKey = selectedKey;
-            reportExcel(pendingPaste.warnings.length ? "Excel preview created with warnings." : "Excel preview created successfully.", pendingPaste.warnings.length ? "warning" : "success");
             report("");
             renderActive();
           } catch (reason) {
@@ -32587,40 +33088,22 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
             report(reason && reason.message ? reason.message : "Paste from Excel failed.");
           }
         });
-        panel.appendChild(zone);
-        if (pendingPaste && pendingPaste.targetKey === selectedKey) {
-          const summary = document.createElement("div");
-          summary.className = "template-excel-import-summary";
-          summary.textContent = String(pendingPaste.source || "").toUpperCase() + " • " + pendingPaste.stats.rows + " × " + pendingPaste.stats.cols + " • " + pendingPaste.stats.ranges + " ranges • " + pendingPaste.stats.merged + " merges";
-          panel.appendChild(summary);
-          if (pendingPaste.warnings.length) {
-            const warnings = document.createElement("ul");
-            warnings.className = "template-excel-import-warnings";
-            pendingPaste.warnings.forEach((message) => {
-              const item = document.createElement("li");
-              item.textContent = message;
-              warnings.appendChild(item);
-            });
-            panel.appendChild(warnings);
-          }
-          const importPreview = document.createElement("div");
-          importPreview.className = "template-excel-import-preview";
-          importPreview.innerHTML = runtime.services.templateExcel.buildClipboardPayload(selectedKey, { ranges: pendingPaste.ranges }).html;
-          panel.appendChild(importPreview);
-          const replace = button("Replace selected key", () => {
-            const definition = currentDefinition();
-            if (!definition || !pendingPaste || pendingPaste.targetKey !== selectedKey) return;
-            setDefinition(selectedKey, replaceRanges(definition, pendingPaste.ranges));
-            pendingPaste = null;
-            pasteOpen = false;
-            reportExcel("Replaced draft template \"" + selectedKey + "\". Click Apply to save.", "success");
-            report("");
-            renderActive();
-          });
-          replace.classList.add("primary");
-          panel.appendChild(replace);
-        }
-        root.appendChild(panel);
+        const mode = document.createElement("select");
+        mode.className = "template-config-select";
+        mode.setAttribute("aria-label", "Paste mode");
+        mode.add(new Option("Paste All", "all"));
+        mode.add(new Option("Paste Format Only", "format"));
+        mode.add(new Option("Paste Text Only", "text"));
+        mode.value = pasteMode;
+        mode.addEventListener("change", () => {
+          pasteMode = mode.value;
+          panel.querySelector(".template-excel-candidate")?.remove();
+          if (pendingPaste) showCandidate(panel);
+          else zone.focus();
+        });
+        panel.append(mode, zone);
+        if (pendingPaste?.targetKey === selectedKey) showCandidate(panel);
+        excelActions.after(panel);
       }
       host.replaceChildren(root);
     }
@@ -32643,17 +33126,30 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       }
       report("");
       setError("");
+      applied = true;
       closeModal();
     }
     applyButton.addEventListener("click", applyDraft);
     modal.root.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing &&
+          !event.target.matches('input, [contenteditable="true"]') && /^[zy]$/i.test(event.key)) {
+        event.preventDefault();
+        if (event.key.toLowerCase() === "y" || event.shiftKey) restore(redo, undo);
+        else restore(undo, redo);
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
         event.preventDefault();
         applyDraft();
       }
     });
+    const beforeUnload = (event) => {
+      if (isDirty()) { event.preventDefault(); event.returnValue = ""; }
+    };
+    window.addEventListener("beforeunload", beforeUnload);
     renderActive();
     modal.setCleanup(() => {
+      window.removeEventListener("beforeunload", beforeUnload);
       activeSplitController = null;
       if (previewTimer) clearTimeout(previewTimer);
       hideSuggestions();

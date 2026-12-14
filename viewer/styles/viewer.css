@@ -1273,6 +1273,7 @@
 
     .template-excel-import-panel {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 8px;
       padding: 10px;
       border: 1px solid var(--border);
@@ -1342,7 +1343,57 @@
     .template-excel-import-warnings {
       margin: 0;
       padding-left: 20px;
-      color: #a65b00;
+      color: var(--danger);
+      max-height: 128px;
+      overflow: auto;
+    }
+
+    .template-excel-candidate,
+    .template-excel-compare {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    .template-excel-compare {
+      grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    }
+
+    .template-excel-changed {
+      outline: 2px dashed #16704a;
+      outline-offset: -2px;
+    }
+
+    .template-excel-before .template-excel-changed {
+      outline-color: #b94d19;
+    }
+
+    .template-config-live-preview td.template-range-selected {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
+    .template-cell-draft {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      width: min(440px, 85vw);
+    }
+
+    .template-cell-draft::backdrop {
+      background: rgb(0 0 0 / 35%);
+    }
+
+    .template-cell-draft textarea,
+    .template-cell-draft select {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+      margin: 10px 0;
     }
 
     .template-excel-import-preview {
@@ -1364,6 +1415,7 @@
     .template-excel-import-preview td {
       min-width: 48px;
       padding: 4px 6px;
+      white-space: pre-wrap;
     }
 
     .template-builder-field {
