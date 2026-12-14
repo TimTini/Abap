@@ -23,6 +23,7 @@
   const start = runtime.requireServiceMethod("bootstrap", "start");
 
   const preview = document.getElementById("declarationPreview");
+  const collisionWarning = document.getElementById("declCollisionWarning");
   let previewTimer = null;
   function cancelPreviewChange() {
     if (previewTimer !== null) {
@@ -33,14 +34,19 @@
 
   function hideDeclarationPreview() {
     cancelPreviewChange();
+    if (preview.contains(els.editModal)) runtime.services.descriptions.closeEditModal();
     preview.hidden = true;
+  }
+
+  function isPreviewEngaged() {
+    return !collisionWarning.hidden || (!preview.hidden && preview.contains(document.activeElement));
   }
 
   function schedulePreviewChange(change) {
     cancelPreviewChange();
     previewTimer = global.setTimeout(() => {
       previewTimer = null;
-      if (!preview.contains(document.activeElement)) change();
+      if (!isPreviewEngaged()) change();
     }, 180);
   }
 
@@ -56,11 +62,13 @@
 
   function showDeclarationPreview(anchor, decl, label, context = decl) {
     cancelPreviewChange();
+    if (isPreviewEngaged()) return;
+    if (!els.editModal.hidden && !preview.contains(els.editModal)) return;
+    hideDeclarationPreview();
     const source = state.parsedAbapSource;
     const line = runtime.services.descriptions.getDataCatalogJumpLine(decl);
     const offsets = state.inputLineOffsets;
     if (!source || source !== els.inputText.value || !line || line > offsets.length) {
-      hideDeclarationPreview();
       return;
     }
     const heading = document.createElement("strong");
@@ -94,21 +102,22 @@
       listing.append(row);
     }
     const descriptions = runtime.services.descriptions;
-    const description = document.createElement("p");
-    description.className = "preview-description";
-    description.textContent = descriptions.getEffectiveDeclDesc(decl) || "No description";
-    preview.replaceChildren(heading, snippet, description);
+    preview.replaceChildren(heading);
     if (descriptions.getDeclOverrideStorageKey(decl)) {
-      const editButton = document.createElement("button");
-      editButton.type = "button";
-      editButton.className = "secondary";
-      editButton.textContent = "Edit description";
-      editButton.addEventListener("click", () => {
-        hideDeclarationPreview();
-        descriptions.editDeclDesc(decl, context);
-      });
-      preview.append(editButton);
+      const status = document.createElement("span");
+      const edited = descriptions.hasDeclDescriptionOverride(decl);
+      status.className = "preview-status";
+      status.classList.toggle("is-edited", edited);
+      status.textContent = edited ? "Edited" : "Unedited";
+      preview.append(status, els.editModal);
+      descriptions.editDeclDesc(decl, context);
+    } else {
+      const description = document.createElement("p");
+      description.className = "preview-description";
+      description.textContent = descriptions.getEffectiveDeclDesc(decl) || "No description";
+      preview.append(description);
     }
+    preview.append(snippet);
     preview.hidden = false;
     const highlighted = snippet.querySelector("mark");
     if (highlighted && highlighted.getBoundingClientRect().right > snippet.getBoundingClientRect().right) {
@@ -123,15 +132,12 @@
   document.addEventListener("keydown", event => {
     if (event.key === "Escape") hideDeclarationPreview();
   });
-  document.addEventListener("pointerdown", event => {
-    if (preview.contains(event.target)) return;
-    hideDeclarationPreview();
-  }, true);
-  document.addEventListener("input", hideDeclarationPreview, true);
-  document.addEventListener("scroll", event => {
-    if (preview.contains(event.target)) return;
-    hideDeclarationPreview();
-  }, true);
+  for (const type of ["pointerdown", "input", "scroll"]) {
+    document.addEventListener(type, event => {
+      if (type === "scroll" && isPreviewEngaged()) return;
+      if (collisionWarning.hidden && !preview.contains(event.target)) hideDeclarationPreview();
+    }, true);
+  }
   preview.addEventListener("pointerenter", cancelPreviewChange);
   preview.addEventListener("mouseenter", cancelPreviewChange);
   preview.addEventListener("pointerleave", scheduleHideDeclarationPreview);
@@ -141,7 +147,13 @@
     if (!preview.contains(event.relatedTarget)) scheduleHideDeclarationPreview();
   });
   els.inputText.addEventListener("input", refreshDeclarationCues);
-  global.addEventListener("resize", hideDeclarationPreview);
+  global.addEventListener("resize", () => {
+    if (preview.hidden) return;
+    if (!isPreviewEngaged()) return hideDeclarationPreview();
+    const rect = preview.getBoundingClientRect();
+    preview.style.left = Math.max(4, Math.min(rect.left, global.innerWidth - rect.width - 4)) + "px";
+    preview.style.top = Math.max(4, Math.min(rect.top, global.innerHeight - rect.height - 4)) + "px";
+  });
 
   function renderActiveRightPanel(options) {
     hideDeclarationPreview();
@@ -529,6 +541,7 @@
     refreshDeclarationCues,
     showDeclarationPreview,
     hideDeclarationPreview,
+    isPreviewEngaged,
     scheduleHideDeclarationPreview,
     cancelPreviewChange,
     schedulePreviewChange,

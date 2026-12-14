@@ -30,5 +30,6 @@ node_modules/
 # Generated local test and browser state
 .playwright-mcp/
 test-results/
+/work/hover-edit-progress.md
 __pycache__/
 *.py[cod]

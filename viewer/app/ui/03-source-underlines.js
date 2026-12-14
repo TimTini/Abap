@@ -83,7 +83,7 @@
     const tokens = sourceHover(firstLine, lastLine);
     positionOverlay(input);
     const fragment = document.createDocumentFragment();
-    for (const token of Array.isArray(tokens) ? tokens : []) {
+    for (const { token, edited } of tokens) {
       const line = Number(token && token.lineStart);
       const column = Number(token && token.columnStart);
       const raw = String(token && token.raw || "");
@@ -97,6 +97,7 @@
       const width = visualXForColumn(raw, raw.length + 1, currentMetrics);
       const underline = document.createElement("span");
       underline.className = "source-token-underline";
+      underline.classList.toggle("is-edited", edited);
       underline.style.left = `${left}px`;
       underline.style.top = `${currentMetrics.paddingTop
         + ((line - 1) * currentMetrics.lineHeight)

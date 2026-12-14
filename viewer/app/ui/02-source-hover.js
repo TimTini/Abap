@@ -11,9 +11,11 @@
   const getDataCatalogJumpLine = runtime.requireServiceMethod("descriptions", "getDataCatalogJumpLine");
   const showDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "showDeclarationPreview");
   const hideDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "hideDeclarationPreview");
+  const isPreviewEngaged = runtime.requireServiceMethod("uiNavigation", "isPreviewEngaged");
   const scheduleHideDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "scheduleHideDeclarationPreview");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
   const computeLineOffsets = runtime.requireServiceMethod("output", "computeLineOffsets");
+  const measureInputLineMetrics = runtime.requireServiceMethod("output", "measureInputLineMetrics");
   const preview = document.getElementById("declarationPreview");
 
   let tokenCacheSource = null;
@@ -195,6 +197,10 @@
   }
 
   function getTextMetrics(input) {
+    return { ...getFontMetrics(input), lineHeight: measureInputLineMetrics().effectivePitch };
+  }
+
+  function getFontMetrics(input) {
     const style = global.getComputedStyle(input);
     const cacheKey = [
       style.font,
@@ -208,10 +214,6 @@
     ].join("|");
     if (textMetricCache.has(cacheKey)) {
       return textMetricCache.get(cacheKey);
-    }
-    let lineHeight = Number.parseFloat(style.lineHeight);
-    if (!Number.isFinite(lineHeight)) {
-      lineHeight = (Number.parseFloat(style.fontSize) || 13) * 1.2;
     }
     let charWidth = 0;
     let measureChar = null;
@@ -227,7 +229,6 @@
       // The fixed-width editor has a safe fallback when canvas is unavailable.
     }
     const metrics = {
-      lineHeight: Math.max(1, lineHeight),
       charWidth: Math.max(1, charWidth || (Number.parseFloat(style.fontSize) || 13) * 0.6),
       paddingLeft: Number.parseFloat(style.paddingLeft) || 0,
       paddingTop: Number.parseFloat(style.paddingTop) || 0,
@@ -486,7 +487,9 @@
         const resolved = resolveDeclaration({ token, line, offset: Number(token.offsetStart) });
         if (!resolved || !resolved.decl) continue;
         const jumpLine = getDataCatalogJumpLine(resolved.decl);
-        if (jumpLine > 0 && jumpLine <= offsets.length) result.push(token);
+        if (jumpLine > 0 && jumpLine <= offsets.length) {
+          result.push({ token, edited: runtime.services.descriptions.hasDeclDescriptionOverride(resolved.decl) });
+        }
       }
     }
     return result;
@@ -510,6 +513,7 @@
   }
 
   function handlePointerMove(event) {
+    if (isPreviewEngaged()) return;
     const hit = getTokenAtPointer(event);
     const key = hit ? `${hit.line}:${hit.token.offsetStart}` : "";
     if (dismissedKey && key === dismissedKey && state.renderObjects === lastRenderObjects) return;
@@ -556,7 +560,9 @@
     els.inputText.addEventListener("blur", (event) => {
       if (!preview.contains(event.relatedTarget)) clearHover();
     });
-    els.inputText.addEventListener("scroll", clearHover, { passive: true });
+    els.inputText.addEventListener("scroll", () => {
+      if (!isPreviewEngaged()) clearHover();
+    }, { passive: true });
   }
 
   init();

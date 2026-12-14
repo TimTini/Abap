@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.13-r130">
-  <meta name="abap-viewer-updated-at" content="2026-12-13T21:08:49+07:00">
-  <meta name="abap-viewer-updated-note" content="Compare Excel paste modes, check placeholders, optimize JSON and undo template edits from the live preview.">
+  <meta name="abap-viewer-version" content="v2026.12.14-r131">
+  <meta name="abap-viewer-updated-at" content="2026-12-14T10:44:10+07:00">
+  <meta name="abap-viewer-updated-note" content="Edit and copy descriptions on hover. Solid underlines mark saved edits and stay aligned when zooming.">
   <title>Parser workspace · Field Console</title>
   <link rel="stylesheet" href="./styles/viewer.css">
   <link rel="stylesheet" href="./assets/field-console/field-console.css">
@@ -119,6 +119,7 @@
     <div class="modal-content">
       <div class="modal-header">
         <strong>Edit description</strong>
+        <span id="editCopyStatus" role="status"></span>
         <div class="modal-actions">
           <button type="button" id="editSaveBtn" class="secondary">Save</button>
           <button type="button" id="editClearBtn" class="secondary">Clear</button>
@@ -129,13 +130,22 @@
         <div class="muted" id="editLabel" style="margin-bottom:8px"></div>
         <div class="muted" id="editHint" style="margin-bottom:8px"></div>
         <div id="editSingleWrap">
-          <input type="text" id="editDesc" class="description-input" aria-label="Description" placeholder="Enter description…">
+          <div class="description-row">
+            <input type="text" id="editDesc" class="description-input" aria-label="Description" placeholder="Enter description…">
+            <button type="button" class="icon-btn" title="Copy description" aria-label="Copy description">⧉</button>
+          </div>
         </div>
         <div id="editStructWrap" hidden>
           <label class="muted" for="editStructDesc">Struct description</label>
-          <input type="text" id="editStructDesc" class="description-input" placeholder="Enter struct description…">
+          <div class="description-row">
+            <input type="text" id="editStructDesc" class="description-input" placeholder="Enter struct description…">
+            <button type="button" class="icon-btn" title="Copy struct description" aria-label="Copy struct description">⧉</button>
+          </div>
           <label class="muted" for="editItemDesc">Item description</label>
-          <input type="text" id="editItemDesc" class="description-input" placeholder="Enter item description…">
+          <div class="description-row">
+            <input type="text" id="editItemDesc" class="description-input" placeholder="Enter item description…">
+            <button type="button" class="icon-btn" title="Copy item description" aria-label="Copy item description">⧉</button>
+          </div>
         </div>
         <div style="margin-top:8px">
           <label class="toggle"><input type="checkbox" id="editSkipNormalize">Skip normalization for this user description</label>
@@ -294,7 +304,7 @@
     </details>
   </template>
 
-  <aside id="declarationPreview" role="group" aria-label="Declaration preview" hidden></aside>
+  <aside id="declarationPreview" role="group" aria-label="Declaration preview" tabindex="-1" hidden></aside>
 
   <script src="../shared/abap-parser.js" defer></script>
   <!-- abap-parser-configs:start -->

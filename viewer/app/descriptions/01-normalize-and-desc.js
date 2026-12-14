@@ -554,6 +554,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         if (row.jumpLine > 0) {
           if (state.parsedAbapSource) {
             idLine.classList.add("decl-preview-term");
+            idLine.classList.toggle("is-edited", hasDeclDescriptionOverride(row.editDecl));
           }
           idLine.style.cursor = "pointer";
           idLine.tabIndex = 0;
@@ -1161,6 +1162,10 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return getDeclOverrideEntry(decl).text;
   }
 
+  function hasDeclDescriptionOverride(decl) {
+    return Boolean(getDeclOverrideDesc(decl).trim());
+  }
+
   function getDeclOverrideNoNormalize(decl) {
     return Boolean(getDeclOverrideEntry(decl).noNormalize);
   }
@@ -1664,6 +1669,37 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return !input || input.value === formatDescriptionInput(original) ? original : input.value;
   }
 
+  const copyStatus = document.getElementById("editCopyStatus");
+  const editModalSibling = els.editModal.nextElementSibling;
+  for (const button of els.editModal.querySelectorAll(".description-row button")) {
+    const input = button.previousElementSibling;
+    input.addEventListener("input", () => { copyStatus.textContent = ""; });
+    button.addEventListener("mousedown", event => event.preventDefault());
+    button.addEventListener("click", async () => {
+      const edit = state.activeEdit;
+      const text = input.value;
+      if (!text) {
+        copyStatus.textContent = "Nothing to copy";
+        return;
+      }
+      let copied = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        } else {
+          input.select();
+          copied = document.execCommand("copy");
+        }
+      } catch {
+        copied = false;
+      }
+      if (state.activeEdit === edit && input.value === text) {
+        copyStatus.textContent = copied ? "Copied" : "Copy failed";
+      }
+    });
+  }
+
   function openEditModal({ decl, context, structDecl, mode, key, structKey, itemKey, label, hint, initialValue, structValue, itemValue, skipNormalize }) {
     const editMode = mode === "structField" ? "structField" : "single";
 
@@ -1683,13 +1719,14 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       ? { mode: "structField", context, decl, structDecl, structKey, itemKey, structValue, itemValue, skipNormalize }
       : { mode: "single", context, decl, key, initialValue, skipNormalize };
     els.editLabel.textContent = label ? String(label) : "";
+    copyStatus.textContent = "";
     if (els.editError) {
       els.editError.textContent = "";
     }
 
     const hintText = hint ? String(hint) : "";
     els.editHint.textContent = hintText;
-    els.editHint.style.display = hintText ? "block" : "none";
+    els.editHint.hidden = !hintText;
 
     if (els.editSingleWrap) {
       els.editSingleWrap.hidden = editMode !== "single";
@@ -1721,7 +1758,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
 
     els.editModal.hidden = false;
+    if (els.editModal.closest("#declarationPreview")) return;
     setTimeout(() => {
+      if (els.editModal.hidden || els.editModal.closest("#declarationPreview")) return;
       const target = editMode === "structField" && els.editStructDesc ? els.editStructDesc : els.editDesc;
       target.focus();
     }, 0);
@@ -1729,6 +1768,11 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
 
   function closeEditModal() {
     els.editModal.hidden = true;
+    const preview = els.editModal.closest("#declarationPreview");
+    if (preview) {
+      editModalSibling.before(els.editModal);
+      preview.hidden = true;
+    }
     els.editDesc.value = "";
     if (els.editStructDesc) {
       els.editStructDesc.value = "";
@@ -2665,6 +2709,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     getDeclOverrideStorageKey,
     normalizeDescOverrideEntry,
     getDeclOverrideEntry,
+    hasDeclDescriptionOverride,
     migrateSampleCallOverrides,
     normalizeDeclDescText,
     stripDeclTemplateAffixes,

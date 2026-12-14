@@ -10,7 +10,7 @@ Workflow:
 - Open: `viewer/index.html`
 - Generated single-file build: `uv run python scripts/build-inline-viewer.py` → `viewer/index.inline.html`
 - Input: paste ABAP or parser JSON and click **Render**
-- After rendering ABAP, variables with a declaration preview have a dashed underline in the code and in Data’s **Technical ID** column. Hover over the underlined name to see its declaration. For a procedure parameter, the preview follows the selected caller to its source field. Long lines scroll horizontally while the line numbers stay in place. Press **Esc** to dismiss the preview.
+- After rendering ABAP, a dashed underline marks variables without a saved description override. A solid accent underline marks edited variables in the code and in Data’s **Technical ID** column. Hover over a name to see its declaration and edit the description directly. The copy icon copies the current field, including unsaved text. **Enter** saves, **Clear** removes the override and **Esc** dismisses the preview without saving. For procedure parameters, the preview follows the selected caller to its source field. Long lines scroll horizontally while the line numbers stay in place.
 - Optional:
   - **Descriptions**: edit variable descriptions (saved in browser localStorage). When another declaration on the selected call branch uses the proposed description, Data and Template list its name, scope, and source line before saving.
   - In **Data → Filter**, select the declaration types to display. In **Settings**, edit one name normalization rule per line using Tab between the code, template and optional `# label`.

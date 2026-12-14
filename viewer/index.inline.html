@@ -9,9 +9,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="abap-viewer-version" content="v2026.12.13-r130">
-  <meta name="abap-viewer-updated-at" content="2026-12-13T21:08:49+07:00">
-  <meta name="abap-viewer-updated-note" content="Compare Excel paste modes, check placeholders, optimize JSON and undo template edits from the live preview.">
+  <meta name="abap-viewer-version" content="v2026.12.14-r131">
+  <meta name="abap-viewer-updated-at" content="2026-12-14T10:44:10+07:00">
+  <meta name="abap-viewer-updated-note" content="Edit and copy descriptions on hover. Solid underlines mark saved edits and stay aligned when zooming.">
   <title>Parser workspace · Field Console</title>
   <style>
 /* inlined from: ./styles/viewer.css */
@@ -2595,6 +2595,12 @@
   text-decoration: underline dashed var(--fc-muted) 1px;
   text-underline-offset: 0.18em;
 }
+.fc .source-token-underline.is-edited {
+  border-bottom: 1px solid var(--fc-accent);
+}
+.has-parsed-abap .decl-preview-term.is-edited {
+  text-decoration: underline solid var(--fc-accent) 1px;
+}
 .fc:not(.has-parsed-abap) .source-token-underlines { visibility: hidden; }
 #declarationPreview {
   position: fixed;
@@ -2613,6 +2619,37 @@
   font: 13px/1.5 var(--fc-mono);
 }
 #declarationPreview strong { overflow-wrap: anywhere; }
+#declarationPreview .preview-status {
+  margin-left: 10px;
+  font-size: 12px;
+  color: var(--fc-muted);
+}
+#declarationPreview .preview-status.is-edited { color: var(--fc-accent-strong); }
+.description-row { display: flex; align-items: center; gap: 6px; }
+.description-row .description-input { min-width: 0; }
+#editModal .description-row button { font-size: 18px; width: 32px; height: 32px; flex: none; }
+#editCopyStatus { font-size: 12px; }
+#declarationPreview #editModal:not([hidden]) { display: contents; }
+#declarationPreview .modal-content {
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  border: 0;
+  background: none;
+}
+#declarationPreview .modal-header strong,
+#declarationPreview #editLabel,
+#declarationPreview #editHint { display: none; }
+#declarationPreview .modal-body {
+  padding: 6px 0 0;
+  overflow: visible;
+  min-width: min(355px, calc(100vw - 36px));
+  font: 12px/1.4 system-ui, sans-serif;
+}
+#declarationPreview .description-input { font-size: 14px; padding: 6px 8px; margin: 4px 0; }
+#declarationPreview .modal-header { order: 1; padding: 8px 0; border: 0; }
+#declarationPreview .modal-actions button { padding: 4px 10px; min-height: 28px; }
+#declarationPreview #editError:empty { display: none; }
 #declarationPreview .preview-description {
   margin: 6px 0;
   overflow-wrap: anywhere;
@@ -2779,6 +2816,7 @@
     <div class="modal-content">
       <div class="modal-header">
         <strong>Edit description</strong>
+        <span id="editCopyStatus" role="status"></span>
         <div class="modal-actions">
           <button type="button" id="editSaveBtn" class="secondary">Save</button>
           <button type="button" id="editClearBtn" class="secondary">Clear</button>
@@ -2789,13 +2827,22 @@
         <div class="muted" id="editLabel" style="margin-bottom:8px"></div>
         <div class="muted" id="editHint" style="margin-bottom:8px"></div>
         <div id="editSingleWrap">
-          <input type="text" id="editDesc" class="description-input" aria-label="Description" placeholder="Enter description…">
+          <div class="description-row">
+            <input type="text" id="editDesc" class="description-input" aria-label="Description" placeholder="Enter description…">
+            <button type="button" class="icon-btn" title="Copy description" aria-label="Copy description">⧉</button>
+          </div>
         </div>
         <div id="editStructWrap" hidden>
           <label class="muted" for="editStructDesc">Struct description</label>
-          <input type="text" id="editStructDesc" class="description-input" placeholder="Enter struct description…">
+          <div class="description-row">
+            <input type="text" id="editStructDesc" class="description-input" placeholder="Enter struct description…">
+            <button type="button" class="icon-btn" title="Copy struct description" aria-label="Copy struct description">⧉</button>
+          </div>
           <label class="muted" for="editItemDesc">Item description</label>
-          <input type="text" id="editItemDesc" class="description-input" placeholder="Enter item description…">
+          <div class="description-row">
+            <input type="text" id="editItemDesc" class="description-input" placeholder="Enter item description…">
+            <button type="button" class="icon-btn" title="Copy item description" aria-label="Copy item description">⧉</button>
+          </div>
         </div>
         <div style="margin-top:8px">
           <label class="toggle"><input type="checkbox" id="editSkipNormalize">Skip normalization for this user description</label>
@@ -2954,7 +3001,7 @@
     </details>
   </template>
 
-  <aside id="declarationPreview" role="group" aria-label="Declaration preview" hidden></aside>
+  <aside id="declarationPreview" role="group" aria-label="Declaration preview" tabindex="-1" hidden></aside>
 
   <script>
 // inlined from: ../shared/abap-parser.js
@@ -19324,6 +19371,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
         if (row.jumpLine > 0) {
           if (state.parsedAbapSource) {
             idLine.classList.add("decl-preview-term");
+            idLine.classList.toggle("is-edited", hasDeclDescriptionOverride(row.editDecl));
           }
           idLine.style.cursor = "pointer";
           idLine.tabIndex = 0;
@@ -19931,6 +19979,10 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return getDeclOverrideEntry(decl).text;
   }
 
+  function hasDeclDescriptionOverride(decl) {
+    return Boolean(getDeclOverrideDesc(decl).trim());
+  }
+
   function getDeclOverrideNoNormalize(decl) {
     return Boolean(getDeclOverrideEntry(decl).noNormalize);
   }
@@ -20434,6 +20486,37 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     return !input || input.value === formatDescriptionInput(original) ? original : input.value;
   }
 
+  const copyStatus = document.getElementById("editCopyStatus");
+  const editModalSibling = els.editModal.nextElementSibling;
+  for (const button of els.editModal.querySelectorAll(".description-row button")) {
+    const input = button.previousElementSibling;
+    input.addEventListener("input", () => { copyStatus.textContent = ""; });
+    button.addEventListener("mousedown", event => event.preventDefault());
+    button.addEventListener("click", async () => {
+      const edit = state.activeEdit;
+      const text = input.value;
+      if (!text) {
+        copyStatus.textContent = "Nothing to copy";
+        return;
+      }
+      let copied = false;
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        } else {
+          input.select();
+          copied = document.execCommand("copy");
+        }
+      } catch {
+        copied = false;
+      }
+      if (state.activeEdit === edit && input.value === text) {
+        copyStatus.textContent = copied ? "Copied" : "Copy failed";
+      }
+    });
+  }
+
   function openEditModal({ decl, context, structDecl, mode, key, structKey, itemKey, label, hint, initialValue, structValue, itemValue, skipNormalize }) {
     const editMode = mode === "structField" ? "structField" : "single";
 
@@ -20453,13 +20536,14 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
       ? { mode: "structField", context, decl, structDecl, structKey, itemKey, structValue, itemValue, skipNormalize }
       : { mode: "single", context, decl, key, initialValue, skipNormalize };
     els.editLabel.textContent = label ? String(label) : "";
+    copyStatus.textContent = "";
     if (els.editError) {
       els.editError.textContent = "";
     }
 
     const hintText = hint ? String(hint) : "";
     els.editHint.textContent = hintText;
-    els.editHint.style.display = hintText ? "block" : "none";
+    els.editHint.hidden = !hintText;
 
     if (els.editSingleWrap) {
       els.editSingleWrap.hidden = editMode !== "single";
@@ -20491,7 +20575,9 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     }
 
     els.editModal.hidden = false;
+    if (els.editModal.closest("#declarationPreview")) return;
     setTimeout(() => {
+      if (els.editModal.hidden || els.editModal.closest("#declarationPreview")) return;
       const target = editMode === "structField" && els.editStructDesc ? els.editStructDesc : els.editDesc;
       target.focus();
     }, 0);
@@ -20499,6 +20585,11 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
 
   function closeEditModal() {
     els.editModal.hidden = true;
+    const preview = els.editModal.closest("#declarationPreview");
+    if (preview) {
+      editModalSibling.before(els.editModal);
+      preview.hidden = true;
+    }
     els.editDesc.value = "";
     if (els.editStructDesc) {
       els.editStructDesc.value = "";
@@ -21435,6 +21526,7 @@ function collectConditionDeclsFromClauses(clauses, addDecl) {
     getDeclOverrideStorageKey,
     normalizeDescOverrideEntry,
     getDeclOverrideEntry,
+    hasDeclDescriptionOverride,
     migrateSampleCallOverrides,
     normalizeDeclDescText,
     stripDeclTemplateAffixes,
@@ -33195,6 +33287,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const start = runtime.requireServiceMethod("bootstrap", "start");
 
   const preview = document.getElementById("declarationPreview");
+  const collisionWarning = document.getElementById("declCollisionWarning");
   let previewTimer = null;
   function cancelPreviewChange() {
     if (previewTimer !== null) {
@@ -33205,14 +33298,19 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function hideDeclarationPreview() {
     cancelPreviewChange();
+    if (preview.contains(els.editModal)) runtime.services.descriptions.closeEditModal();
     preview.hidden = true;
+  }
+
+  function isPreviewEngaged() {
+    return !collisionWarning.hidden || (!preview.hidden && preview.contains(document.activeElement));
   }
 
   function schedulePreviewChange(change) {
     cancelPreviewChange();
     previewTimer = global.setTimeout(() => {
       previewTimer = null;
-      if (!preview.contains(document.activeElement)) change();
+      if (!isPreviewEngaged()) change();
     }, 180);
   }
 
@@ -33228,11 +33326,13 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
 
   function showDeclarationPreview(anchor, decl, label, context = decl) {
     cancelPreviewChange();
+    if (isPreviewEngaged()) return;
+    if (!els.editModal.hidden && !preview.contains(els.editModal)) return;
+    hideDeclarationPreview();
     const source = state.parsedAbapSource;
     const line = runtime.services.descriptions.getDataCatalogJumpLine(decl);
     const offsets = state.inputLineOffsets;
     if (!source || source !== els.inputText.value || !line || line > offsets.length) {
-      hideDeclarationPreview();
       return;
     }
     const heading = document.createElement("strong");
@@ -33266,21 +33366,22 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       listing.append(row);
     }
     const descriptions = runtime.services.descriptions;
-    const description = document.createElement("p");
-    description.className = "preview-description";
-    description.textContent = descriptions.getEffectiveDeclDesc(decl) || "No description";
-    preview.replaceChildren(heading, snippet, description);
+    preview.replaceChildren(heading);
     if (descriptions.getDeclOverrideStorageKey(decl)) {
-      const editButton = document.createElement("button");
-      editButton.type = "button";
-      editButton.className = "secondary";
-      editButton.textContent = "Edit description";
-      editButton.addEventListener("click", () => {
-        hideDeclarationPreview();
-        descriptions.editDeclDesc(decl, context);
-      });
-      preview.append(editButton);
+      const status = document.createElement("span");
+      const edited = descriptions.hasDeclDescriptionOverride(decl);
+      status.className = "preview-status";
+      status.classList.toggle("is-edited", edited);
+      status.textContent = edited ? "Edited" : "Unedited";
+      preview.append(status, els.editModal);
+      descriptions.editDeclDesc(decl, context);
+    } else {
+      const description = document.createElement("p");
+      description.className = "preview-description";
+      description.textContent = descriptions.getEffectiveDeclDesc(decl) || "No description";
+      preview.append(description);
     }
+    preview.append(snippet);
     preview.hidden = false;
     const highlighted = snippet.querySelector("mark");
     if (highlighted && highlighted.getBoundingClientRect().right > snippet.getBoundingClientRect().right) {
@@ -33295,15 +33396,12 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   document.addEventListener("keydown", event => {
     if (event.key === "Escape") hideDeclarationPreview();
   });
-  document.addEventListener("pointerdown", event => {
-    if (preview.contains(event.target)) return;
-    hideDeclarationPreview();
-  }, true);
-  document.addEventListener("input", hideDeclarationPreview, true);
-  document.addEventListener("scroll", event => {
-    if (preview.contains(event.target)) return;
-    hideDeclarationPreview();
-  }, true);
+  for (const type of ["pointerdown", "input", "scroll"]) {
+    document.addEventListener(type, event => {
+      if (type === "scroll" && isPreviewEngaged()) return;
+      if (collisionWarning.hidden && !preview.contains(event.target)) hideDeclarationPreview();
+    }, true);
+  }
   preview.addEventListener("pointerenter", cancelPreviewChange);
   preview.addEventListener("mouseenter", cancelPreviewChange);
   preview.addEventListener("pointerleave", scheduleHideDeclarationPreview);
@@ -33313,7 +33411,13 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     if (!preview.contains(event.relatedTarget)) scheduleHideDeclarationPreview();
   });
   els.inputText.addEventListener("input", refreshDeclarationCues);
-  global.addEventListener("resize", hideDeclarationPreview);
+  global.addEventListener("resize", () => {
+    if (preview.hidden) return;
+    if (!isPreviewEngaged()) return hideDeclarationPreview();
+    const rect = preview.getBoundingClientRect();
+    preview.style.left = Math.max(4, Math.min(rect.left, global.innerWidth - rect.width - 4)) + "px";
+    preview.style.top = Math.max(4, Math.min(rect.top, global.innerHeight - rect.height - 4)) + "px";
+  });
 
   function renderActiveRightPanel(options) {
     hideDeclarationPreview();
@@ -33701,6 +33805,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     refreshDeclarationCues,
     showDeclarationPreview,
     hideDeclarationPreview,
+    isPreviewEngaged,
     scheduleHideDeclarationPreview,
     cancelPreviewChange,
     schedulePreviewChange,
@@ -33733,9 +33838,11 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   const getDataCatalogJumpLine = runtime.requireServiceMethod("descriptions", "getDataCatalogJumpLine");
   const showDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "showDeclarationPreview");
   const hideDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "hideDeclarationPreview");
+  const isPreviewEngaged = runtime.requireServiceMethod("uiNavigation", "isPreviewEngaged");
   const scheduleHideDeclarationPreview = runtime.requireServiceMethod("uiNavigation", "scheduleHideDeclarationPreview");
   const walkObjects = runtime.requireServiceMethod("output", "walkObjects");
   const computeLineOffsets = runtime.requireServiceMethod("output", "computeLineOffsets");
+  const measureInputLineMetrics = runtime.requireServiceMethod("output", "measureInputLineMetrics");
   const preview = document.getElementById("declarationPreview");
 
   let tokenCacheSource = null;
@@ -33917,6 +34024,10 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   }
 
   function getTextMetrics(input) {
+    return { ...getFontMetrics(input), lineHeight: measureInputLineMetrics().effectivePitch };
+  }
+
+  function getFontMetrics(input) {
     const style = global.getComputedStyle(input);
     const cacheKey = [
       style.font,
@@ -33930,10 +34041,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     ].join("|");
     if (textMetricCache.has(cacheKey)) {
       return textMetricCache.get(cacheKey);
-    }
-    let lineHeight = Number.parseFloat(style.lineHeight);
-    if (!Number.isFinite(lineHeight)) {
-      lineHeight = (Number.parseFloat(style.fontSize) || 13) * 1.2;
     }
     let charWidth = 0;
     let measureChar = null;
@@ -33949,7 +34056,6 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       // The fixed-width editor has a safe fallback when canvas is unavailable.
     }
     const metrics = {
-      lineHeight: Math.max(1, lineHeight),
       charWidth: Math.max(1, charWidth || (Number.parseFloat(style.fontSize) || 13) * 0.6),
       paddingLeft: Number.parseFloat(style.paddingLeft) || 0,
       paddingTop: Number.parseFloat(style.paddingTop) || 0,
@@ -34208,7 +34314,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
         const resolved = resolveDeclaration({ token, line, offset: Number(token.offsetStart) });
         if (!resolved || !resolved.decl) continue;
         const jumpLine = getDataCatalogJumpLine(resolved.decl);
-        if (jumpLine > 0 && jumpLine <= offsets.length) result.push(token);
+        if (jumpLine > 0 && jumpLine <= offsets.length) {
+          result.push({ token, edited: runtime.services.descriptions.hasDeclDescriptionOverride(resolved.decl) });
+        }
       }
     }
     return result;
@@ -34232,6 +34340,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
   }
 
   function handlePointerMove(event) {
+    if (isPreviewEngaged()) return;
     const hit = getTokenAtPointer(event);
     const key = hit ? `${hit.line}:${hit.token.offsetStart}` : "";
     if (dismissedKey && key === dismissedKey && state.renderObjects === lastRenderObjects) return;
@@ -34278,7 +34387,9 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     els.inputText.addEventListener("blur", (event) => {
       if (!preview.contains(event.relatedTarget)) clearHover();
     });
-    els.inputText.addEventListener("scroll", clearHover, { passive: true });
+    els.inputText.addEventListener("scroll", () => {
+      if (!isPreviewEngaged()) clearHover();
+    }, { passive: true });
   }
 
   init();
@@ -34379,7 +34490,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
     const tokens = sourceHover(firstLine, lastLine);
     positionOverlay(input);
     const fragment = document.createDocumentFragment();
-    for (const token of Array.isArray(tokens) ? tokens : []) {
+    for (const { token, edited } of tokens) {
       const line = Number(token && token.lineStart);
       const column = Number(token && token.columnStart);
       const raw = String(token && token.raw || "");
@@ -34393,6 +34504,7 @@ var PERFORM_TRACE_META_KEY_TEMPLATE = "__abapPerformTraceBinding";
       const width = visualXForColumn(raw, raw.length + 1, currentMetrics);
       const underline = document.createElement("span");
       underline.className = "source-token-underline";
+      underline.classList.toggle("is-edited", edited);
       underline.style.left = `${left}px`;
       underline.style.top = `${currentMetrics.paddingTop
         + ((line - 1) * currentMetrics.lineHeight)

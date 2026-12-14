@@ -503,7 +503,7 @@ async function assertDeclarationPreviewUsesSharedPopupAcrossSourceAndData() {
   const { els, state, services } = window.AbapViewerRuntime;
   const popup = window.document.getElementById("declarationPreview");
   assert(popup, "Expected the shared declaration preview element.");
-  assert.strictEqual(popup.getAttribute("role"), "group", "The preview contains an interactive Edit button.");
+  assert.strictEqual(popup.getAttribute("role"), "group");
   assert(popup.hidden, "Expected the declaration preview to start hidden.");
 
   const decl = state.data && state.data.decls
@@ -513,6 +513,7 @@ async function assertDeclarationPreviewUsesSharedPopupAcrossSourceAndData() {
   assert(services && services.uiNavigation, "Expected the shared UI navigation service.");
   assert.strictEqual(typeof services.uiNavigation.showDeclarationPreview, "function", "Expected the shared preview API.");
 
+  els.inputText.focus();
   services.uiNavigation.showDeclarationPreview(
     { top: 12, right: 180, bottom: 32, left: 80, width: 100, height: 20 },
     decl,
@@ -520,15 +521,30 @@ async function assertDeclarationPreviewUsesSharedPopupAcrossSourceAndData() {
   );
   assert.strictEqual(popup.hidden, false, "Expected showDeclarationPreview to reveal the shared popup.");
   assert(String(popup.textContent || "").toUpperCase().includes("PD_ZIP"), "Expected the preview to include the technical ID.");
-  assert(popup.querySelector(".preview-description").textContent.includes("Postal code"));
-  popup.querySelector("button").click();
+  assert(popup.contains(els.editDesc));
+  assert.strictEqual(popup.querySelector(".preview-status").textContent, "Unedited");
+  await settleViewerUi(window);
+  assert.strictEqual(window.document.activeElement, els.inputText);
   assert.strictEqual(els.editDesc.type, "text");
   assert.strictEqual(els.editModal.hidden, false);
   assert(els.editDesc.value.includes("Postal code"));
   const beforeSave = JSON.stringify(state.descOverrides);
+  let copied;
+  Object.defineProperty(window.navigator, "clipboard", { value: { writeText: async text => { copied = text; } } });
+  els.editDesc.focus();
+  els.editDesc.value = "Unsaved draft";
+  els.editDesc.dispatchEvent(new window.Event("input", { bubbles: true }));
+  assert(!popup.hidden);
+  popup.querySelector('[aria-label="Copy description"]').click();
+  await Promise.resolve();
+  assert.strictEqual(copied, "Unsaved draft");
+  assert.strictEqual(JSON.stringify(state.descOverrides), beforeSave);
+  els.editDesc.value = state.activeEdit.initialValue;
   els.editDesc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   assert.strictEqual(JSON.stringify(state.descOverrides), beforeSave, "Saving unchanged must not pin the comment.");
+  assert(popup.hidden);
   services.descriptions.editDeclDesc(decl);
+  assert(!popup.contains(els.editDesc), "The standalone editor must remain available.");
   els.editDesc.value = "Delivery zip";
   els.editDesc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
   assert.strictEqual(els.editModal.hidden, false, "Enter during composition keeps the editor open.");
@@ -547,12 +563,13 @@ async function assertDeclarationPreviewUsesSharedPopupAcrossSourceAndData() {
   idLine.dispatchEvent(new window.MouseEvent("mouseenter", { bubbles: true, clientX: 100, clientY: 20 }));
   assert.strictEqual(popup.hidden, false, "Expected hovering the Data technical ID to open the same popup.");
   assert(String(popup.textContent || "").toUpperCase().includes("PD_ZIP"), "Expected Data hover to show PD_ZIP, not stale text.");
-  assert(popup.querySelector(".preview-description").textContent.includes("Delivery zip"));
+  assert.strictEqual(els.editDesc.value, "Delivery zip");
+  assert(idLine.classList.contains("is-edited"));
+  assert.strictEqual(popup.querySelector(".preview-status").textContent, "Edited");
 
   const overrideKey = services.descriptions.getDeclOverrideStorageKey(decl);
   state.descOverrides[overrideKey] = { text: "Legacy\r\n description", noNormalize: true };
   idLine.dispatchEvent(new window.MouseEvent("mouseenter"));
-  popup.querySelector("button").click();
   assert.strictEqual(els.editDesc.value, "Legacy description");
   els.editSaveBtn.click();
   assert.strictEqual(state.descOverrides[overrideKey].text, "Legacy\r\n description");
@@ -673,21 +690,34 @@ async function assertSourceHoverFollowsSelectedPerformSource() {
   const highlightedCode = popup.querySelector("mark").closest("code");
   assert.strictEqual(highlightedCode.previousElementSibling.textContent, "2");
   assert.strictEqual(highlightedCode.textContent, source.split("\n")[1]);
-  popup.querySelector("button").click();
+  assert(popup.contains(els.editDesc));
   assert.strictEqual(els.editModal.hidden, false);
   assert.match(els.editLabel.textContent, /ls_customer-zip/i);
   const { state } = window.AbapViewerRuntime;
   const selectedKey = state.activeEdit.key;
+  input.dispatchEvent(new window.Event("pointerleave"));
+  popup.dispatchEvent(new window.Event("pointerenter"));
+  els.editDesc.focus();
   els.editDesc.value = "Customer postal code";
+  hoverToken(5, 1);
+  assert(!popup.hidden, "Moving over blank code must not dismiss a focused draft.");
+  input.dispatchEvent(new window.Event("scroll"));
+  window.dispatchEvent(new window.Event("resize"));
+  assert.strictEqual(els.editDesc.value, "Customer postal code", "Scrolling and resizing must preserve the draft.");
+  popup.focus();
+  assert.strictEqual(window.document.activeElement, popup, "The preview can retain focus outside the editor controls.");
+  els.editSaveBtn.focus();
   els.editSaveBtn.click();
   assert.strictEqual(state.descOverrides[selectedKey], "Customer postal code");
   hoverToken(5, 9);
-  assert(popup.querySelector(".preview-description").textContent.includes("Customer postal code"));
+  assert.strictEqual(els.editDesc.value, "Customer postal code");
+  assert.strictEqual(popup.querySelector(".preview-status").textContent, "Edited");
   const switchedSelect = els.declDescTable.querySelector("select.data-perform-source-select");
   switchedSelect.value = switchedSelect.options[0].value;
   switchedSelect.dispatchEvent(new window.Event("change", { bubbles: true }));
   hoverToken(5, 9);
-  assert(!popup.querySelector(".preview-description").textContent.includes("Customer postal code"));
+  assert(!els.editDesc.value.includes("Customer postal code"));
+  assert.strictEqual(popup.querySelector(".preview-status").textContent, "Unedited");
   window.document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
   hoverToken(5, 10);
   assert(popup.hidden, "Escape dismisses the preview until the pointer leaves the token.");
@@ -748,6 +778,18 @@ async function assertPreviewUnderlinesTrackFreeSourceSwitchAndScroll() {
   assert(overlay, "Expected the source underline overlay beside the ABAP textarea.");
   const initialUnderlines = [...overlay.querySelectorAll(".source-token-underline")];
   assert(initialUnderlines.length > 0, "Expected every previewable source token to receive a dashed underline.");
+  assert(!overlay.querySelector(".is-edited"));
+  const { services } = window.AbapViewerRuntime;
+  const first = window.AbapViewerRuntime.state.data.decls.find(d => d.name.toLowerCase() === "first");
+  services.uiNavigation.showDeclarationPreview({ top: 0, left: 0, bottom: 18 }, first);
+  els.editDesc.value = "First saved";
+  els.editSaveBtn.click();
+  await settleViewerUi(window, 4);
+  assert(overlay.querySelectorAll(".is-edited").length >= 2, "Mark the declaration and references.");
+  services.uiNavigation.showDeclarationPreview({ top: 0, left: 0, bottom: 18 }, first);
+  els.editClearBtn.click();
+  await settleViewerUi(window, 4);
+  assert(!overlay.querySelector(".is-edited"));
   const targetInitial = initialUnderlines.find((element) => Number.parseFloat(element.style.top || "NaN") > 40);
   const targetTop = Number.parseFloat(targetInitial?.style.top || "NaN");
   assert(Number.isFinite(targetTop), "Expected a multiline FREE token to have a numeric top offset.");
@@ -761,6 +803,16 @@ async function assertPreviewUnderlinesTrackFreeSourceSwitchAndScroll() {
     .map((element) => element.style.top)
     .find((top) => Math.abs(Number.parseFloat(top) - (targetTop - 36)) <= 1) || "NaN");
   assert(Number.isFinite(scrolledTargetTop), "Expected the same multiline FREE token underline to move with the textarea scroll offset.");
+
+  // A zoom change can alter native line spacing while CSS still reports 18px.
+  Object.defineProperty(input, "clientHeight", { configurable: true, value: 120 });
+  Object.defineProperty(input, "scrollHeight", { configurable: true, value: 179 });
+  window.AbapViewerRuntime.services.sourceUnderlines.refresh();
+  await settleViewerUi(window, 4);
+  const lastTop = Number.parseFloat(overlay.lastElementChild.style.top);
+  const lineEightBottom = 10 + 8 * ((179 - 20) / 9) - input.scrollTop;
+  assert(Math.abs(lastTop - (lineEightBottom - 2)) < 0.01,
+    "The WRITE underline must follow native textarea spacing after zoom.");
 
   els.rightTabDescBtn.click();
   await settleViewerUi(window, 4);
